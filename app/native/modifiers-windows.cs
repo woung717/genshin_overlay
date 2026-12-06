@@ -4,6 +4,7 @@
 // 비트: 1=Control, 2=Shift, 4=Alt, 8=Meta(Win), 16=Left, 32=Right
 // 상태가 바뀌면 즉시, 그 외에는 50ms마다 heartbeat를 출력한다.
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -48,17 +49,16 @@ internal static class Program
         }
 
         int previous = -1;
-        long lastBeat = 0;
+        Stopwatch beat = Stopwatch.StartNew();
         while (true)
         {
             int state = ReadState();
-            long now = Environment.TickCount64;
-            if (state != previous || now - lastBeat >= 50)
+            if (state != previous || beat.ElapsedMilliseconds >= 50)
             {
                 Console.Out.WriteLine(state.ToString(CultureInfo.InvariantCulture));
                 Console.Out.Flush();
                 previous = state;
-                lastBeat = now;
+                beat.Restart();
             }
             Thread.Sleep(8);
         }
