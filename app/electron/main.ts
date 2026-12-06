@@ -466,7 +466,7 @@ function extBridge(socket: WebSocket): void {
       heartbeat.notePong();
       return;
     }
-    if (m.type === 'hoyolab.query_response' || m.type === 'hoyolab.write_response' || m.type === 'hoyolab.account_response' || m.type === 'hoyolab.focus_response') {
+    if (m.type === 'hoyolab.query_response' || m.type === 'hoyolab.write_response' || m.type === 'hoyolab.account_response' || m.type === 'hoyolab.focus_response' || m.type === 'hoyolab.labels_response' || m.type === 'hoyolab.labels_write_response') {
       try { sync.onBridgeMessage(msg as never); } catch (e) { log(db, 'warn', 'sync', `sync bridge 처리 실패: ${String(e)}`); }
     } else if (m.type === 'hoyolab.tab_ready') {
       // 지도 페이지가 열리거나 새로고침되면 현재 게임 위치를 한 번 반영한다.
