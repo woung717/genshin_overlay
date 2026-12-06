@@ -25,7 +25,12 @@ function queryStyle(hwnd) {
 }
 
 function hitTest(x, y) {
-  return Number(execFileSync(helper, ['-HitTest', String(x), String(y)], { encoding: 'utf8', windowsHide: true }).trim());
+  const text = execFileSync(helper, ['-HitTest', String(x), String(y)], { encoding: 'utf8', windowsHide: true }).trim();
+  const values = Object.fromEntries(text.split(';').map((part) => {
+    const [key, value] = part.split('=');
+    return [key, Number(value)];
+  }));
+  return {hit: values.hit ?? 0, root: values.root ?? 0, pid: values.pid ?? 0, raw: text};
 }
 
 function assert(ok, message, details) {
@@ -76,7 +81,8 @@ app.whenReady().then(async () => {
   const ignoredStyle = queryStyle(hwnd);
   const ignoredHit = hitTest(center.x, center.y);
   assert((ignoredStyle & WS_EX_TRANSPARENT) !== 0, '클릭 통과 비트가 켜지지 않았습니다.', { ignoredStyle });
-  assert(ignoredHit !== hwnd, '클릭 통과 중인데 창이 히트테스트에 잡힙니다.', { ignoredHit: ignoredHit.toString(), hwnd: hwnd.toString() });
+  assert(ignoredHit.root !== hwnd && ignoredHit.pid !== process.pid,
+    '클릭 통과 중인데 같은 프로세스 창이 히트테스트에 잡힙니다.', { ignoredHit: ignoredHit.raw, hwnd: hwnd.toString(), pid: process.pid });
 
   window.setIgnoreMouseEvents(false, { forward: false });
   await sleep(80);
@@ -84,8 +90,8 @@ app.whenReady().then(async () => {
   const armedCenterHit = hitTest(center.x, center.y);
   const armedMarkerHit = hitTest(marker.x, marker.y);
   assert((armedStyle & WS_EX_TRANSPARENT) === 0, '클릭 수신으로 전환해도 통과 비트가 남아 있습니다.', { armedStyle });
-  assert(armedCenterHit === hwnd, '빈 픽셀이 OS 히트테스트에서 창을 반환하지 않습니다.', { armedCenterHit: armedCenterHit.toString(), hwnd: hwnd.toString() });
-  assert(armedMarkerHit === hwnd, '마커 픽셀이 OS 히트테스트에서 창을 반환하지 않습니다.', { armedMarkerHit: armedMarkerHit.toString(), hwnd: hwnd.toString() });
+  assert(armedCenterHit.root === hwnd, '빈 픽셀의 OS 히트테스트 root가 오버레이 창이 아닙니다.', { armedCenterHit: armedCenterHit.raw, hwnd: hwnd.toString() });
+  assert(armedMarkerHit.root === hwnd, '마커 픽셀의 OS 히트테스트 root가 오버레이 창이 아닙니다.', { armedMarkerHit: armedMarkerHit.raw, hwnd: hwnd.toString() });
 
   // 실제 OS 클릭이 오버레이 DOM까지 도달하고, 창을 활성화하지 않는지 확인한다.
   execFileSync(helper, ['-Click', String(marker.x), String(marker.y)], { encoding: 'utf8', windowsHide: true });
@@ -99,7 +105,7 @@ app.whenReady().then(async () => {
     ...result,
     elapsedMs,
     style: {protectedStyle, ignoredStyle, armedStyle},
-    hit: {ignoredHit, armedCenterHit, armedMarkerHit},
+    hit: {ignored: ignoredHit.raw, center: armedCenterHit.raw, marker: armedMarkerHit.raw},
     clicks,
     focused: window.isFocused(),
   })}`);

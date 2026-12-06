@@ -33,6 +33,14 @@ internal static class Program
     private static extern IntPtr WindowFromPoint(POINT point);
 
     [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    private const uint GA_ROOT = 2;
+
+    [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetCursorPos(int x, int y);
 
@@ -117,7 +125,13 @@ internal static class Program
         if (hitX != int.MinValue && hitY != int.MinValue)
         {
             IntPtr hit = WindowFromPoint(new POINT { X = hitX, Y = hitY });
-            Console.WriteLine(hit.ToInt64().ToString(CultureInfo.InvariantCulture));
+            IntPtr root = hit == IntPtr.Zero ? IntPtr.Zero : GetAncestor(hit, GA_ROOT);
+            uint pid = 0;
+            if (hit != IntPtr.Zero) GetWindowThreadProcessId(hit, out pid);
+            Console.WriteLine("hit={0};root={1};pid={2}",
+                hit.ToInt64().ToString(CultureInfo.InvariantCulture),
+                (root == IntPtr.Zero ? 0 : root.ToInt64()).ToString(CultureInfo.InvariantCulture),
+                pid.ToString(CultureInfo.InvariantCulture));
             return 0;
         }
 
