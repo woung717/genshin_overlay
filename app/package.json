@@ -1,7 +1,7 @@
 {
   "name": "genshin-overlay-app",
   "productName": "Genshin Overlay",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "private": true,
   "description": "원신 오버레이 (Electron + React + PixiJS + Python 엔진)",
   "main": "dist/main/main.js",
@@ -85,6 +85,7 @@
     "test": "vitest run",
     "test:overlay-helper": "electron scripts/test-overlay-helper.cjs",
     "test:modifiers": "node scripts/test-modifiers-helper.cjs",
+    "test:nmh-launcher": "electron scripts/test-nmh-launcher.cjs",
     "test:engine": "node scripts/test-engine.mjs",
     "ext:pack": "npm run ext:build && node scripts/pack-extension.mjs",
     "dist:mac": "electron-builder --mac --dir",

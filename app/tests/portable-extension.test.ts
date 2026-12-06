@@ -43,6 +43,8 @@ describe('browser extension Native Host registration', () => {
 
       const launcher = readFileSync(path.join(f.userDataDir, 'nmh', 'launcher.cmd'), 'utf8');
       expect(launcher).toContain('ELECTRON_RUN_AS_NODE=1');
+      // 앱 exe에 관리자 권한 실행 플래그가 있어도 호스트는 일반 권한으로 띄운다.
+      expect(launcher).toContain('__COMPAT_LAYER=RunAsInvoker');
       expect(launcher).toContain(f.execPath);
       expect(launcher).toContain(f.hostScript);
 

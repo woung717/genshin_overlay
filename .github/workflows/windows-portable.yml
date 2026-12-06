@@ -51,6 +51,9 @@ jobs:
       - name: Verify Windows modifier helper
         run: npm run test:modifiers
 
+      - name: Verify NMH launcher chain
+        run: npm run test:nmh-launcher
+
       - name: Pack browser extension
         run: npm run ext:pack
 

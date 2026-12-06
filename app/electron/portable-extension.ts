@@ -79,6 +79,10 @@ export function nativeHostLauncher(execPath: string, hostScript: string, platfor
     return [
       '@echo off',
       'set "ELECTRON_RUN_AS_NODE=1"',
+      // 앱 exe에 '관리자 권한으로 실행' 호환성 플래그가 있으면 Chrome이 호스트를 띄울 때
+      // UAC 확인이 떠 연결이 반복 실패한다. 호스트는 확장(일반 권한)이 실행하므로
+      // RunAsInvoker 계층을 강제해 exe 플래그와 무관하게 일반 권한으로 띄운다.
+      'set "__COMPAT_LAYER=RunAsInvoker"',
       `"${execPath}" "${hostScript}" %*`,
       '',
     ].join('\r\n');
