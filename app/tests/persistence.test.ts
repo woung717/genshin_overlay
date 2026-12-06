@@ -126,3 +126,56 @@ describe('SQLite persistence', () => {
     expect(rows[1]).toMatchObject({ action: 'unmark', state: 'pending' });
   });
 });
+
+describe('대량 쓰기는 한 트랜잭션에 묶인다 (Windows main 루프 정지 방지)', () => {
+  // 트랜잭션 없이 행마다 커밋하면 NTFS+백신 환경에서 fsync가 행당 수~수십 ms 걸려
+  // 수천 포인트 동안 Electron main 루프가 멈췄다(타이머·IPC·로그 전부 정지).
+  // 루프 중간에 throw를 넣어 앞 행이 롤백되는지로 단일 트랜잭션 여부를 검증한다.
+  const BAD = undefined as unknown as number;
+
+  it('putRemoteSnapshot: 도중 실패 시 앞 행도 롤백된다', () => {
+    const db = openDb(TMP + '_remote.sqlite3', 'test-app-root');
+    const p = new Persist(db);
+    p.linkProfile('acct');
+    expect(() => p.putRemoteSnapshot(2, 'acct', [1, 2, BAD], true)).toThrow();
+    expect(p.remoteSnapshotPoints(2, 'acct').size).toBe(0);
+    // 이후 같은 계정 스냅샷을 다시 쓰면 정상적으로 들어간다.
+    p.putRemoteSnapshot(2, 'acct', [3, 4], true);
+    expect(Array.from(p.remoteSnapshotPoints(2, 'acct')).sort()).toEqual([3, 4]);
+    db.close();
+  });
+
+  it('upsertMarkers: 도중 실패 시 앞 행도 롤백된다', () => {
+    const db = openDb(TMP + '_markers.sqlite3', 'test-app-root');
+    const p = new Persist(db);
+    expect(() => p.upsertMarkers([
+      { map_id: 2, point_id: 1, label_id: 46, area_id: 16, x: 1, y: 1, floor_id: null, group_id: null, source: 'bundled' },
+      { map_id: 2, point_id: BAD, label_id: 46, area_id: 16, x: 2, y: 2, floor_id: null, group_id: null, source: 'bundled' },
+    ])).toThrow();
+    expect(p.markerById(2, 1)).toBeNull();
+    db.close();
+  });
+
+  it('enqueue: 도중 실패 시 앞 작업도 롤백된다', () => {
+    const db = openDb(TMP + '_enqueue.sqlite3', 'test-app-root');
+    const p = new Persist(db);
+    p.linkProfile('acct');
+    expect(() => p.enqueue('acct', 2, [
+      { point_id: 1, action: 'mark' },
+      { point_id: BAD, action: 'mark' },
+    ])).toThrow();
+    expect(p.pendingOps('acct')).toHaveLength(0);
+    db.close();
+  });
+
+  it('upsertLabelMeta: 도중 실패 시 앞 행도 롤백된다', () => {
+    const db = openDb(TMP + '_labels.sqlite3', 'test-app-root');
+    const p = new Persist(db);
+    expect(() => p.upsertLabelMeta([
+      { label_id: 1, name: '첫 번째', parent_id: 0 },
+      { label_id: BAD, name: '깨진 값', parent_id: 0 },
+    ])).toThrow();
+    expect(p.labelNames().has(1)).toBe(false);
+    db.close();
+  });
+});

@@ -312,11 +312,14 @@ export class Persist {
       `);
     const ids: number[] = [];
     const now = Date.now();
-    for (const op of ops) {
-      supersede.run(now, this.profileId, accountId, mapId, op.point_id);
-      const r = ins.run(this.profileId,accountId, mapId, op.point_id, op.action, now, now);
-      ids.push(Number(r.lastInsertRowid));
-    }
+    // 대량 push는 수천 op×2 문을 낸다. 행마다 커밋하면 main 루프가 오래 멈추므로 묶는다.
+    this.atomic(() => {
+      for (const op of ops) {
+        supersede.run(now, this.profileId, accountId, mapId, op.point_id);
+        const r = ins.run(this.profileId,accountId, mapId, op.point_id, op.action, now, now);
+        ids.push(Number(r.lastInsertRowid));
+      }
+    });
     return ids;
   }
 
@@ -380,8 +383,13 @@ export class Persist {
     if (this.profile().kind !== 'sync' || this.profile().account_id !== accountId) return;
     const del = this.db.prepare('DELETE FROM remote_snapshot WHERE profile_id=? AND map_id=? AND account_id=?');
     const ins = this.db.prepare('INSERT INTO remote_snapshot (profile_id,map_id, account_id, point_id, marked, fetched_at) VALUES (?,?,?,?,?,?) ON CONFLICT(profile_id,map_id,account_id,point_id) DO UPDATE SET marked=excluded.marked,fetched_at=excluded.fetched_at');
-    if (complete) del.run(this.profileId,mapId, accountId); // 완전 스냅샷일 때만 기존 목록을 교체한다.
-    for (const p of pointIds) ins.run(this.profileId,mapId, accountId, p, 1, Date.now());
+    // 트랜잭션 없이는 행마다 커밋된다. NTFS+백신 환경에서 fsync가 건당 수~수십 ms라
+    // 수천 포인트를 쓰는 동안 Electron main 루프가 통째로 멈춰(타이머·IPC·로그 전부
+    // 정지) '응답 대기 중'이 60초를 넘겼다. 반드시 한 트랜잭션에 묶는다.
+    this.atomic(() => {
+      if (complete) del.run(this.profileId,mapId, accountId); // 완전 스냅샷일 때만 기존 목록을 교체한다.
+      for (const p of pointIds) ins.run(this.profileId,mapId, accountId, p, 1, Date.now());
+    });
   }
 
   remoteSnapshotPoints(mapId: number, accountId: string): Set<number> {
@@ -422,7 +430,10 @@ export class Persist {
           WHERE excluded.source != 'bundled' OR marker_cache.source = 'bundled'
       `);
     const now = Date.now();
-    for (const r of rows) ins.run(r.map_id, r.point_id, r.label_id, r.area_id, r.x, r.y, r.floor_id, r.group_id, r.source ?? 'bundled', now);
+    // 같은 이유로 한 트랜잭션에 묶는다 — bbox 갱신은 수천 행을 한 번에 쓴다.
+    this.atomic(() => {
+      for (const r of rows) ins.run(r.map_id, r.point_id, r.label_id, r.area_id, r.x, r.y, r.floor_id, r.group_id, r.source ?? 'bundled', now);
+    });
   }
 
   markersInBBox(mapId: number, floorId: number | null, bbox: { x0: number; y0: number; x1: number; y1: number }): Array<{
@@ -463,7 +474,9 @@ export class Persist {
         ON CONFLICT(label_id) DO UPDATE SET name=excluded.name, parent_id=excluded.parent_id,
           icon=excluded.icon, map_id=excluded.map_id
       `);
-    for (const r of rows) ins.run(r.label_id, r.name, r.parent_id, r.icon ?? null, r.map_id ?? null);
+    this.atomic(() => {
+      for (const r of rows) ins.run(r.label_id, r.name, r.parent_id, r.icon ?? null, r.map_id ?? null);
+    });
   }
 
   labelNames(): Map<number, { name: string; parent_id: number; icon?: string }> {
