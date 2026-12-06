@@ -54,6 +54,11 @@ export class HoYoSync {
     try { this.onStatusChange?.(this.status); } catch { /* UI 알림 실패는 동기화를 막지 않는다 */ }
   }
 
+  /** log()는 동기 SQLite 쓰기다. 잠금·디스크 오류로 던지더라도 promise settle을 붙잡으면 안 된다. */
+  private safeLog(level: 'info' | 'warn' | 'error', scope: string, message: string): void {
+    try { log(this.db, level, scope, message); } catch { console.warn(`[sync/${scope}] ${message}`); }
+  }
+
   setBridge(send: (msg: AppToBridge) => void): void {
     this.bridgeMessage = send;
     // 재연결은 다른 브라우저/계정일 수 있다. 이전 계정 권한을 재사용하지 않는다.
@@ -293,8 +298,8 @@ export class HoYoSync {
       if (!item) return;
       this.inflightFocus.delete(request_id);
       this._lastError = 'HoYoLAB 지도 응답 시간 초과';
-      log(this.db, 'warn', 'sync', `HoYoLAB 지도 중심 이동 응답 시간 초과 (${request_id})`);
       item.resolve(null);
+      this.safeLog('warn', 'sync', `HoYoLAB 지도 중심 이동 응답 시간 초과 (${request_id})`);
     }, 8000);
     this.inflightFocus.set(request_id, { resolve, timer });
     try {
@@ -323,9 +328,9 @@ export class HoYoSync {
         this.inflightAccounts.delete(query_id);
         this._lastError = '브라우저 계정 확인 시간 초과';
         this._status = 'error';
-        log(this.db, 'warn', 'sync', '브라우저 계정 확인 시간 초과');
-        this.notify();
         resolve(null);
+        this.safeLog('warn', 'sync', '브라우저 계정 확인 시간 초과');
+        this.notify();
       }, 15000);
       this.inflightAccounts.set(query_id, { resolve, timer });
       this.bridgeMessage?.(msg);
@@ -343,9 +348,10 @@ export class HoYoSync {
         this.inflightQueries.delete(query_id);
         this._lastError = '브라우저 응답 시간 초과';
         this._status = 'error';
-        log(this.db, 'warn', 'sync', `원격 조회 응답 시간 초과 (${query_id})`);
-        this.notify();
+        // settle을 최우선으로 한다. 아래 기록·알림이 실패해도 호출자가 영원히 기다리지 않는다.
         resolve(null);
+        this.safeLog('warn', 'sync', `원격 조회 응답 시간 초과 (${query_id})`);
+        this.notify();
       }, timeoutMs);
       this.inflightQueries.set(query_id, { resolve, timer, mapId: (msg as { map_id: number }).map_id });
       this.bridgeMessage?.(msg);
@@ -357,7 +363,10 @@ export class HoYoSync {
     if (this.writeTimer) return;
     this.writeTimer = setTimeout(() => {
       this.writeTimer = undefined;
-      void this.flushPending();
+      // flushPending 내부(db 조회)에서 오류가 나도 잡아 기록한다 — 타이머 재등록이 멈추지 않게.
+      void this.flushPending().catch((e) => {
+        this.safeLog('error', 'sync', `대기 쓰기 전송 실패: ${String(e)}`);
+      });
     }, 800);
   }
 
@@ -441,8 +450,8 @@ export class HoYoSync {
         this.inflightWrites.delete(request_id);
         this._lastError = '쓰기 응답 시간 초과';
         this._status = 'error';
-        this.notify();
         resolve(null);
+        this.notify();
       }, 90000);
       this.inflightWrites.set(request_id, { resolve, timer });
       this.bridgeMessage?.(cmd);

@@ -351,9 +351,13 @@ function SyncSection(): React.ReactElement {
   const flush = async (): Promise<void> => {
     setBusy(true); setFailed(false); setMessage('대기 변경 전송 중…');
     try {
-      const sent = await bridge.invoke<number>('sync:flush');
-      await refreshState();
-      setMessage(`대기 변경 전송 시도: ${sent}개`);
+      const result = await bridge.invoke<number | { error: string }>('sync:flush');
+      if (typeof result === 'number') {
+        await refreshState();
+        setMessage(`대기 변경 전송 시도: ${result}개`);
+      } else {
+        setFailed(true); setMessage(String(result?.error ?? '대기 변경 전송 실패'));
+      }
     } catch (error) {
       setFailed(true); setMessage('실패: ' + String(error));
     } finally { setBusy(false); }
@@ -408,9 +412,56 @@ function SyncSection(): React.ReactElement {
         표시된 폴더를 <b>압축해제된 확장 프로그램</b>으로 로드하세요.
       </p>
     </details>
+    <details style={{ marginTop: 8, color: '#9fb0a9' }}>
+      <summary style={{ cursor: 'pointer' }}>진단 로그 — 문제 보고용</summary>
+      <DiagnosticsSection />
+    </details>
     <p style={{ color: '#9fb0a9' }}>연결은 현재 로컬 프로필에만 적용되며, 기록 덮어쓰기는 버튼을 누를 때만 실행됩니다. 백업은 앱 사용자 폴더의 backups 폴더에 저장됩니다.</p>
-    <span role="status" style={{ color: failed ? '#ff8f8f' : '#7deec0' }}>{message}{busy ? (busySeconds > 0 ? ` (${busySeconds}초 경과)` : '') : ''}</span>
+    <span role="status" style={{ color: failed ? '#ff8f8f' : '#7deec0' }}>{message}{busy ? (busySeconds > 0 ? ` (${busySeconds}초 경과${busySeconds >= 75 ? ' · 예상보다 오래 걸립니다. 끝나면 아래 진단 로그를 복사해 알려 주세요.' : ''})` : '') : ''}</span>
   </section>;
+}
+
+interface DiagnosticRow { t: number; level: string; scope: string; message: string }
+
+/** 문제 보고용 로그 뷰어. 마지막 300줄을 앱 로그에서 그대로 보여 주고 클립보드로 복사한다. */
+function DiagnosticsSection(): React.ReactElement {
+  const [lines, setLines] = useState<DiagnosticRow[] | null>(null);
+  const [note, setNote] = useState('');
+  const [loading, setLoading] = useState(false);
+  const formatTime = (t: number): string => {
+    const d = new Date(t);
+    const p = (n: number): string => String(n).padStart(2, '0');
+    return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  };
+  const rowsToText = (rows: DiagnosticRow[]): string =>
+    rows.map((r) => `${formatTime(r.t)} ${r.level} ${r.scope} ${r.message}`).join('\n');
+  const fetchRows = async (): Promise<DiagnosticRow[]> => {
+    const result = await bridge.invoke<{ ok?: boolean; rows?: DiagnosticRow[] }>('logs:recent', { limit: 300 });
+    return result.rows ?? [];
+  };
+  const load = async (): Promise<void> => {
+    setLoading(true);
+    try { setLines(await fetchRows()); setNote(''); } catch (error) { setNote('로그를 불러오지 못했습니다: ' + String(error)); } finally { setLoading(false); }
+  };
+  const copy = async (): Promise<void> => {
+    try {
+      const rows = lines ?? await fetchRows();
+      if (!rows.length) { setNote('로그가 비어 있습니다.'); return; }
+      await navigator.clipboard.writeText(rowsToText(rows));
+      setLines(rows);
+      setNote('클립보드에 복사했습니다. 그대로 붙여넣어 보내 주세요.');
+    } catch (error) { setNote('복사 실패: ' + String(error)); }
+  };
+  return <div style={{ marginTop: 6 }}>
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <button disabled={loading} onClick={() => void load()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>{loading ? '불러오는 중…' : '최근 로그 불러오기'}</button>
+      <button onClick={() => void copy()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>클립보드로 복사</button>
+    </div>
+    {note && <div style={{ marginTop: 4, color: '#ffcf9a' }}>{note}</div>}
+    <pre style={{ marginTop: 6, marginBottom: 0, maxHeight: 180, overflow: 'auto', fontSize: 11, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-all', color: '#d7e5df', background: 'rgba(0,0,0,0.25)', padding: '6px 8px', borderRadius: 6 }}>
+      {lines ? (lines.length ? rowsToText(lines) : '(로그 없음)') : '버튼을 누르면 최근 300줄이 표시됩니다.'}
+    </pre>
+  </div>;
 }
 
 /** 마커 종류 필터 표시: store의 권위값(시작 snapshot + filters:set 이벤트)으로 상시 일치한다.

@@ -26,6 +26,7 @@ import { runCaptureFeedbackSelftest } from './capture-feedback-selftest';
 import { emptyCaptureDiagnostics, captureFeedback, type CaptureDiagnostics } from './capture-status';
 import { runProfileSelftest } from './profile-selftest';
 import { HoYoSync, parseReusableSnapshot, type RemoteSnapshotReuse } from './hoyolab';
+import { withDeadline } from './deadline';
 import { DEFAULT_EXTENSION_ID } from './extension-id';
 import { HOYOLAB_ATLAS_OFFSETS as HOYOLAB_OFFSET, focusPointFromPose, shouldFocus, pickStaleFocus, type FocusPoint, type LastFocusPoint } from './browser-focus';
 import { GameWindowService } from './game-window';
@@ -2338,23 +2339,27 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
   },
   'sync:connect': async () => {
     if (fixtureGuard.denyRemote('sync:connect IPC')) return { error: 'fixture 모드에서 원격 계정 연결 금지' };
-    const r = await sync.fetchAccount();
-    if (!r) return { error: sync.status.state === 'disconnected'
-      ? '브라우저 확장이 연결되어 있지 않습니다. 설정 창의 브라우저 확장(Native Host 등록) 후 Chrome/Edge에서 지도 탭을 열어 주세요.'
-      : '브라우저 확장 응답이 없습니다. Chrome/Edge에서 지도 탭과 확장 연결을 확인해 주세요.' };
-    if (!r.ok) return { error: r.error ?? '계정 확인 실패' };
-    if (!r.account) return { error: 'HoYoLAB 로그인 계정을 확인하지 못했습니다. 지도 페이지에서 로그인한 뒤 다시 시도해 주세요.' };
-    try { persist.linkProfile(r.account); } catch (error) { return { error: String(error) }; }
-    broadcastProfile();
-    return { ok: true, account: r.account, account_name: r.account_name ?? null };
+    return withDeadline(20000, '계정 연결', async () => {
+      const r = await sync.fetchAccount();
+      if (!r) return { error: sync.status.state === 'disconnected'
+        ? '브라우저 확장이 연결되어 있지 않습니다. 설정 창의 브라우저 확장(Native Host 등록) 후 Chrome/Edge에서 지도 탭을 열어 주세요.'
+        : '브라우저 확장 응답이 없습니다. Chrome/Edge에서 지도 탭과 확장 연결을 확인해 주세요.' };
+      if (!r.ok) return { error: r.error ?? '계정 확인 실패' };
+      if (!r.account) return { error: 'HoYoLAB 로그인 계정을 확인하지 못했습니다. 지도 페이지에서 로그인한 뒤 다시 시도해 주세요.' };
+      try { persist.linkProfile(r.account); } catch (error) { return { error: String(error) }; }
+      broadcastProfile();
+      return { ok: true, account: r.account, account_name: r.account_name ?? null };
+    }, deadlineLogged('계정 연결'));
   },
   'sync:refresh': async () => {
     if (fixtureGuard.denyRemote('sync:refresh IPC')) return { error: 'fixture 모드에서 원격 새로 고침 금지' };
-    // 게임 지도 열림 여부와 무관하게 HoYoLAB 지도 탭의 현재 지도를 기준으로 읽는다.
-    const snapshot = await remoteCollectedSnapshot();
-    return snapshot.ok
-      ? { ok: true, mapId: snapshot.mapId, collected: snapshot.collected.length, account: snapshot.account }
-      : { error: snapshot.error };
+    return withDeadline(45000, '원격 상태 읽기', async () => {
+      // 게임 지도 열림 여부와 무관하게 HoYoLAB 지도 탭의 현재 지도를 기준으로 읽는다.
+      const snapshot = await remoteCollectedSnapshot();
+      return snapshot.ok
+        ? { ok: true, mapId: snapshot.mapId, collected: snapshot.collected.length, account: snapshot.account }
+        : { error: snapshot.error };
+    }, deadlineLogged('원격 상태 읽기'));
   },
   'sync:follow': (payload) => {
     const enabled = Boolean((payload as { enabled?: unknown } | undefined)?.enabled);
@@ -2374,51 +2379,66 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
   },
   'sync:diff': async () => {
     if (fixtureGuard.denyRemote('sync:diff IPC')) return { error: 'fixture 모드에서 원격 비교 금지' };
-    const account = await ensureWritableAccount();
-    if (!account) return { error: '현재 프로필이 브라우저 계정에 연결되어 있지 않습니다. 먼저 계정을 연결해 주세요.' };
-    const snapshot = await remoteCollectedSnapshot();
-    if (!snapshot.ok) return { error: snapshot.error };
-    if (snapshot.account !== account) return { error: '브라우저 계정이 현재 프로필과 다릅니다. 계정을 다시 확인해 주세요.' };
-    // collected+at을 함께 돌려주면 덮어쓰기 단계에서 이 스냅샷을 재사용해
-    // 확인 후 원격을 다시 읽는 대기(최대 수십 초)를 건너뛸 수 있다.
-    return { ok: true, mapId: snapshot.mapId, account, ...remoteDiff(snapshot.mapId, snapshot.collected), collected: snapshot.collected, at: Date.now() };
+    return withDeadline(70000, '원격 비교', async () => {
+      const account = await ensureWritableAccount();
+      if (!account) return { error: '현재 프로필이 브라우저 계정에 연결되어 있지 않습니다. 먼저 계정을 연결해 주세요.' };
+      const snapshot = await remoteCollectedSnapshot();
+      if (!snapshot.ok) return { error: snapshot.error };
+      if (snapshot.account !== account) return { error: '브라우저 계정이 현재 프로필과 다릅니다. 계정을 다시 확인해 주세요.' };
+      // collected+at을 함께 돌려주면 덮어쓰기 단계에서 이 스냅샷을 재사용해
+      // 확인 후 원격을 다시 읽는 대기(최대 수십 초)를 건너뛸 수 있다.
+      return { ok: true, mapId: snapshot.mapId, account, ...remoteDiff(snapshot.mapId, snapshot.collected), collected: snapshot.collected, at: Date.now() };
+    }, deadlineLogged('원격 비교'));
   },
   'sync:apply_remote': async (payload) => {
     if (fixtureGuard.denyRemote('sync:apply_remote IPC')) return { error: 'fixture 모드에서 원격 덮어쓰기 금지' };
-    const account = await ensureWritableAccount();
-    if (!account) return { error: '현재 프로필이 브라우저 계정에 연결되어 있지 않습니다. 먼저 계정을 연결해 주세요.' };
-    // 설정 창 확인 상자에서 보여준 diff 스냅샷을 재사용한다. 계정이 바뀌었거나
-    // 스냅샷이 오래(120초)됐으면 검증이 실패해 새로 읽는다(fail closed).
-    const reuse = parseReusableSnapshot((payload as { diff?: unknown } | null)?.diff, account, Date.now());
-    const snapshot = await remoteCollectedSnapshot(reuse);
-    if (!snapshot.ok) return { error: snapshot.error };
-    if (snapshot.account !== account) return { error: '브라우저 계정이 현재 프로필과 다릅니다. 계정을 다시 확인해 주세요.' };
-    let backup: string;
-    try { backup = backupCurrentProfile('remote-apply'); } catch (error) { return { error: '로컬 기록 백업 실패로 덮어쓰기를 중단했습니다: ' + String(error) }; }
-    const changed = applyRemoteSnapshot(snapshot.mapId, account, snapshot.collected);
-    return { ok: true, changed, backup };
+    return withDeadline(70000, '원격 덮어쓰기(HoYoLAB → 앱)', async () => {
+      const account = await ensureWritableAccount();
+      if (!account) return { error: '현재 프로필이 브라우저 계정에 연결되어 있지 않습니다. 먼저 계정을 연결해 주세요.' };
+      // 설정 창 확인 상자에서 보여준 diff 스냅샷을 재사용한다. 계정이 바뀌었거나
+      // 스냅샷이 오래(120초)됐으면 검증이 실패해 새로 읽는다(fail closed).
+      const reuse = parseReusableSnapshot((payload as { diff?: unknown } | null)?.diff, account, Date.now());
+      const snapshot = await remoteCollectedSnapshot(reuse);
+      if (!snapshot.ok) return { error: snapshot.error };
+      if (snapshot.account !== account) return { error: '브라우저 계정이 현재 프로필과 다릅니다. 계정을 다시 확인해 주세요.' };
+      let backup: string;
+      try { backup = backupCurrentProfile('remote-apply'); } catch (error) { return { error: '로컬 기록 백업 실패로 덮어쓰기를 중단했습니다: ' + String(error) }; }
+      const changed = applyRemoteSnapshot(snapshot.mapId, account, snapshot.collected);
+      return { ok: true, changed, backup };
+    }, deadlineLogged('원격 덮어쓰기'));
   },
   'sync:push_all': async (payload) => {
     if (fixtureGuard.denyRemote('sync:push_all IPC')) return { error: 'fixture 모드에서 원격 덮어쓰기 금지' };
-    const account = await ensureWritableAccount();
-    if (!account) return { error: '현재 프로필이 브라우저 계정에 연결되어 있지 않습니다. 먼저 계정을 연결해 주세요.' };
-    const reuse = parseReusableSnapshot((payload as { diff?: unknown } | null)?.diff, account, Date.now());
-    const snapshot = await remoteCollectedSnapshot(reuse);
-    if (!snapshot.ok) return { error: snapshot.error };
-    if (snapshot.account !== account) return { error: '브라우저 계정이 현재 프로필과 다릅니다.' };
-    let backup: string;
-    try { backup = backupCurrentProfile('remote-push'); } catch (error) { return { error: '로컬 기록 백업 실패로 덮어쓰기를 중단했습니다: ' + String(error) }; }
-    const remote = new Set(snapshot.collected);
-    const local = persist.getCollected(snapshot.mapId);
-    const ops: Array<{ point_id: number; action: 'mark' | 'unmark' }> = [];
-    for (const pointId of local) if (!remote.has(pointId)) ops.push({ point_id: pointId, action: 'mark' });
-    for (const pointId of remote) if (!local.has(pointId)) ops.push({ point_id: pointId, action: 'unmark' });
-    if (!ops.length) return { ok: true, queued: 0, backup };
-    persist.enqueue(account, snapshot.mapId, ops);
-    sync.scheduleFlush();
-    return { ok: true, queued: ops.length, backup };
+    return withDeadline(70000, '원격 반영(앱 → HoYoLAB)', async () => {
+      const account = await ensureWritableAccount();
+      if (!account) return { error: '현재 프로필이 브라우저 계정에 연결되어 있지 않습니다. 먼저 계정을 연결해 주세요.' };
+      const reuse = parseReusableSnapshot((payload as { diff?: unknown } | null)?.diff, account, Date.now());
+      const snapshot = await remoteCollectedSnapshot(reuse);
+      if (!snapshot.ok) return { error: snapshot.error };
+      if (snapshot.account !== account) return { error: '브라우저 계정이 현재 프로필과 다릅니다.' };
+      let backup: string;
+      try { backup = backupCurrentProfile('remote-push'); } catch (error) { return { error: '로컬 기록 백업 실패로 덮어쓰기를 중단했습니다: ' + String(error) }; }
+      const remote = new Set(snapshot.collected);
+      const local = persist.getCollected(snapshot.mapId);
+      const ops: Array<{ point_id: number; action: 'mark' | 'unmark' }> = [];
+      for (const pointId of local) if (!remote.has(pointId)) ops.push({ point_id: pointId, action: 'mark' });
+      for (const pointId of remote) if (!local.has(pointId)) ops.push({ point_id: pointId, action: 'unmark' });
+      if (!ops.length) return { ok: true, queued: 0, backup };
+      persist.enqueue(account, snapshot.mapId, ops);
+      sync.scheduleFlush();
+      return { ok: true, queued: ops.length, backup };
+    }, deadlineLogged('원격 반영'));
   },
-  'sync:flush': async () => sync.flushPending(true),
+  'sync:flush': async () => withDeadline(120000, '대기 변경 전송', async () => sync.flushPending(true), deadlineLogged('대기 변경 전송')),
+  'logs:recent': (payload) => {
+    // 진단용: 설정 창에서 최근 로그를 볼 수 있게 한다. 문제 보고 시 그대로 복사해 붙여넣는다.
+    const limitRaw = Number((payload as { limit?: unknown } | null)?.limit);
+    const limit = Number.isSafeInteger(limitRaw) && limitRaw > 0 && limitRaw <= 2000 ? limitRaw : 300;
+    const rows = db
+      .prepare('SELECT t, level, scope, message, detail FROM app_log ORDER BY rowid DESC LIMIT ?')
+      .all(limit) as Array<{ t: number; level: string; scope: string; message: string; detail: string | null }>;
+    return { ok: true, rows: rows.reverse() };
+  },
   'import:progress': async (payload) => {
     const p = payload as { json: string };
     try {
@@ -2848,6 +2868,14 @@ async function remoteCollectedSnapshot(reuse: RemoteSnapshotReuse | null = null)
   if (!r.complete) return { ok: false, error: '원격 수집 목록이 완전한 스냅샷으로 확인되지 않아 덮어쓰지 않았습니다.' };
   log(db, 'info', 'sync', `원격 상태 읽기 완료 map=${mapId} collected=${(r.collected ?? []).length} elapsed=${Date.now() - startedAt}ms`);
   return { ok: true, mapId, account: r.account, collected: r.collected ?? [] };
+}
+
+/** withDeadline 마감 초과를 앱 로그에 남긴다. log() 자체가 실패해도 콘솔로 떨어진다. */
+function deadlineLogged(label: string): (ms: number) => void {
+  return (ms) => {
+    const message = `${label} 마감 초과(${Math.round(ms / 1000)}초) — 내부 대기가 끝나지 않아 중단했다`;
+    try { log(db, 'warn', 'sync', message); } catch { console.warn(`[sync] ${message}`); }
+  };
 }
 
 function backupCurrentProfile(reason: string): string {

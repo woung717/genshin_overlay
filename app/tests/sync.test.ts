@@ -1,15 +1,15 @@
 // HoYoLAB 동기화 제어 로직(mock bridge 검증: 실계정·브라우저는 건드리지 않는다).\frac
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openDb } from '../electron/db';
+import { openDb, type Db } from '../electron/db';
 import { Persist } from '../electron/persist';
 import { HoYoSync, parseReusableSnapshot, randomNonce } from '../electron/hoyolab';
 
 const TMP = mkdtempSync(path.join(os.tmpdir(), 'genshin-overlay-sync-'));
 
-function setup(): { sync: HoYoSync; persist: Persist; sent: unknown[] } {
+function setup(): { sync: HoYoSync; persist: Persist; db: Db; sent: unknown[] } {
   const dbFile = path.join(TMP, `${randomNonce()}.sqlite3`);
   rmSync(dbFile, { force: true });
   const db = openDb(TMP, 'test-root', { dbFile });
@@ -17,7 +17,7 @@ function setup(): { sync: HoYoSync; persist: Persist; sent: unknown[] } {
   const sync = new HoYoSync(persist, db);
   const sent: unknown[] = [];
   sync.setBridge((msg) => sent.push(JSON.parse(JSON.stringify(msg))));
-  return { sync, persist, sent };
+  return { sync, persist, db, sent };
 }
 
 describe('sync: query semantics', () => {
@@ -272,5 +272,45 @@ describe('parseReusableSnapshot: diff 스냅샷 재사용 검증', () => {
     expect(parseReusableSnapshot({ ...good, collected: [] }, 'acct', NOW)).toEqual({
       mapId: 2, account: 'acct', collected: [], at: NOW - 1000,
     });
+  });
+});
+
+describe('sync: 타임아웃 settle 보장 (log 실패에도 대기가 붙잡히지 않는다)', () => {
+  // Windows 실기에서 '브라우저 확장 응답 대기 중…'이 100초를 넘긴 사례에 대비한다.
+  // log()는 동기 SQLite 쓰기라 잠금·디스크 오류로 던질 수 있는데, 타임아웃 콜백이
+  // resolve보다 먼저 기록하다 throw하면 promise가 영원히 settle하지 않았다.
+  let h: ReturnType<typeof setup>;
+  beforeEach(() => { h = setup(); });
+
+  it('app_log 기록이 실패해도 원격 조회 타임아웃은 null을 돌려준다', async () => {
+    vi.useFakeTimers();
+    try {
+      const promise = h.sync.refreshRemote(2, null);
+      expect(h.sent.length).toBe(1); // 요청은 이미 나갔다
+      h.db.exec('DROP TABLE app_log'); // 이후 log()가 throw한다
+      await vi.advanceTimersByTimeAsync(25000);
+      await expect(promise).resolves.toBeNull();
+      expect(h.sync.status.state).toBe('error');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('app_log 기록이 실패해도 계정 확인 타임아웃은 null을 돌려준다', async () => {
+    vi.useFakeTimers();
+    try {
+      const promise = h.sync.fetchAccount();
+      expect(h.sent.length).toBe(1);
+      h.db.exec('DROP TABLE app_log');
+      await vi.advanceTimersByTimeAsync(15000);
+      await expect(promise).resolves.toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('정상 상태에서의 타임아웃도 여전히 null을 돌려준다', async () => {
+    vi.useFakeTimers();
+    try {
+      const promise = h.sync.refreshRemote(2, null);
+      await vi.advanceTimersByTimeAsync(25000);
+      await expect(promise).resolves.toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 });
