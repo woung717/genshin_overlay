@@ -78,6 +78,17 @@ export function isAltOnlyChord(state: number): boolean {
   return (state & 15) === CHORD_ALT;
 }
 
+/** 미니맵 전용 단축 상태: Command/Windows 키 단독(게임 커서용 Alt는 함께 허용).
+ *  macOS/Wine 환경의 기존 미니맵 조작(⌘+클릭) 호환용으로 큰 지도·패널에는 쓰지 않는다. */
+export function isMetaMinimapChord(state: number): boolean {
+  return (state & (CHORD_CTRL | CHORD_SHIFT)) === 0 && (state & CHORD_META) !== 0;
+}
+
+/** 미니맵 입력 모드의 조합키 판정: 설정 조합키 또는 Alt/Command(Win) 단독. */
+export function isMinimapClickChord(state: number, chordMask: number): boolean {
+  return matchesClickChord(state, chordMask) || isAltOnlyChord(state) || isMetaMinimapChord(state);
+}
+
 /** 다른 수식 키가 섞이지 않은 조합인지(모니터 상태 비트 기준).
  *
  *  Alt는 게임 내 마우스 커서를 띄우는 키라 미니맵 마커를 클릭할 때 필수로 함께

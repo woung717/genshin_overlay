@@ -9,6 +9,8 @@ import {
   clickChordLabel,
   clickChordTokens,
   isAltOnlyChord,
+  isMetaMinimapChord,
+  isMinimapClickChord,
   matchesClickChord,
   parseClickChord,
 } from '../electron/click-chord';
@@ -74,5 +76,27 @@ describe('click chord', () => {
     expect(isAltOnlyChord(CHORD_ALT | CHORD_SHIFT)).toBe(false);
     expect(isAltOnlyChord(CHORD_ALT | CHORD_META)).toBe(false);
     expect(isAltOnlyChord(0)).toBe(false);
+  });
+
+  it('accepts Command/Windows-only for the minimap (macOS/Wine 기존 조작 호환)', () => {
+    expect(isMetaMinimapChord(CHORD_META)).toBe(true);
+    expect(isMetaMinimapChord(CHORD_META | CHORD_ALT)).toBe(true); // 게임 커서용 Alt 함께 허용
+    expect(isMetaMinimapChord(CHORD_META | 16)).toBe(true); // 물리 버튼 비트는 무시
+    expect(isMetaMinimapChord(CHORD_META | CHORD_CTRL)).toBe(false); // Ctrl/Shift 섞이면 불일치
+    expect(isMetaMinimapChord(CHORD_META | CHORD_SHIFT)).toBe(false);
+    expect(isMetaMinimapChord(0)).toBe(false);
+  });
+
+  it('minimap chord accepts the configured chord, Alt-only and Meta-only', () => {
+    expect(isMinimapClickChord(3, 3)).toBe(true); // Ctrl+Shift
+    expect(isMinimapClickChord(7, 3)).toBe(true); // Ctrl+Shift + 게임 커서용 Alt
+    expect(isMinimapClickChord(CHORD_ALT, 3)).toBe(true);
+    expect(isMinimapClickChord(CHORD_META, 3)).toBe(true);
+    expect(isMinimapClickChord(CHORD_META | CHORD_ALT, 3)).toBe(true);
+    expect(isMinimapClickChord(0, 3)).toBe(false);
+    expect(isMinimapClickChord(1, 3)).toBe(false); // Ctrl 단독
+    expect(isMinimapClickChord(2, 3)).toBe(false); // Shift 단독
+    expect(isMinimapClickChord(CHORD_ALT | CHORD_CTRL, 3)).toBe(false); // Alt+Ctrl 불일치
+    expect(isMinimapClickChord(3 | 8, 3)).toBe(false); // Meta 여분 불일치
   });
 });

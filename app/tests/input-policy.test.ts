@@ -65,12 +65,17 @@ describe('input policy', () => {
     expect(decide({ state: 1, chordMask: 9 })).toBe(false);
   });
 
-  it('미니맵 모드에서는 Alt 단독(게임 마우스 커서)도 수신한다', () => {
+  it('미니맵 모드에서는 Alt 단독·Command/Windows 단독도 수신한다', () => {
     expect(decide({ state: CHORD_ALT, minimap: true })).toBe(true);
     expect(decide({ state: CHORD_ALT, minimap: false })).toBe(false); // 큰 지도는 Alt 단독 통과
     expect(decide({ state: CHORD_ALT | CHORD_CTRL, minimap: true })).toBe(false); // Alt+Ctrl은 불일치
     expect(decide({ state: CHORD_ALT, minimap: true, overTarget: false })).toBe(false); // 빈 공간 통과
     expect(decide({ state: CHORD_ALT, minimap: true, healthy: false })).toBe(false);
+    // macOS/Wine 기존 조작 호환: Command/Windows 단독(커서용 Alt 함께 허용).
+    expect(decide({ state: 8, minimap: true })).toBe(true);
+    expect(decide({ state: 8 | CHORD_ALT, minimap: true })).toBe(true);
+    expect(decide({ state: 8 | 1, minimap: true })).toBe(false); // Ctrl/Shift 섞이면 불일치
+    expect(decide({ state: 8, minimap: false })).toBe(false);
     // 조합키(Ctrl+Shift)는 미니맵에서도 계속 유효하다.
     expect(decide({ state: 3, minimap: true })).toBe(true);
   });
