@@ -177,7 +177,7 @@ class Engine:
         self.detector.configure(cfg.get("tracker", {}))
         index = cfg["index_paths"]
         regions_path = cfg.get("map_regions_path", str(Path(__file__).with_name("map_regions.json")))
-        catalog = json.loads(Path(regions_path).read_text()) if Path(regions_path).exists() else {"regions": []}
+        catalog = json.loads(Path(regions_path).read_text(encoding="utf-8")) if Path(regions_path).exists() else {"regions": []}
         # Only settled endpoints reach this matcher; animation frames are skipped.
         # LK/ORB can lock onto fixed HUD across a large zoom and return the old
         # scale, which would then be cached indefinitely as a stationary pose.

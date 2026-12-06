@@ -10,6 +10,11 @@ using System;
 using System.Runtime.InteropServices;
 
 public static class GenshinOverlayWindow {
+    // Marshal.SetLastWin32Error는 protected 메서드라 Windows PowerShell에서
+    // 호출할 수 없다. 같은 일을 하는 kernel32 SetLastError를 직접 부른다.
+    [DllImport("kernel32.dll")]
+    public static extern void SetLastError(uint dwErrCode);
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
 
@@ -38,7 +43,7 @@ try {
 
     # Clear the shared last-error slot so a legitimately zero ex-style can be
     # distinguished from an invalid HWND.
-    [Runtime.InteropServices.Marshal]::SetLastWin32Error(0)
+    [GenshinOverlayWindow]::SetLastError(0)
     $style = [GenshinOverlayWindow]::GetWindowLongPtr($window, $GWL_EXSTYLE).ToInt64()
     if ($style -eq 0) {
         $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
@@ -46,7 +51,7 @@ try {
     }
 
     $updated = $style -bor $WS_EX_NOACTIVATE -bor $WS_EX_TOOLWINDOW
-    [Runtime.InteropServices.Marshal]::SetLastWin32Error(0)
+    [GenshinOverlayWindow]::SetLastError(0)
     $previous = [GenshinOverlayWindow]::SetWindowLongPtr($window, $GWL_EXSTYLE, [IntPtr]$updated).ToInt64()
     if ($previous -eq 0) {
         $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()

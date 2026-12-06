@@ -31,6 +31,25 @@ export function findVenvPython(repoRoot: string, resourcesPath?: string): string
   return null;
 }
 
+export function engineProcessEnv(
+  opts: Pick<EngineLaunchOptions, 'wsPort' | 'token' | 'fixtureMode' | 'logFile'>,
+): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    GENSHIN_OVERLAY_WS_PORT: String(opts.wsPort),
+    GENSHIN_OVERLAY_WS_TOKEN: opts.token,
+    GENSHIN_OVERLAY_PROTO_V: String(PROTOCOL_VERSION),
+    GENSHIN_OVERLAY_GUARD_NOCAPTURE: opts.fixtureMode ? '1' : '0',
+    GENSHIN_OVERLAY_FIXTURE: opts.fixtureMode ? '1' : '0',
+    GENSHIN_OVERLAY_LOG_FILE: opts.logFile,
+    // Windows의 기본 로캘(cp949 등)이 UTF-8 JSON과 로그를 깨지 않게 한다.
+    // read_text(encoding=...)를 빠뜨린 경로가 있어도 UTF-8 모드가 안전망이 된다.
+    PYTHONUTF8: '1',
+    PYTHONIOENCODING: 'utf-8',
+    PYTHONUNBUFFERED: '1',
+  };
+}
+
 export function spawnEngineProcess(
   opts: EngineLaunchOptions,
   config: EngineCommand,
@@ -39,16 +58,7 @@ export function spawnEngineProcess(
   onExit: (code: number | null) => void,
 ): { client: EngineClient; child: import('node:child_process').ChildProcess } {
   const child = spawn(opts.venvPython, [opts.engineEntry], {
-    env: {
-      ...process.env,
-      GENSHIN_OVERLAY_WS_PORT: String(opts.wsPort),
-      GENSHIN_OVERLAY_WS_TOKEN: opts.token,
-      GENSHIN_OVERLAY_PROTO_V: String(PROTOCOL_VERSION),
-      GENSHIN_OVERLAY_GUARD_NOCAPTURE: opts.fixtureMode ? '1' : '0',
-      GENSHIN_OVERLAY_FIXTURE: opts.fixtureMode ? '1' : '0',
-      GENSHIN_OVERLAY_LOG_FILE: opts.logFile,
-      PYTHONUNBUFFERED: '1',
-    },
+    env: engineProcessEnv(opts),
     stdio: ['pipe', 'pipe', 'pipe'],
     cwd: opts.engineDir,
   });

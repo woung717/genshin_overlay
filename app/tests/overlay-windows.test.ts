@@ -1,4 +1,5 @@
 import {describe,it,expect} from 'vitest';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {windowsHwnd,windowsOverlayArgs,protectWindowsOverlay} from '../electron/overlay-windows';
 
@@ -7,6 +8,17 @@ function handle64(value: bigint): Buffer {
   buffer.writeBigUInt64LE(value);
   return buffer;
 }
+
+describe('Windows overlay PowerShell helper script', () => {
+  it('clears the Win32 error through a public kernel32 call', () => {
+    // Marshal.SetLastWin32Error는 protected라 Windows PowerShell 5.1에서
+    // "does not contain a method named 'SetLastWin32Error'"로 실패한다.
+    const script = readFileSync(path.join(__dirname, '..', 'native', 'overlay-windows.ps1'), 'utf8');
+    expect(script).not.toContain('::SetLastWin32Error');
+    expect(script).toContain('kernel32.dll');
+    expect(script).toContain('[GenshinOverlayWindow]::SetLastError(0)');
+  });
+});
 
 describe('Windows overlay HWND parsing', () => {
   it('reads a 64-bit little-endian pointer', () => {

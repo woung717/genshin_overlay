@@ -66,7 +66,9 @@ def fit_pairs(src, dst, width, height, *, min_inliers=12, min_spread=.20):
 
 class FloorResolver:
     def __init__(self, floors_path, images_path, sift):
-        self.floors = json.loads(Path(floors_path).read_text()) if Path(floors_path).exists() else []
+        # UTF-8을 명시한다. Windows 기본 로캘(cp949 등)이 한글 층 이름을
+        # 디코딩하다 실패하면 캡처/엔진 구성 전체가 중단된다.
+        self.floors = json.loads(Path(floors_path).read_text(encoding="utf-8")) if Path(floors_path).exists() else []
         self.images_path, self.sift = Path(images_path), sift
         self.cache = {}
 
