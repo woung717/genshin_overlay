@@ -1,7 +1,7 @@
 {
   "name": "genshin-overlay-app",
   "productName": "Genshin Overlay",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "원신 오버레이 (Electron + React + PixiJS + Python 엔진)",
   "main": "dist/main/main.js",
@@ -12,6 +12,11 @@
       "output": "release",
       "buildResources": "build"
     },
+    "electronLanguages": [
+      "ko",
+      "en",
+      "en-US"
+    ],
     "files": [
       "dist/main/**",
       "dist/renderer/**",
@@ -19,7 +24,6 @@
       "engine/**/*.py",
       "engine/map_regions.json",
       "!engine/tests/**",
-      "fixtures/**",
       "native/capture-macos",
       "native/modifiers-macos",
       "native/overlay-activation.node",
@@ -36,7 +40,11 @@
     "extraResources": [
       {
         "from": "game-data",
-        "to": "game-data"
+        "to": "game-data",
+        "filter": [
+          "**/*",
+          "!teyvat_full_map.png"
+        ]
       }
     ],
     "win": {

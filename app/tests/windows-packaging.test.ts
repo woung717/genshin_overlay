@@ -18,7 +18,7 @@ const pkg = JSON.parse(read('package.json')) as {
   build: {
     asar?: boolean;
     files: string[];
-    extraResources: Array<{ from: string; to: string }>;
+    extraResources: Array<{ from: string; to: string; filter?: string[] }>;
     win: {
       target: Array<{ target: string; arch: string[] }>;
       extraResources: Array<{ from: string; to: string }>;
@@ -35,12 +35,16 @@ describe('Windows portable packaging', () => {
 
   it('builds a Windows x64 zip with game-data and runtime as extraResources', () => {
     expect(pkg.build.win.target).toEqual([{ target: 'zip', arch: ['x64'] }]);
-    expect(pkg.build.extraResources).toContainEqual({ from: 'game-data', to: 'game-data' });
+    const gameData = pkg.build.extraResources.find((item) => item.from === 'game-data' && item.to === 'game-data');
+    expect(gameData).toBeTruthy();
+    expect(gameData?.filter).toContain('!teyvat_full_map.png');
     expect(pkg.build.win.extraResources).toContainEqual({ from: 'runtime', to: 'runtime' });
     expect(pkg.build.win.extraFiles).toContainEqual({ from: 'dist-extension', to: 'extension' });
     expect(pkg.build.files).toContain('!runtime/**');
     // Vite copies public/ into dist/renderer, so shipping public/ again is waste.
     expect(pkg.build.files).toContain('!public/**');
+    // fixtures/teyvat_full_map.png are only used by the dev fixture selftest.
+    expect(pkg.build.files).not.toContain('fixtures/**');
   });
 
   it('keeps ws in production dependencies because the main process requires it', () => {
@@ -66,6 +70,7 @@ describe('Windows portable packaging', () => {
     const script = read('scripts/build-win-runtime.mjs');
     expect(script).toContain("'-m', 'zipfile', '-e'");
     expect(script).not.toContain('Expand-Archive');
+    expect(script).toContain('pruneSitePackages');
     // 압축 해제가 조용히 실패한 뒤 pip만 설치되는 것을 막는다.
     expect(script).toContain('embeddable Python 압축 해제 실패');
     expect(script).toContain('PTH_NAME} 없음');

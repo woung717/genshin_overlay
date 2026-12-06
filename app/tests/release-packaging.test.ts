@@ -14,7 +14,8 @@ const pkg = JSON.parse(read('package.json')) as {
   scripts: Record<string, string>;
   build: {
     files: string[];
-    extraResources: Array<{ from: string; to: string }>;
+    electronLanguages: string[];
+    extraResources: Array<{ from: string; to: string; filter?: string[] }>;
   };
 };
 
@@ -26,7 +27,6 @@ const allowedRuntimePatterns = [
   'assets/**',
   'engine/**/*.py',
   'engine/map_regions.json',
-  'fixtures/**',
   'native/capture-macos',
   'native/modifiers-macos',
   'native/overlay-activation.node',
@@ -58,8 +58,25 @@ describe('release packaging', () => {
     expect(pkg.build.files).toContain('!**/*.map');
   });
 
-  it('does not package Python tests', () => {
+  it('does not package Python tests or developer fixture data', () => {
     expect(pkg.build.files).toContain('!engine/tests/**');
+    expect(runtimeFiles).not.toContain('fixtures/**');
+  });
+
+  it('keeps only the Korean and English Electron locales', () => {
+    expect(pkg.build.electronLanguages).toEqual(['ko', 'en', 'en-US']);
+  });
+
+  it('excludes the fixture-only atlas from game-data', () => {
+    const gameData = pkg.build.extraResources.find((item) => item.from === 'game-data' && item.to === 'game-data');
+    expect(gameData?.filter).toContain('!teyvat_full_map.png');
+  });
+
+  it('prunes unused Python runtime files before packaging', () => {
+    expect(existsSync(path.join(ROOT, 'scripts', 'prune-runtime.mjs'))).toBe(true);
+    const runtime = read('scripts/build-win-runtime.mjs');
+    expect(runtime).toContain('pruneSitePackages');
+    expect(runtime).toContain('cv2.SIFT_create()');
   });
 
   it('keeps only main-process packages in production dependencies', () => {

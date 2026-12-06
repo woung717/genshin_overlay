@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pruneSitePackages } from './prune-runtime.mjs';
 
 const APP_DIR = path.resolve(import.meta.dirname, '..');
 const RUNTIME_DIR = path.join(APP_DIR, 'runtime');
@@ -147,10 +148,17 @@ async function main() {
 
     patchPthFile();
 
+    console.log('pruning unused runtime files...');
+    const beforePrune = dirSize(PYTHON_DIR);
+    const pruned = pruneSitePackages(SITE_PACKAGES_DIR);
+    rmSync(path.join(PYTHON_DIR, 'pythonw.exe'), { force: true });
+    const prunedMb = ((beforePrune - dirSize(PYTHON_DIR)) / (1024 * 1024)).toFixed(1);
+    console.log(`pruned ${pruned.removed} entries, ${prunedMb} MB`);
+
     console.log('verifying bundled runtime...');
     const smoke = execFileSync(
       pythonExe,
-      ['-c', "import cv2, numpy, mss, websockets; print('runtime ok', cv2.__version__)"],
+      ['-c', "import cv2, numpy, mss, websockets; cv2.SIFT_create(); cv2.GaussianBlur(numpy.zeros((8, 8), dtype=numpy.float32), (3, 3), 0); print('runtime ok', cv2.__version__)"],
       { encoding: 'utf8' },
     ).trim();
     console.log(smoke);

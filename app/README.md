@@ -135,6 +135,7 @@ Python 3.12 인터프리터가 필요하며, 저장소 `.venv\\Scripts\\python.e
 - `app/runtime/`은 Git에 커밋하지 않습니다(`.gitignore`). CI에서 매번 새로 만듭니다.
 - `.github/workflows/windows-portable.yml`이 `v*` 태그 푸시 또는 수동 실행 시 같은 zip을 빌드해 아티팩트로 올립니다.
 - 아직 코드 서명이 없으므로 첫 실행 시 SmartScreen 경고가 나올 수 있습니다.
+- zip에는 실행에 필요한 파일만 들어갑니다. 개발·fixture selftest 전용인 `game-data/teyvat_full_map.png`와 `fixtures/`는 제외되고, Electron 로케일은 `ko`/`en-US`만 포함합니다. fixture 기반 selftest는 저장소에서 `npm start -- --fixture ...`로 실행하세요.
 - 오버레이는 시작 시 미리 컴파일된 `native/overlay-windows.exe` 헬퍼로 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`를 적용하고, 전체화면 전환 후 topmost를 다시 확인합니다. exe가 없는 개발 환경에서는 예전 PowerShell 스크립트로 폴백합니다.
 - 브라우저 확장은 자동 등록하지 않습니다. 트레이 메뉴의 **브라우저 확장 설치…** 또는 설정 창의 **브라우저 확장 (Chrome / Edge) — 선택 설치**에서 등록한 뒤, zip 안의 `extension/` 폴더를 Chrome/Edge에 unpacked로 로드하세요.
 - Windows 캡처는 `PrintWindow`(선택 창만) 우선, 드라이버가 거부하면 화면 합성 캡처로 폴백합니다. 게임은 창 모드·테두리 없는 창 모드를 권장합니다(전용 전체화면은 OS 제약).
