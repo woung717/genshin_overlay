@@ -64,22 +64,35 @@ app.whenReady().then(async () => {
   assert(hwnd !== null, 'HWND를 읽지 못했습니다.', {});
   const hwndNumber = Number(hwnd);
 
-  const startedAt = Date.now();
-  const result = await protectOverlayActivation(window, path.join(root, 'native'));
-  const elapsedMs = Date.now() - startedAt;
-
-  const protectedStyle = queryStyle(hwnd);
-  assert((protectedStyle & WS_EX_NOACTIVATE) !== 0, 'WS_EX_NOACTIVATE가 없습니다.', { protectedStyle });
-  assert((protectedStyle & WS_EX_TOOLWINDOW) !== 0, 'WS_EX_TOOLWINDOW가 없습니다.', { protectedStyle });
-
   const dipCenter = { x: bounds.x + Math.round(bounds.width / 2), y: bounds.y + Math.round(bounds.height / 2) };
   const dipMarker = { x: bounds.x + 80, y: bounds.y + 70 };
   const center = screen.dipToScreenPoint(dipCenter);
   const marker = screen.dipToScreenPoint(dipMarker);
 
+  // 헬퍼 적용 전: Electron의 focusable:false(WS_EX_NOACTIVATE)만으로
+  // 클릭이 DOM에 도달하고 창이 활성화되지 않는지 확인한다(fail-open 근거).
+  const bareStyle = queryStyle(hwndNumber);
+  assert((bareStyle & WS_EX_NOACTIVATE) !== 0, '헬퍼 없이 WS_EX_NOACTIVATE가 없습니다.', { bareStyle });
+  window.setIgnoreMouseEvents(false, { forward: false });
+  await sleep(80);
+  execFileSync(helper, ['-Click', String(marker.x), String(marker.y)], { encoding: 'utf8', windowsHide: true });
+  await sleep(250);
+  const bareClicks = Number(await window.webContents.executeJavaScript('window.__clicks || 0'));
+  assert(bareClicks === 1, '헬퍼 없이 OS 클릭이 오버레이 DOM에 도달하지 않았습니다.', { bareClicks });
+  assert(!window.isFocused(), '헬퍼 없이도 오버레이 클릭이 창을 활성화했습니다.', { focused: window.isFocused() });
+  await window.webContents.executeJavaScript('window.__clicks = 0');
+
+  const startedAt = Date.now();
+  const result = await protectOverlayActivation(window, path.join(root, 'native'));
+  const elapsedMs = Date.now() - startedAt;
+
+  const protectedStyle = queryStyle(hwndNumber);
+  assert((protectedStyle & WS_EX_NOACTIVATE) !== 0, 'WS_EX_NOACTIVATE가 없습니다.', { protectedStyle });
+  assert((protectedStyle & WS_EX_TOOLWINDOW) !== 0, 'WS_EX_TOOLWINDOW가 없습니다.', { protectedStyle });
+
   window.setIgnoreMouseEvents(true, { forward: false });
   await sleep(80);
-  const ignoredStyle = queryStyle(hwnd);
+  const ignoredStyle = queryStyle(hwndNumber);
   const ignoredHit = hitTest(center.x, center.y);
   assert((ignoredStyle & WS_EX_TRANSPARENT) !== 0, '클릭 통과 비트가 켜지지 않았습니다.', { ignoredStyle });
   assert(ignoredHit.root !== hwndNumber && ignoredHit.pid !== process.pid,
@@ -87,7 +100,7 @@ app.whenReady().then(async () => {
 
   window.setIgnoreMouseEvents(false, { forward: false });
   await sleep(80);
-  const armedStyle = queryStyle(hwnd);
+  const armedStyle = queryStyle(hwndNumber);
   const armedCenterHit = hitTest(center.x, center.y);
   const armedMarkerHit = hitTest(marker.x, marker.y);
   assert((armedStyle & WS_EX_TRANSPARENT) === 0, '클릭 수신으로 전환해도 통과 비트가 남아 있습니다.', { armedStyle });
@@ -105,9 +118,9 @@ app.whenReady().then(async () => {
   console.log(`overlay helper test: ${JSON.stringify({
     ...result,
     elapsedMs,
-    style: {protectedStyle, ignoredStyle, armedStyle},
+    style: {bareStyle, protectedStyle, ignoredStyle, armedStyle},
     hit: {ignored: ignoredHit.raw, center: armedCenterHit.raw, marker: armedMarkerHit.raw},
-    clicks,
+    clicks: {bare: bareClicks, protected: clicks},
     focused: window.isFocused(),
   })}`);
   window.destroy();

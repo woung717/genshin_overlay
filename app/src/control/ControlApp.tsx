@@ -424,7 +424,10 @@ interface InputStatus {
   healthy?: boolean;
   receiving?: boolean;
   state?: number;
+  clickMode?: boolean;
+  mode?: 'map' | 'minimap';
   protection?: {ok?: boolean; error?: string};
+  elevation?: {self?: boolean; game?: boolean | null} | null;
 }
 
 const MODIFIER_CHOICES = [
@@ -500,10 +503,22 @@ function ShortcutsSection(): React.ReactElement {
   const toggleBit = (bit: number, on: boolean): void => {
     setMask((current) => on ? current | bit : current & ~bit);
   };
+  const toggleClickMode = async (): Promise<void> => {
+    const res = await bridge.invoke<{ ok: boolean; clickMode?: boolean; error?: string }>('input:set_click_mode', {});
+    if (!res.ok) {
+      setFailed(true);
+      setMessage(res.error ?? '클릭 모드 전환 실패');
+      return;
+    }
+    setFailed(false);
+    setMessage(res.clickMode ? ko.settings.clickModeOn : ko.settings.clickModeOff);
+  };
   const protection = inputStatus?.protection;
+  const elevation = inputStatus?.elevation;
   const helperLabel = inputStatus?.healthy ? '정상' : '끊김/대기';
-  const receivingLabel = inputStatus?.receiving ? '켜짐 (조합키 유지)' : '통과';
-  const protectionLabel = protection?.ok ? '정상' : (protection?.error ? '실패' : '대기');
+  const receivingLabel = inputStatus?.receiving ? '켜짐 (조작 대상 위)' : '통과';
+  const protectionLabel = protection?.ok ? (protection.error ? '보조 실패(입력 계속)' : '정상') : '실패';
+  const modeLabel = inputStatus?.mode === 'minimap' ? ko.settings.inputModeMinimap : ko.settings.inputModeMap;
 
   return (
     <div style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
@@ -533,11 +548,20 @@ function ShortcutsSection(): React.ReactElement {
         </button>
       </div>
       <div style={{ color: '#9fb0a9' }}>{ko.settings.clickChordNote}</div>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button onClick={() => void toggleClickMode()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: inputStatus?.clickMode ? '#3b1d1d' : '#1d3b31', color: '#e7f2ee', border: `1px solid ${inputStatus?.clickMode ? '#f5ce71' : 'rgba(125,238,192,0.4)'}` }}>
+          {ko.settings.clickMode}: {inputStatus?.clickMode ? '켜짐' : '꺼짐'} — {inputStatus?.clickMode ? ko.settings.clickModeOff : ko.settings.clickModeOn}
+        </button>
+        <span style={{ color: '#9fb0a9', maxWidth: 640 }}>{ko.settings.clickModeNote}</span>
+      </div>
       {message && <span style={{ color: failed ? '#ff8f8f' : '#7deec0' }}>{message}</span>}
       {state && <span style={{ color: '#9fb0a9' }}>(현재 적용: {state.toggle} / {state.quit} / 클릭 {state.clickChord})</span>}
       {inputStatus && <span style={{ color: inputStatus.healthy && protection?.ok ? '#9fb0a9' : '#ffb27a' }}>
-        {ko.settings.inputDiagnostics}: {ko.settings.inputChord}={inputStatus.clickChord ?? '-'} · {ko.settings.inputHelper}={helperLabel} · {ko.settings.inputReceiving}={receivingLabel} · {ko.settings.inputProtection}={protectionLabel}
+        {ko.settings.inputDiagnostics}: {ko.settings.inputChord}={inputStatus.clickChord ?? '-'} · {ko.settings.inputState}={inputStatus.state ?? 0} · {ko.settings.inputMode}={modeLabel} · {ko.settings.inputHelper}={helperLabel} · {ko.settings.inputReceiving}={receivingLabel} · {ko.settings.inputProtection}={protectionLabel}
       </span>}
+      {elevation?.game === true && elevation?.self === false && (
+        <span style={{ color: '#ffb27a' }}>{ko.settings.elevationWarning}</span>
+      )}
       {protection?.error && <span style={{ color: '#ff8f8f' }}>{protection.error}</span>}
     </div>
   );

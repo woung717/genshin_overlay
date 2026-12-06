@@ -1,4 +1,5 @@
 // overlay-smoke의 네이티브 수식 키 모니터를 재사용한다(읽기 전용: 이벤트 가로채기·키 로깅 없음).
+// exe가 즉시 죽거나(백신·차단) 중간에 종료되면 백오프 후 다시 띄우고, 최종적으로 PS 폴백도 시도한다.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -42,40 +43,92 @@ export function parseModifierLine(line: string): number | null {
   return Number.isInteger(value) && value >= 0 && value <= 63 ? value : null;
 }
 
+const MAX_ATTEMPTS = 6;
+/** 이 시간 이상 살아 있으면 재시도 카운터를 초기화한다(일시 오류와 영구 오류 구분). */
+const STABLE_MS = 30000;
+
 export function monitorModifiers(nativeDir: string, onState: (s: number) => void, onError: (msg: string) => void): () => void {
-  let child: import('node:child_process').ChildProcess | undefined;
   let stopped = false;
-  const command = modifierMonitorCommand(nativeDir);
-  if (!command) {
+  let child: import('node:child_process').ChildProcess | undefined;
+  let lines: import('node:readline').Interface | undefined;
+  let attempts = 0;
+  let startedAt = 0;
+  let retryTimer: NodeJS.Timeout | undefined;
+  let lastError = '';
+
+  const backends: ModifierMonitorCommand[] = [];
+  const primary = modifierMonitorCommand(nativeDir);
+  if (primary) backends.push(primary);
+  if (process.platform === 'win32' && primary?.kind !== 'powershell') {
+    // exe가 차단되는 환경을 대비해 PS 폴백도 후보로 둔다(스크립트가 있을 때만).
+    const script = path.join(nativeDir, 'modifiers.ps1');
+    if (existsSync(script)) {
+      const src = readFileSync(script, 'utf8');
+      backends.push({ file: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', src], kind: 'powershell' });
+    }
+  }
+  if (backends.length === 0) {
     onError(process.platform === 'win32'
       ? '수식 키 도구(modifiers-windows.exe 또는 modifiers.ps1)가 없습니다. 앱을 다시 설치해 주세요.'
       : `수식 키 모니터는 macOS/Windows 전용입니다. (현재: ${process.platform})`);
     return () => {};
   }
-  try {
-    child = spawn(command.file, command.args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  } catch (err) {
-    onError(`수식 키 도구 실행 실패: ${err instanceof Error ? err.message : String(err)}`);
-    return () => {};
-  }
-  const lines = createInterface({ input: child.stdout! });
-  lines.on('line', (line) => {
-    const state = parseModifierLine(line);
-    if (state !== null) onState(state);
-  });
-  let detail = '';
-  child.stderr?.on('data', (d) => {
-    detail = (detail + String(d)).slice(-1000);
-  });
-  child.on('error', (e) => {
-    if (!stopped) onError(String(e.message ?? e));
-  });
-  child.on('exit', (code) => {
-    if (!stopped) onError(`수식 키 도구 종료 (${code}): ${detail}`);
-  });
+
+  const cleanupChild = (): void => {
+    try { lines?.close(); } catch { /* noop */ }
+    try { child?.kill(); } catch { /* noop */ }
+    lines = undefined;
+    child = undefined;
+  };
+
+  const start = (): void => {
+    if (stopped) return;
+    const backend = backends[Math.min(attempts, backends.length - 1)];
+    startedAt = Date.now();
+    try {
+      child = spawn(backend.file, backend.args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    } catch (err) {
+      lastError = `수식 키 도구 실행 실패: ${err instanceof Error ? err.message : String(err)}`;
+      scheduleRetry();
+      return;
+    }
+    lines = createInterface({ input: child.stdout! });
+    lines.on('line', (line) => {
+      const state = parseModifierLine(line);
+      if (state !== null) onState(state);
+    });
+    let detail = '';
+    child.stderr?.on('data', (d) => {
+      detail = (detail + String(d)).slice(-1000);
+    });
+    child.on('error', (e) => {
+      lastError = String(e.message ?? e);
+    });
+    child.on('exit', (code) => {
+      if (stopped) return;
+      const ran = Date.now() - startedAt;
+      if (ran >= STABLE_MS) attempts = 0; // 오래 살아 있었다면 일시 오류로 보고 초기화
+      lastError = `수식 키 도구(${backend.kind}) 종료 (${code}): ${detail || lastError}`;
+      scheduleRetry();
+    });
+  };
+
+  const scheduleRetry = (): void => {
+    if (stopped) return;
+    if (attempts >= MAX_ATTEMPTS) {
+      onError(`${lastError} — 재시도 ${MAX_ATTEMPTS}회 초과. 조합키 클릭이 동작하지 않으면 클릭 모드를 사용하세요.`);
+      return;
+    }
+    const backend = backends[Math.min(attempts, backends.length - 1)];
+    if (attempts > 0) onError(`${lastError} — 재시도 ${attempts}/${MAX_ATTEMPTS} (${backend.kind})`);
+    attempts += 1;
+    retryTimer = setTimeout(start, 400 * attempts);
+  };
+
+  start();
   return () => {
     stopped = true;
-    lines.close();
-    child?.kill();
+    if (retryTimer) clearTimeout(retryTimer);
+    cleanupChild();
   };
 }

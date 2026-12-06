@@ -104,6 +104,10 @@ export interface AppState {
   chordMask: number;
   /** Windows DWM 히트테스트용 근투명 바탕을 켤지 여부. */
   receiving: boolean;
+  /** 클릭 모드: 조합키 없이 마커·패널 클릭을 받는다. */
+  clickMode: boolean;
+  /** 네이티브 수식 키 상태 비트(입력 진단 표시용). */
+  inputState: number;
 
   setEngine: (e: AppState['engine']) => void;
   setMap: (m: AppState['map']) => void;
@@ -119,6 +123,8 @@ export interface AppState {
   setArmed: (v: boolean) => void;
   setClickChord: (label: string, mask: number) => void;
   setReceiving: (v: boolean) => void;
+  setClickMode: (v: boolean) => void;
+  setInputState: (v: number) => void;
 }
 
 export const useApp = create<AppState>((set) => ({
@@ -140,6 +146,8 @@ export const useApp = create<AppState>((set) => ({
   clickChord: 'Ctrl+Shift',
   chordMask: 3,
   receiving: false,
+  clickMode: false,
+  inputState: 0,
 
   setEngine: (e) => set({ engine: e }),
   setMap: (m) => set({ map: m }),
@@ -155,4 +163,6 @@ export const useApp = create<AppState>((set) => ({
   setArmed: (v) => set({ armed: v }),
   setClickChord: (clickChord, chordMask) => set({ clickChord, chordMask }),
   setReceiving: (v) => set({ receiving: v }),
+  setClickMode: (v) => set({ clickMode: v }),
+  setInputState: (v) => set({ inputState: v }),
 }));

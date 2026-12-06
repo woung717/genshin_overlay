@@ -23,8 +23,8 @@ const INPUT_API = {
   setTargets: (payload: { rects: Array<{ x: number; y: number; width: number; height: number }>; markerKeys: string[]; occlusions?: Array<{ x: number; y: number; width: number; height: number }> }) =>
     ipcRenderer.send('overlay:input_targets', payload),
   setReady: () => ipcRenderer.send('overlay:ready'),
-  onState: (cb: (s: { armed: boolean; healthy: boolean; receiving: boolean; chord?: string; chordMask?: number }) => void) => {
-    const l = (_e: unknown, s: { armed: boolean; healthy: boolean; receiving: boolean; chord?: string; chordMask?: number }) => cb(s);
+  onState: (cb: (s: { armed: boolean; healthy: boolean; receiving: boolean; chord?: string; chordMask?: number; clickMode?: boolean }) => void) => {
+    const l = (_e: unknown, s: { armed: boolean; healthy: boolean; receiving: boolean; chord?: string; chordMask?: number; clickMode?: boolean }) => cb(s);
     ipcRenderer.on('overlay:state', l);
     return () => ipcRenderer.removeListener('overlay:state', l);
   },
@@ -98,7 +98,7 @@ const API = {
       'game:window_select', 'game:window_list', 'capture:start', 'capture:stop', 'capture:source',
       'recognition:catalog', 'recognition:layer', 'floor:set', 'map:select',
       'performance:rendered', 'markers:current', 'markers:input', 'labels:list', 'sync:connect', 'sync:refresh', 'sync:diff', 'sync:apply_remote', 'sync:push_all', 'sync:flush', 'sync:follow', 'sync:focus_now',
-      'import:progress', 'export:progress', 'panel:input', 'shortcuts:set',
+      'import:progress', 'export:progress', 'panel:input', 'shortcuts:set', 'input:set_click_mode',
     ]);
     if (!allowed.has(channel)) return Promise.reject(new Error(`허용되지 않은 IPC 채널: ${channel}`));
     const scoped = /^(profiles:|filters:|panel:|collected:|favorites:|markers:input$|undo$|import:|export:|sync:(connect|diff|apply_remote|push_all|flush)$)/.test(channel);

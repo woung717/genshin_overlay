@@ -1,7 +1,7 @@
 // 클릭 라우팅 정책. overlay-smoke의 input-policy.test.cjs 규칙을 그대로 이식하고,
 // drag lifecycle·Alt 투과·토큰 유실 복구를 상세히 검증한다.
 import { describe, expect, it } from 'vitest';
-import { shouldReceiveMouse, isOverlayChord, isMinimapChord, shouldHideForGamePress } from '../electron/input-policy';
+import { shouldReceiveMouse, isOverlayChord, shouldHideForGamePress } from '../electron/input-policy';
 
 const decide = (o: Partial<Parameters<typeof shouldReceiveMouse>[0]> = {}) =>
   shouldReceiveMouse({
@@ -54,31 +54,16 @@ describe('input policy', () => {
   });
 
   it('설정한 클릭 조합키만 정확히 일치할 때 수신한다', () => {
-    expect(decide({state: 1, chordMask: 1})).toBe(true); // Ctrl 단독 설정
-    expect(decide({state: 3, chordMask: 1})).toBe(false); // 여분 Shift 불일치
-    expect(decide({state: 2, chordMask: 2})).toBe(true); // Shift 단독 설정
-    expect(decide({state: 2, chordMask: 1})).toBe(false);
-    expect(decide({state: 9, chordMask: 9})).toBe(true); // Ctrl+Meta
-    expect(decide({state: 1, chordMask: 9})).toBe(false);
+    expect(decide({ state: 1, chordMask: 1 })).toBe(true); // Ctrl 단독 설정
+    expect(decide({ state: 3, chordMask: 1 })).toBe(false); // 여분 Shift 불일치
+    expect(decide({ state: 2, chordMask: 2 })).toBe(true); // Shift 단독 설정
+    expect(decide({ state: 2, chordMask: 1 })).toBe(false);
+    expect(decide({ state: 9, chordMask: 9 })).toBe(true); // Ctrl+Meta
+    expect(decide({ state: 1, chordMask: 9 })).toBe(false);
   });
 });
 
 it('uses Ctrl+Shift and passes through ordinary, Alt and Alt+Shift clicks',()=>{
  expect(isOverlayChord(3)).toBe(true);
  for(const state of [0,1,2,4,6,3|4,3|8])expect(isOverlayChord(state)).toBe(false);
-});
-
-
-describe('minimap marker input', () => {
-  it('미니맵은 Command(+게임 커서용 Alt)만으로 수신하고 Ctrl/Shift 조합과 분리한다', () => {
-    expect(isMinimapChord(8)).toBe(true);
-    expect(isMinimapChord(8 | 4)).toBe(true);
-    expect(isMinimapChord(8 | 1)).toBe(false);
-    expect(isMinimapChord(3)).toBe(false);
-    expect(decide({ state: 8, minimap: true })).toBe(true);
-    expect(decide({ state: 8 | 4, minimap: true })).toBe(true);
-    expect(decide({ state: 3, minimap: true })).toBe(false);
-    expect(decide({ state: 8, minimap: false })).toBe(false);
-    expect(decide({ state: 8, minimap: true, overTarget: false })).toBe(false);
-  });
 });

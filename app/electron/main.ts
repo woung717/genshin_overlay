@@ -7,9 +7,10 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { execFile } from 'node:child_process';
 import { WebSocketServer, WebSocket } from 'ws';
 import { spawnEngineProcess, stopEngine, findVenvPython } from './engine-launcher';
-import { shouldReceiveMouse, isMinimapChord, shouldHideForGamePress } from './input-policy';
+import { shouldReceiveMouse, shouldHideForGamePress } from './input-policy';
 import { DEFAULT_CLICK_CHORD, DEFAULT_CLICK_CHORD_TEXT, clickChordFromSetting, clickChordLabel, matchesClickChord, parseClickChord } from './click-chord';
 import { FixtureGuard } from './guard';
 import { windowGeometry } from './window-geometry';
@@ -69,6 +70,7 @@ let wsToken = '';
 let overlay: BrowserWindow | undefined;
 let mainWin: BrowserWindow | undefined;
 let tray: Tray | undefined;
+let trayMenuTemplate: Electron.MenuItemConstructorOptions[] = [];
 
 let overlayVisible = false;
 let selectedPid: number | null = null;
@@ -260,8 +262,10 @@ let lastFocusPoint: LastFocusPoint | null = null;
 const gestureTracker = new GestureTracker();
 /** pending 해석(DOM-first 순서 역전)이 route 정책대로 적용될 수 있게 확인 후 mutation을 실제로 적용한다. */
 gestureTracker.resolver = applyResolvedClaim;
-/** 미니맵은 Command 전용, 큰 지도·패널은 설정된 조합키 정책을 claim 시점에 적용한다. */
-gestureTracker.chordCheck = (state) => minimapInputMode() ? isMinimapChord(state) : matchesClickChord(state, overlayChordMask);
+/** 미니맵·큰 지도·패널 모두 설정된 조합키(기본 Ctrl+Shift)를 claim 시점에 적용한다.
+ *  클릭 모드에서는 조합키 검사를 건너뛴다(관리자 권한 게임 포커스 중 수식 키 감지가
+ *  UIPI로 차단되는 환경의 폴백). */
+gestureTracker.chordCheck = (state) => clickMode ? true : matchesClickChord(state, overlayChordMask);
 /** markers:input 라우팅 로그(selftest 관측 포함) */
 const inputRouteLog: Array<ClaimDecision & { at: number; markerKey: string; domEvent: string }> = [];
 /** selftest에서 네이티브 커서 위치를 대체한다(실제 커서 이동 없이 수신 전환 검증용). */
@@ -299,6 +303,15 @@ let overlayChordMask = DEFAULT_CLICK_CHORD;
 let receiving = false;
 let lastInputBroadcast = '';
 let lastHeartbeatWarningAt = 0;
+/** 클릭 모드: 조합키·수식 키 모니터와 무관하게 마커/패널 클릭을 받는다.
+ *  원신이 관리자 권한으로 실행되면 포커스 중 GetAsyncKeyState가 UIPI로 0을 반환해
+ *  조합키 감지가 불가능하다. 이 모드는 OS가 오버레이에 전달한 DOM 클릭을 직접 수용한다. */
+let clickMode = false;
+/** 클릭 모드 직접 수용에서 같은 press의 중복 적용을 막는다. */
+const directPressConsumed = new Set<number>();
+/** 게임 프로세스 관리자 권한 여부(입력 진단 표시용). game은 확인 실패 시 null. */
+let inputElevation: { self: boolean; game: boolean | null } | null = null;
+let elevationCheckedPid: number | null = null;
 let minimumLocationCapturedAt=0;
 const markerZoomSizer=new MarkerZoomSizer();
 let markerZoomScale=1;
@@ -318,6 +331,7 @@ async function main(): Promise<void> {
     persist.setSetting('input.click_chord', clickChordLabel(overlayChordMask));
     log(db, 'warn', 'input', `저장된 클릭 조합키가 올바르지 않아 기본값(${DEFAULT_CLICK_CHORD_TEXT})으로 복구했습니다.`);
   }
+  clickMode = persist.getSetting<boolean>('input.click_mode', false) === true;
   sync = new HoYoSync(persist, db);
   sync.onStatusChange = (status) => broadcast('sync:status', status);
 
@@ -1490,14 +1504,11 @@ function bboxForPose(pose: MarkerPose, minimapReachDip = 0) {
 
 function createOverlay(): void {
   overlay = new BrowserWindow(overlayWindowOptions(gameContent,path.join(APP_ROOT,'dist','main','preload.js')));
-  // Windows 헬퍼는 대상 창의 메시지 루프가 살아 있어야 SetWindowLongPtr이 끝난다.
-  // 메인 스레드를 막지 않도록 비동기로 적용하고, 완료 전까지 입력은 보수적으로 막는다.
-  overlayActivationProtection={ok:false};
-  void protectOverlayActivation(overlay,path.join(APP_ROOT,'native')).then(result=>{
-    overlayActivationProtection=result;
-    if(result.ok)log(db,'info','input','오버레이 활성화 보호 적용');
-    else log(db,'error','input',result.error!);
-  });
+  // Windows는 Electron의 focusable:false(WS_EX_NOACTIVATE)가 활성화 방지를 담당한다.
+  // 헬퍼는 스타일 재강조가 전부이므로 실패해도 입력을 차단하지 않고 경고만 남긴다(fail-open).
+  // macOS는 네이티브 활성화 방지가 필수라 기존대로 fail-closed다.
+  overlayActivationProtection = process.platform === 'win32' ? {ok:true} : {ok:false};
+  applyOverlayProtection(0);
   overlay.setAlwaysOnTop(true, 'screen-saver');
   // Windows excludes the overlay from supported desktop-capture paths. macOS
   // captures the selected CGWindow itself, never the composited screen.
@@ -1546,6 +1557,40 @@ function createOverlay(): void {
 
 function asRendererUrl(): string {
   return `file://${path.join(APP_ROOT, 'dist', 'renderer', 'index.html')}`;
+}
+
+/**
+ * Windows 오버레이 활성화 방지 헬퍼를 비동기로 적용한다(최대 3회 재시도).
+ * - SetWindowLongPtr은 대상 창 메시지 루프가 살아 있어야 끝나므로 메인 스레드를 막지 않는다.
+ * - Windows에서 최종 실패 시에도 입력은 계속 허용하고 경고만 표시한다(fail-open).
+ */
+function applyOverlayProtection(attempt: number): void {
+  if (!overlay || overlay.isDestroyed()) return;
+  void protectOverlayActivation(overlay, path.join(APP_ROOT, 'native')).then(result => {
+    if (shuttingDown || !overlay || overlay.isDestroyed()) return;
+    if (result.ok) {
+      overlayActivationProtection = {ok: true};
+      log(db, 'info', 'input', `오버레이 활성화 보호 적용${attempt > 0 ? ` (재시도 ${attempt} 성공)` : ''}`);
+      updateInput();
+      broadcastInputState(true);
+      return;
+    }
+    const maxAttempts = 3;
+    if (process.platform === 'win32' && attempt < maxAttempts) {
+      log(db, 'warn', 'input', `오버레이 활성화 보호 실패(${attempt + 1}/${maxAttempts}): ${result.error} — 재시도`);
+      setTimeout(() => { if (!shuttingDown) applyOverlayProtection(attempt + 1); }, 1000 * (attempt + 1));
+      return;
+    }
+    if (process.platform === 'win32') {
+      overlayActivationProtection = {ok: true, error: result.error};
+      log(db, 'warn', 'input', `오버레이 활성화 보호를 적용하지 못했지만 입력은 계속 동작합니다: ${result.error}`);
+    } else {
+      overlayActivationProtection = result;
+      log(db, 'error', 'input', result.error!);
+    }
+    updateInput();
+    broadcastInputState(true);
+  });
 }
 
 function showOverlayIfMapOpen(): void {
@@ -1614,19 +1659,13 @@ function createTray(): void {
     if (process.platform === 'darwin') img.setTemplateImage(true);
     tray = new Tray(img);
     tray.setToolTip('Genshin Overlay — 클릭하여 설정 열기');
-    const menu = Menu.buildFromTemplate([
-      { label: '설정 창 열기', click: () => { log(db, 'info', 'tray', '메뉴에서 설정 창 열기'); showControlWindow(); } },
-      { label: '브라우저 확장 설치…', click: () => { void showBrowserExtensionDialog(); } },
-      { type: 'separator' },
-      { label: '엔진 핑 테스트', click: () => engineHandleRef?.client.ping() },
-      { type: 'separator' },
-      { label: '종료', click: () => { app.quit(); } },
-    ]);
+    trayMenuTemplate = buildTrayMenuTemplate();
+    const menu = Menu.buildFromTemplate(trayMenuTemplate);
     // macOS에서 setContextMenu를 지정하면 왼쪽 클릭도 메뉴를 열어 버린다.
     // 왼쪽 클릭은 창 열기, 오른쪽 클릭은 메뉴로 분리한다.
     if (process.platform === 'darwin') {
       tray.on('click', () => { log(db, 'info', 'tray', '트레이 클릭 → 설정 창 열기'); showControlWindow(); });
-      tray.on('right-click', () => { tray?.popUpContextMenu(menu); });
+      tray.on('right-click', () => { tray?.popUpContextMenu(Menu.buildFromTemplate(buildTrayMenuTemplate())); });
     } else {
       tray.setContextMenu(menu);
       tray.on('click', () => { log(db, 'info', 'tray', '트레이 클릭 → 설정 창 열기'); showControlWindow(); });
@@ -1634,6 +1673,25 @@ function createTray(): void {
   } catch (e) {
     log(db, 'warn', 'tray', `트레이 생성 실패: ${String(e)}`);
   }
+}
+
+/** 클릭 모드 표시를 포함한 트레이 메뉴 템플릿(전환 시 갱신해 재설정한다). */
+function buildTrayMenuTemplate(): Electron.MenuItemConstructorOptions[] {
+  return [
+    { label: '설정 창 열기', click: () => { log(db, 'info', 'tray', '메뉴에서 설정 창 열기'); showControlWindow(); } },
+    { label: `클릭 모드 (${clickMode ? '켜짐' : '꺼짐'})`, click: () => { setClickMode(!clickMode, '트레이 메뉴'); } },
+    { label: '브라우저 확장 설치…', click: () => { void showBrowserExtensionDialog(); } },
+    { type: 'separator' },
+    { label: '엔진 핑 테스트', click: () => engineHandleRef?.client.ping() },
+    { type: 'separator' },
+    { label: '종료', click: () => { app.quit(); } },
+  ];
+}
+
+/** 클릭 모드 전환 후 트레이 메뉴 라벨을 갱신한다. */
+function refreshTrayMenu(): void {
+  if (!tray || process.platform === 'darwin') return;
+  try { tray.setContextMenu(Menu.buildFromTemplate(buildTrayMenuTemplate())); } catch { /* noop */ }
 }
 
 // ==================== 입력 정책 ====================
@@ -1645,7 +1703,10 @@ function inputSnapshot(): {
   state: number;
   healthy: boolean;
   receiving: boolean;
+  clickMode: boolean;
+  mode: 'map' | 'minimap';
   protection: {ok: boolean; error?: string};
+  elevation: {self: boolean; game: boolean | null} | null;
 } {
   return {
     clickChord: clickChordLabel(overlayChordMask),
@@ -1653,21 +1714,72 @@ function inputSnapshot(): {
     state: modifierState & 15,
     healthy: overlayActivationProtection.ok && Date.now() - lastModifierAt < 350,
     receiving,
+    clickMode,
+    mode: minimapInputMode() ? 'minimap' : 'map',
     protection: {...overlayActivationProtection},
+    elevation: inputElevation ? {...inputElevation} : null,
   };
 }
 
 /** armed/healthy/receiving/조합키가 바뀔 때만 렌더러에 알린다(8ms tick마다 IPC 금지). */
 function broadcastInputState(force = false): void {
   const snap = inputSnapshot();
-  const armed = overlayVisible && snap.healthy && (minimapInputMode()
-    ? isMinimapChord(modifierState)
-    : matchesClickChord(modifierState, overlayChordMask));
-  const payload = {armed, chord: snap.clickChord, chordMask: snap.clickChordMask, healthy: snap.healthy, receiving: snap.receiving, state: snap.state, protectionOk: snap.protection.ok};
+  const armed = overlayVisible && (clickMode || (snap.healthy && matchesClickChord(modifierState, overlayChordMask)));
+  const payload = {
+    armed,
+    chord: snap.clickChord,
+    chordMask: snap.clickChordMask,
+    healthy: snap.healthy,
+    receiving: snap.receiving,
+    state: snap.state,
+    clickMode: snap.clickMode,
+    protectionOk: snap.protection.ok,
+  };
   const signature = JSON.stringify(payload);
   if (!force && signature === lastInputBroadcast) return;
   lastInputBroadcast = signature;
   broadcast('overlay:state', payload);
+}
+
+/** 클릭 모드 전환(설정 창 버튼·트레이 메뉴). 조합키 감지가 안 되는 환경의 대체 입력 경로. */
+function setClickMode(enabled: boolean, source: string): { ok: boolean; clickMode: boolean } {
+  const next = enabled === true;
+  if (next !== clickMode) {
+    clickMode = next;
+    persist.setSetting('input.click_mode', next);
+    gestureTracker.invalidate('클릭 모드 변경');
+    log(db, 'info', 'input', `클릭 모드 ${next ? '켜짐' : '꺼짐'} (${source})${next ? ' — 조합키 없이 마커·패널 위에서 클릭이 동작합니다' : ''}`);
+    refreshTrayMenu();
+  }
+  updateInput();
+  broadcastInputState(true);
+  return { ok: true, clickMode: next };
+}
+
+/**
+ * 게임 프로세스의 관리자 권한 여부를 확인해 입력 진단에 반영한다.
+ * 원신은 UAC로 관리자 권한으로 실행되고, 그 포커스 중에는 UIPI 때문에 일반 권한 프로세스의
+ * GetAsyncKeyState가 0을 반환한다(조합키 감지 불가 → 클릭이 게임으로 통과).
+ */
+function checkGameElevation(pid: number): void {
+  if (process.platform !== 'win32' || !pid || pid === elevationCheckedPid) return;
+  elevationCheckedPid = pid;
+  const helper = path.join(APP_ROOT, 'native', 'overlay-windows.exe');
+  if (!fs.existsSync(helper)) return;
+  execFile(helper, ['-Elevation', '-Pid', String(pid)], { windowsHide: true, encoding: 'utf8', timeout: 8000 }, (err, stdout) => {
+    if (err) {
+      log(db, 'warn', 'input', `게임 권한 확인 실패: ${err.message}`);
+      return;
+    }
+    const parsed = Object.fromEntries(String(stdout).trim().split(';').map((part) => part.split('=')));
+    const self = parsed.self === '1';
+    const game = parsed.game === '1' ? true : parsed.game === '0' ? false : null;
+    inputElevation = { self, game };
+    if (game === true && !self) {
+      log(db, 'warn', 'input', '게임이 관리자 권한으로 실행 중입니다. 게임 포커스 중에는 조합키가 감지되지 않을 수 있습니다. 앱을 관리자 권한으로 실행하거나 클릭 모드를 사용하세요.');
+    }
+    broadcastInputState(true);
+  });
 }
 
 function startInputPolicy(): void {
@@ -1734,9 +1846,9 @@ function computeOverTarget(): boolean {
 function gestureBeginContext(state: number, at: number): GestureBeginContext {
   const visible = browserLikeWindow() && overlayVisible;
   const healthy = visible && overlayActivationProtection.ok && at - lastModifierAt < 350;
-  // down sample 자체에 chord가 포함되어야 소유권 생김:
-  // 큰 지도는 설정된 조합키, 미니맵은 Command(+게임 커서용 Alt) 전용.
-  const chord = minimapInputMode() ? isMinimapChord(state) : matchesClickChord(state, overlayChordMask);
+  // down sample 자체에 조합키가 포함되어야 소유권 생김. 클릭 모드에서는 조합키 없이도
+  // 수신 중(receiving)이면 소유권을 준다(수신 여부는 updateInput이 결정).
+  const chord = clickMode ? receiving : matchesClickChord(state, overlayChordMask);
   const overTarget = computeOverTarget();
   const owned = receiving && chord && healthy && overTarget && visible;
   return { owned, overTarget, visible, healthy };
@@ -1758,19 +1870,23 @@ function updateInput(): void {
   const y = local ? cursor.y : cursor.y - bounds.y;
   lastCursorLocal = { x, y };
   const overTarget = computeOverTarget();
-  const minimap = minimapInputMode();
-  const next = shouldReceiveMouse({ state: modifierState, overTarget, visible: overlayVisible, healthy, wasReceiving: receiving, minimap, chordMask: overlayChordMask });
+  // 클릭 모드: 조합키·모니터 심박과 무관하게 조작 대상 위에서만 수신한다.
+  // 빈 공간 클릭은 여전히 게임으로 통과하며, 마커 위 드래그는 renderer가 무시한다.
+  const next = clickMode
+    ? (overlayVisible && overTarget)
+    : shouldReceiveMouse({ state: modifierState, overTarget, visible: overlayVisible, healthy, wasReceiving: receiving, chordMask: overlayChordMask });
   if (next !== receiving) {
     receiving = next;
     overlay!.setIgnoreMouseEvents(!receiving, { forward: false });
-    log(db, 'info', 'input', `오버레이 클릭 수신=${receiving} chord=${modifierState & 15} 설정=${overlayChordMask} overTarget=${overTarget} healthy=${healthy} cursor=${Math.round(x)},${Math.round(y)} targets=${inputTargets.length}`);
+    log(db, 'info', 'input', `오버레이 클릭 수신=${receiving} chord=${modifierState & 15} 설정=${overlayChordMask} clickMode=${clickMode} overTarget=${overTarget} healthy=${healthy} cursor=${Math.round(x)},${Math.round(y)} targets=${inputTargets.length}`);
   }
-  const armed = overlayVisible && healthy && (minimap ? isMinimapChord(modifierState) : matchesClickChord(modifierState, overlayChordMask));
+  const armed = overlayVisible && (clickMode || (healthy && matchesClickChord(modifierState, overlayChordMask)));
   // 무효화: heartbeat 공백·오버레이 비표시가 확인되는 즉시 살아 있는 제스처 전체를 무효화해
   // 기존 claim 요청을 거부한다(지도 닫힘·renderer 소실도 각각의 경로에서 무효화한다).
+  // 클릭 모드 직접 수용 경로는 트래커를 쓰지 않으므로 영향을 받지 않는다.
   // sweep: pending 기한 만료 폐기와 후행 sample 해석을 주기 처리한다(DOM-first 순서 역전).
   gestureTracker.sweep(Date.now());
-  if (!healthy) gestureTracker.invalidate('helper heartbeat 공백');
+  if (!healthy && !clickMode) gestureTracker.invalidate('helper heartbeat 공백');
   else if (!overlayVisible) gestureTracker.invalidate('오버레이 비표시');
   broadcastInputState();
 }
@@ -2194,6 +2310,15 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
       clickChord: typeof p.clickChord === 'string' && p.clickChord.trim() ? p.clickChord.trim() : undefined,
     });
   },
+  'input:set_click_mode': (payload, sender) => {
+    // 설정 창에서만 바꾼다(오버레이 창이나 외부 sender 조작 차단).
+    if (sender && mainWin && !mainWin.isDestroyed() && sender !== mainWin.webContents) {
+      return { ok: false, error: '설정 창에서만 클릭 모드를 변경할 수 있습니다.' };
+    }
+    const p = payload as { enabled?: unknown } | null;
+    const enabled = p && typeof p.enabled === 'boolean' ? p.enabled : !clickMode;
+    return setClickMode(enabled, '설정 창');
+  },
   'labels:list': () => {
     const names=JSON.parse(fs.readFileSync(path.join(APP_ROOT,'assets','regions.json'),'utf8')) as Array<{map_id:number;area_id:number;name:string}>;
     const rows=db.prepare('SELECT DISTINCT map_id,area_id,label_id FROM marker_cache').all() as Array<{map_id:number;area_id:number;label_id:number}>;
@@ -2423,19 +2548,35 @@ function routePanelInput(
   const sanitizedPayload = sanitized.value;
   if (!overlay || overlay.isDestroyed() || sender !== overlay.webContents) return reject('IPC sender가 overlay 아님');
   if (!overlayVisible) return reject('오버레이 비표시 중 이벤트');
-  if (Date.now() - lastModifierAt >= 350) return reject('helper 만료(heartbeat stale)');
+  const monitorFresh = Date.now() - lastModifierAt < 350;
+  if (!clickMode && !monitorFresh) return reject('helper 만료(heartbeat stale)');
   let press: { id: number; downAt: number } | null = null;
   if (p.press != null) {
     if (typeof p.press !== 'object' || !Number.isFinite(p.press.id) || !Number.isFinite(p.press.downAt)) return reject('press 형식 오류');
     if (Number(p.press.downAt) <= profileSwitchedAt) return reject('이전 프로필의 press');
     press = { id: Number(p.press.id), downAt: Number(p.press.downAt) };
   }
+  // 클릭 모드 + 수식 키 모니터 부재: DOM 이벤트를 그대로 수용해 액션을 1회 실행한다.
+  if (clickMode && !monitorFresh) {
+    if (p.domEvent !== 'click') return reject('물리 우 press — 패널 액션 없음');
+    if (press === null) return reject('press 연결 없음(DOM straight IPC)');
+    if (directPressConsumed.has(press.id)) return reject('같은 press 중복(이미 처리됨)');
+    directPressConsumed.add(press.id);
+    if (directPressConsumed.size > 128) {
+      const oldest = directPressConsumed.values().next().value as number;
+      directPressConsumed.delete(oldest);
+    }
+    panelActionMap[p.action]!(sanitizedPayload);
+    inputRouteLog.push({ ok: true, gestureId: 'DOM', kind: null, reason: `panel ${p.action} — 클릭 모드 DOM 직접 수용`, at: Date.now(), markerKey: `panel:${p.action}`, domEvent: p.domEvent });
+    if (inputRouteLog.length > 128) inputRouteLog.shift();
+    return { ok: true, executed: p.action };
+  }
   const decision = gestureTracker.claimRequest({
     at: Date.now(),
     domEvent: p.domEvent as 'click' | 'contextmenu',
     state: modifierState,
     markerKey: `panel:${p.action}`,
-    healthy: Date.now() - lastModifierAt < 350,
+    healthy: monitorFresh,
     press,
     target: 'panel',
     action: p.action,
@@ -2542,8 +2683,10 @@ function routeMarkerInput(
   // 2) sender: 오버레이 창의 IPC만 수용(control/기타 창 거부)
   if (!overlay || overlay.isDestroyed() || sender !== overlay.webContents) return reject('IPC sender가 overlay 아님', domEvent);
   // 3) 표시/심박: 숨김·지도 종료·helper 만료 후 지연 이벤트 거부
+  //    클릭 모드에서는 수식 키 모니터가 필요 없다(아래 직접 수용 경로 참조).
   if (!overlayVisible) return reject('오버레이 비표시 중 이벤트', domEvent);
-  if (Date.now() - lastModifierAt >= 350) return reject('helper 만료(heartbeat stale)', domEvent);
+  const monitorFresh = Date.now() - lastModifierAt < 350;
+  if (!clickMode && !monitorFresh) return reject('helper 만료(heartbeat stale)', domEvent);
   if (!mapOpen && !minimapInputMode()) return reject('지도/미니맵 미표시 이벤트', domEvent);
   // 4) 표시 마커 정체(현재 map 표시 배열에 존재 + 지도 일치)
   const marker = currentMarkers.find((m) => m.map_id === q.map_id && m.point_id === q.point_id);
@@ -2551,7 +2694,11 @@ function routeMarkerInput(
   // 5) 현재 등록된 히트타깃(화면밖· 패널 가림·스크롤 절단·unmount 요소 제외)
   //    미니맵은 로스터+shift로 클릭 시점의 표시 여부를 직접 재검증한다.
   if (!markerHitRegistered(markerKey)) return reject('히트타깃 등록 없음(가림/스크롤/화면밖/언마운트)', domEvent);
-  // 6) gesture 트래커: press 상관·시작 소유권·claim 시점 chord·무효화·claim-once.
+  // 6a) 클릭 모드 + 수식 키 모니터 부재: OS가 이 클릭을 오버레이 창에 전달했으므로
+  //     Chromium DOM 이벤트를 그대로 수용한다. press 식별자로 중복 적용을 막는다.
+  //     (원신 관리자 권한 포커스 중 GetAsyncKeyState가 0을 반환하는 환경의 폴백)
+  if (clickMode && !monitorFresh) return applyDirectMarkerClaim(markerKey, domEvent as 'click' | 'contextmenu', press, domEvent);
+  // 6b) gesture 트래커: press 상관·시작 소유권·claim 시점 chord·무효화·claim-once.
   //    mutation 적용과 ok 기록은 resolver(applyResolvedClaim) 단일 경로에서:
   //    direct 결합/pending 해석 모두 이 재검증을 거친다(이중 적용 방지).
   const decision = gestureTracker.claimRequest({
@@ -2559,7 +2706,7 @@ function routeMarkerInput(
     domEvent: domEvent as 'click' | 'contextmenu',
     state: modifierState,
     markerKey,
-    healthy: Date.now() - lastModifierAt < 350,
+    healthy: monitorFresh,
     press,
   });
   if (!decision.ok) {
@@ -2570,12 +2717,59 @@ function routeMarkerInput(
   return { ok: true, mutated: decision.kind ?? undefined };
 }
 
+/**
+ * 클릭 모드에서 수식 키 모니터가 없을 때의 DOM 직접 수용 경로.
+ * - OS 히트테스트가 이 클릭을 오버레이에 전달했으므로 DOM 이벤트를 신뢰한다.
+ * - press.id로 한 press 한 mutation만 적용한다(트래커와 동일한 claim-once 규칙).
+ * - 좌클릭=수집, contextmenu=즐겨찾기(Windows 우클릭과 동일한 분류).
+ */
+function applyDirectMarkerClaim(
+  markerKey: string,
+  domEvent: 'click' | 'contextmenu',
+  press: { id: number; downAt: number } | null,
+  domEventLabel: string,
+): { ok: boolean; mutated?: 'collected' | 'favorite'; reason?: string } {
+  const fail = (reason: string): { ok: false; reason?: string } => {
+    inputRouteLog.push({ ok: false, gestureId: 'DOM', kind: null, reason, at: Date.now(), markerKey, domEvent: domEventLabel });
+    if (inputRouteLog.length > 128) inputRouteLog.shift();
+    return { ok: false, reason };
+  };
+  if (press === null) return fail('press 연결 없음(DOM straight IPC)');
+  if (directPressConsumed.has(press.id)) return fail('같은 press 중복(이미 처리됨)');
+  if (Number(press.downAt) <= profileSwitchedAt) return fail('이전 프로필의 press');
+  const [mapIdRaw, pointIdRaw] = markerKey.split(':');
+  const mapId = Number(mapIdRaw), pointId = Number(pointIdRaw);
+  const marker = currentMarkers.find((m) => m.map_id === mapId && m.point_id === pointId);
+  if (!marker) return fail(`표시 중 마커 없음(${markerKey})`);
+  if (!markerHitRegistered(markerKey)) return fail('히트타깃 등록 없음(가림/스크롤/화면밖/언마운트)');
+  directPressConsumed.add(press.id);
+  if (directPressConsumed.size > 128) {
+    const oldest = directPressConsumed.values().next().value as number;
+    directPressConsumed.delete(oldest);
+  }
+  const kind: 'collected' | 'favorite' = domEvent === 'contextmenu' ? 'favorite' : 'collected';
+  if (kind === 'collected') {
+    applyCollected(mapId, [{ point_id: pointId, collected: !marker.collected }]);
+  } else {
+    persist.atomic(() => {
+      const uh = persist.applyFavorites(mapId, [{ point_id: pointId, favorite: !marker.favorite }]);
+      persist.pushUndo({ kind: 'favorites', map_id: mapId, entries: uh.previous });
+    });
+    pushMarkers();
+  }
+  inputRouteLog.push({ ok: true, gestureId: 'DOM', kind, reason: `클릭 모드 DOM 직접 수용 (${domEvent})`, at: Date.now(), markerKey, domEvent: domEventLabel });
+  if (inputRouteLog.length > 128) inputRouteLog.shift();
+  return { ok: true, mutated: kind };
+}
+
 function startCapture(source: 'window' | 'fixture'): void {
   minimumLocationCapturedAt=0;
   markerZoomSizer.reset();markerZoomScale=1;
   resetMinimapState();
   if (source !== 'fixture' && fixtureGuard.denyCapture(`startCapture(${source})`)) return;
   startRequested = true;
+  // 관리자 권한 게임 포커스 중 조합키 감지 차단 여부를 진단에 반영한다.
+  if (source === 'window' && selectedPid) checkGameElevation(selectedPid);
   engineHandleRef?.client.startCapture(source);
   engineStarted = true;
 }

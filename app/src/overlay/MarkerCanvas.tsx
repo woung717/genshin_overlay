@@ -11,7 +11,7 @@ import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { bridge } from '../bridge';
 import { useApp, type MarkerItem } from '../store';
-import { recordPress, pressOf } from './press';
+import { recordPress, pressOf, pressDragged } from './press';
 import { reconcileMarkers } from './markerPool';
 import {IconTextureCache,markerIconPath} from './icon-assets';
 import {markerMetrics,minimapMarkerMetrics} from '../../electron/marker-sizing';
@@ -271,16 +271,19 @@ export default function MarkerCanvas() {
             }}
             onMouseDown={(e) => {
               // press 시작 기록(DOM down→up/제스처 ID 상관). 여기서 preventDefault하지 않는다.
-              recordPress(e.currentTarget);
+              recordPress(e.currentTarget, e);
             }}
             onClick={(e) => {
               e.preventDefault();
               // 물리 버튼 좌/우 분류는 메인 제스처 트래커(NATIVE 비트)가 한다.
               // press 식별자로 DOM down 시점과 물리 제스처를 상관시켜 중복·오래된 제스처 재사용을 막는다.
+              // 클릭 모드 드래그 보호: 마커 위에서 지도를 끌면 클릭으로 취급하지 않는다.
+              if (pressDragged(e.currentTarget, e)) return;
               void bridge.invoke('markers:input', { kind: 'click', map_id: m.map_id, point_id: m.point_id, press: pressOf(e.currentTarget) });
             }}
             onContextMenu={(e) => {
               e.preventDefault();
+              if (pressDragged(e.currentTarget, e)) return;
               void bridge.invoke('markers:input', { kind: 'contextmenu', map_id: m.map_id, point_id: m.point_id, press: pressOf(e.currentTarget) });
             }}
           />

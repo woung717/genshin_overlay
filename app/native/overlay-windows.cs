@@ -50,6 +50,45 @@ internal static class Program
     private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
     private const uint MOUSEEVENTF_LEFTUP = 0x0004;
 
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, uint processId);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTokenInformation(IntPtr tokenHandle, int tokenInformationClass, out int tokenInformation, uint tokenInformationLength, out uint returnLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    private const uint TOKEN_QUERY = 0x0008;
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const int TokenElevation = 20;
+
+    private static bool IsProcessElevated(IntPtr process)
+    {
+        IntPtr token;
+        if (!OpenProcessToken(process, TOKEN_QUERY, out token)) return false;
+        try
+        {
+            int elevated;
+            uint length;
+            if (!GetTokenInformation(token, TokenElevation, out elevated, 4, out length)) return false;
+            return elevated != 0;
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
     private const int GWL_EXSTYLE = -20;
     private const long WS_EX_NOACTIVATE = 0x08000000;
     private const long WS_EX_TOOLWINDOW = 0x00000080;
@@ -65,6 +104,8 @@ internal static class Program
         ulong hwndValue = 0;
         bool topmost = false;
         bool queryStyle = false;
+        bool elevation = false;
+        uint elevationPid = 0;
         int hitX = int.MinValue, hitY = int.MinValue;
         int clickX = int.MinValue, clickY = int.MinValue;
         for (int i = 0; i < args.Length; i++)
@@ -74,6 +115,18 @@ internal static class Program
                 if (!ulong.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out hwndValue) || hwndValue == 0)
                 {
                     Console.Error.WriteLine("overlay-windows: invalid -Hwnd");
+                    return 2;
+                }
+            }
+            else if (string.Equals(args[i], "-Elevation", StringComparison.OrdinalIgnoreCase))
+            {
+                elevation = true;
+            }
+            else if (string.Equals(args[i], "-Pid", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            {
+                if (!uint.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out elevationPid))
+                {
+                    Console.Error.WriteLine("overlay-windows: invalid -Pid");
                     return 2;
                 }
             }
@@ -103,6 +156,27 @@ internal static class Program
             {
                 topmost = true;
             }
+        }
+
+        // 진단: 게임(및 이 앱)의 관리자 권한 여부. 관리자 권한 게임 포커스 중에는
+        // 일반 권한 프로세스의 GetAsyncKeyState가 UIPI로 0을 반환한다.
+        if (elevation)
+        {
+            bool self = IsProcessElevated(GetCurrentProcess());
+            int game = -1;
+            if (elevationPid != 0)
+            {
+                IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, elevationPid);
+                if (process != IntPtr.Zero)
+                {
+                    try { game = IsProcessElevated(process) ? 1 : 0; }
+                    finally { CloseHandle(process); }
+                }
+            }
+            Console.WriteLine("self={0};game={1}",
+                self ? 1 : 0,
+                game.ToString(CultureInfo.InvariantCulture));
+            return 0;
         }
 
         // 진단/CI: 실제 OS 클릭이 이 좌표로 전달되는지 확인한다.

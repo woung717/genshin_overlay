@@ -10,7 +10,7 @@ import React from 'react';
 import { bridge } from '../bridge';
 import { useApp } from '../store';
 import { ko } from '../i18n.ko';
-import { recordPress, pressOf } from './press';
+import { recordPress, pressOf, pressDragged } from './press';
 import {regionGroups} from './panelFilter';
 import {regionLabelEnabled} from '../../electron/region-filters';
 import {markerIconPath} from './icon-assets';
@@ -27,15 +27,17 @@ export default function Panel() {
   const sync = useApp((s) => s.sync);
   const counts = useApp((s) => s.counts);
   const clickChord = useApp((s) => s.clickChord);
+  const clickMode = useApp((s) => s.clickMode);
   const groups=React.useMemo(()=>regionGroups(labels),[labels]);
   const tab: Tab = panelTab;
 
   // press 상관 경로 조작: click과 contextmenu(mac ctrl-좌클릭 변환 화면) 모두 동일 액션을
   // 하나의 press로 청구한다. 메인이 chord·물리 버튼을 검증해 1회 실행한다.
+  // 드래그(mousedown→mouseup 이동)는 클릭으로 보내지 않는다.
   const pressRoute = (action: string, payload?: Record<string, unknown>) => ({
-    onMouseDown: (e: React.MouseEvent) => recordPress(e.currentTarget as HTMLElement),
-    onClick: (e: React.MouseEvent) => { e.preventDefault(); void bridge.invoke('panel:input', { action, domEvent: 'click', press: pressOf(e.currentTarget as HTMLElement), payload }); },
-    onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); void bridge.invoke('panel:input', { action, domEvent: 'contextmenu', press: pressOf(e.currentTarget as HTMLElement), payload }); },
+    onMouseDown: (e: React.MouseEvent) => recordPress(e.currentTarget as HTMLElement, e),
+    onClick: (e: React.MouseEvent) => { e.preventDefault(); if (pressDragged(e.currentTarget as HTMLElement, e)) return; void bridge.invoke('panel:input', { action, domEvent: 'click', press: pressOf(e.currentTarget as HTMLElement), payload }); },
+    onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); if (pressDragged(e.currentTarget as HTMLElement, e)) return; void bridge.invoke('panel:input', { action, domEvent: 'contextmenu', press: pressOf(e.currentTarget as HTMLElement), payload }); },
   }) as React.HTMLAttributes<HTMLElement>;
 
   if (collapsed) {
@@ -141,7 +143,7 @@ export default function Panel() {
           <div style={{ padding: '8px 10px', borderTop: '1px solid rgba(255,255,255,0.08)', fontSize: 12, color: '#93a49d' }}>
             {counts ? (ko.panel.counts as string).replace('{collected}', String(counts.collected)).replace('{total}', String(counts.total)) : ''}
             <div style={{ marginTop: 2 }}>{ko.panel.collectedBlockedFilter}</div>
-            <div style={{ marginTop: 2 }}>{ko.panel.inputHint.replace('{chord}', clickChord)}</div>
+            <div style={{ marginTop: 2 }}>{clickMode ? ko.panel.clickModeHint : ko.panel.inputHint.replace('{chord}', clickChord)}</div>
           </div>
         </div>
       )}

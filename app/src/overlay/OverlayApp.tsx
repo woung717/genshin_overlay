@@ -27,6 +27,7 @@ export default function OverlayApp() {
   const minimapEnabled = useApp((s) => s.minimap.enabled);
   const minimapPending = useApp((s) => s.minimap.pending);
   const mapOpen = useApp((s) => s.map.open);
+  const clickMode = useApp((s) => s.clickMode);
   const windows = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
   useEffect(()=>installOverlayWheelGate(document,()=>useApp.getState().armed,()=>useApp.getState().chordMask),[]);
@@ -251,6 +252,11 @@ export default function OverlayApp() {
           </div>
         )}
         {!armed && (<div style={{ position: 'absolute', width: 0, height: 0 }} data-armed-flag="0" />)}
+        {clickMode && (
+          <div data-click-mode-flag="1" style={{ position: 'absolute', left: 8, bottom: 8, padding: '3px 8px', borderRadius: 6, background: 'rgba(29,59,49,0.85)', border: '1px solid rgba(125,238,192,0.55)', color: '#7deec0', fontSize: 11, fontFamily: 'system-ui', pointerEvents: 'none' }}>
+            {ko.panel.clickModeHint}
+          </div>
+        )}
       </div>
     </>
   );
