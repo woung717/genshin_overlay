@@ -1,0 +1,528 @@
+// 설정( control ) 창: 키보드 포커스가 필요한 작업과 캡처 대상 관리.
+// - 검색(마커 종류 필터), 단축키 지정, JSON 내보내기 등 키보드 입력 작업은
+//   게임 위 패널이 아니라 이 창에서 수행한다(SPEC 확정사항).
+// - root 구현의 캡처 시작/중지·창 선택(window_id)·인식 catalog/layer API·진단 출력을
+//   보존하여 섹션으로 정리한다. 캡처/인식 흐름 자체는 건드리지 않는다.
+// - 종류 필터는 권위값(main filters:set 브로드캐스트+시작 snapshot)을 store로 받아 표시한다:
+//   꺼진 필터로 시작했거나 overlay에서 바꾼 값이 이 창에도 그대로 보인다.
+// - JSON 가져오기는 새 로컬 전용 프로필을 생성하며 기존 프로필을 보존한다.
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { bridge } from '../bridge';
+import { useApp } from '../store';
+import { ko } from '../i18n.ko';
+import CaptureControls from './CaptureControls';
+import { useReleaseMode } from './release';
+import { wireStoreElectron } from '../overlay/storeSync';
+import { childrenOf, parentChecked, type LabelRowLike } from '../overlay/panelFilter';
+
+export default function ControlApp(): React.ReactElement {
+  const [state, setState] = useState<Record<string, unknown> | null>(null);
+  const release = useReleaseMode();
+  const gameWindows = useApp((s) => s.gameWindows);
+  const engine = useApp((s) => s.engine);
+  const setEngine = useApp((s) => s.setEngine);
+  const setSync = useApp((s) => s.setSync);
+
+  // storeSync 배선: 시작 snapshot(state:get)과 이벤트(filters/panel/collapsed 포함)를 여기에도 둔다.
+  useEffect(() => wireStoreElectron(), []);
+
+  useEffect(() => {
+    void bridge.invoke('game:window_list');
+    const t = setInterval(() => { void bridge.invoke('state:get').then((s) => setState(s as Record<string, unknown>)); }, 2000);
+    return () => clearInterval(t);
+  }, []);
+
+  const stateAny = state as { engine?: unknown; gameWindows?: unknown; sync?: unknown; shortcuts?: unknown } | null;
+  useEffect(() => {
+    if (!stateAny || (state as {profileEpoch?:number})?.profileEpoch !== useApp.getState().profileEpoch) return;
+    if (stateAny.engine) setEngine(stateAny.engine as never);
+    if (stateAny.sync) setSync(stateAny.sync as never);
+  }, [state, setEngine, setSync]);
+
+  return (
+    <div style={{ fontFamily: 'system-ui, sans-serif', background: '#0f1216', color: '#e7f2ee', minHeight: '100vh', padding: 20 }}>
+      <h1 style={{ fontSize: 18, margin: 0 }}>Genshin Overlay</h1>
+      <button onClick={() => void bridge.invoke('app:quit')} style={{float:'right'}}>앱 종료</button>
+      <p style={{ fontSize: 12, color: '#9fb0a9' }}>
+        {ko.panel.inputHint} 검색·단축키·가져오기 같은 키보드 입력은 이 창에서만 한다.
+      </p>
+
+      <CaptureControls release={release} />
+      <MinimapSection />
+      <h2 style={{ fontSize: 14 }}>{ko.settings.searchTitle}</h2>
+      <LabelSearchSection />
+
+      <h2 style={{fontSize:14}}>진행 기록 프로필</h2>
+      <ProfilesSection />
+
+      <RecognitionControls />
+
+      <h2 style={{ fontSize: 14 }}>{ko.settings.shortcuts}</h2>
+      <ShortcutsSection />
+
+      <h2 style={{ fontSize: 14 }}>{ko.settings.import} / {ko.settings.export}</h2>
+      <ImportExportSection />
+
+      {!release && <>
+        <h2 style={{ fontSize: 14 }}>{ko.settings.engine}</h2>
+        <pre style={{ background: '#161b23', padding: 10, borderRadius: 8, fontSize: 11, whiteSpace: 'pre-wrap' }}>
+          {state ? JSON.stringify(state, null, 2) : `로딩 중…\nstate: ${engine.state}`}
+        </pre>
+      </>}
+
+      <h2 style={{ fontSize: 14 }}>{ko.settings.sync}</h2>
+      <SyncSection />
+    </div>
+  );
+}
+
+function MinimapSection(): React.ReactElement {
+  const minimap = useApp((s) => s.minimap);
+  const map = useApp((s) => s.map);
+  const [scale, setScale] = useState(minimap.scale || 1);
+  const [enabled, setEnabled] = useState(minimap.enabled);
+  const [auto, setAuto] = useState(minimap.auto !== false);
+  const [message, setMessage] = useState('');
+  const [failed, setFailed] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => {
+    setEnabled(minimap.enabled);
+    setAuto(minimap.auto !== false);
+    // 서버가 확정한 값으로 맞춘다. 드래그 중에는 같은 값이 돌아오므로 튀지 않는다.
+    if (Number.isFinite(minimap.scale) && minimap.scale > 0) setScale(minimap.scale);
+  }, [minimap.enabled, minimap.auto, minimap.scale, minimap.anchor_map_id, minimap.anchor_floor]);
+
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+
+  const save = async (patch: { enabled?: boolean; auto?: boolean; scale?: number }, label: string): Promise<void> => {
+    setFailed(false);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; error?: string }>('minimap:settings', patch);
+      if (r?.error) { setFailed(true); setMessage(r.error); return; }
+      setMessage(label);
+    } catch (e) {
+      setFailed(true);
+      setMessage('설정 실패: ' + String(e));
+    }
+  };
+
+  const changeScale = (value: number): void => {
+    if (!Number.isFinite(value)) return;
+    const next = Math.min(8, Math.max(.1, value));
+    setScale(next);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => { void save({ scale: Number(next.toFixed(3)) }, `미니맵 배율 ${next.toFixed(3)} 저장됨`); }, 180);
+  };
+
+  const anchorNow = async (): Promise<void> => {
+    setFailed(false);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; reason?: string }>('minimap:anchor_now');
+      if (r?.ok) setMessage('큰 지도 중심을 미니맵 기준으로 저장했습니다.');
+      else { setFailed(true); setMessage(r?.reason ?? '기준을 잡지 못했습니다.'); }
+    } catch (e) { setFailed(true); setMessage('기준 설정 실패: ' + String(e)); }
+  };
+
+  const calibration = minimap.calibration;
+  const autoStatus = calibration?.state === 'applied'
+    ? `자동 보정됨 · 배율 ${Number(calibration.scale ?? minimap.scale).toFixed(3)}${calibration.inliers ? ` · 일치 ${calibration.inliers}` : ''}`
+    : calibration?.state === 'failed'
+      ? `자동 보정 실패 · ${calibration.reason ?? '지형 일치 부족'}`
+      : calibration?.state === 'manual'
+        ? `수동 배율 사용 중${minimap.auto ? ' · 다음 지도에서 자동 보정' : ''}`
+        : minimap.auto
+          ? '자동 보정 대기 · 큰 지도를 닫으면 맞춥니다'
+          : '자동 보정 꺼짐';
+  const status = minimap.lost ? '추적 끊김 · 큰 지도를 다시 열어 주세요'
+    : minimap.calibrating ? '보정 중 · 설정 창에서 배율을 맞추세요'
+    : minimap.tracking ? '추적 중'
+    : minimap.anchored ? '기준 있음 · 미니맵 대기'
+    : '기준 없음 · 큰 지도를 한 번 열어 주세요';
+
+  return (
+    <section style={{ padding: 16, border: '1px solid #6f8f84', borderRadius: 10, background: '#171e27', marginBottom: 20 }}>
+      <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>미니맵 마커</h2>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => { const value = e.target.checked; setEnabled(value); void save({ enabled: value }, value ? '미니맵 마커를 켰습니다.' : '미니맵 마커를 껐습니다.'); }}
+        />
+        월드 뷰 미니맵에 마커 표시
+      </label>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, marginTop: 6 }}>
+        <input
+          type="checkbox"
+          checked={auto}
+          onChange={(e) => { const value = e.target.checked; setAuto(value); void save({ auto: value }, value ? '자동 보정을 켰습니다.' : '자동 보정을 껐습니다.'); }}
+        />
+        큰 지도 이미지로 배율·기준 자동 보정
+      </label>
+      <p style={{ fontSize: 12, color: failed || calibration?.state === 'failed' ? '#ff9d9d' : '#9fb0a9', margin: '8px 0' }}>
+        {status}{minimap.anchor_floor ? ` · 층 ${minimap.anchor_floor}` : ''} · {autoStatus} · 표시 중인 마커 {minimap.visible_markers ?? 0}개
+      </p>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, flexWrap: 'wrap' }}>
+        <span>미니맵 배율</span>
+        <input
+          aria-label="미니맵 배율"
+          type="range"
+          min={0.1}
+          max={8}
+          step={0.01}
+          value={scale}
+          disabled={!minimap.anchored}
+          onChange={(e) => changeScale(Number(e.target.value))}
+          style={{ width: 260 }}
+        />
+        <input
+          aria-label="미니맵 배율 직접 입력"
+          type="number"
+          min={0.1}
+          max={8}
+          step={0.001}
+          value={scale}
+          disabled={!minimap.anchored}
+          onChange={(e) => changeScale(Number(e.target.value))}
+          style={{ width: 74 }}
+        />
+        <span style={{ color: '#9fb0a9' }}>지도 px / 화면 px</span>
+        <button
+          disabled={!map.open}
+          onClick={() => void anchorNow()}
+          style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}
+        >큰 지도 중심을 기준으로</button>
+      </div>
+      <p style={{ fontSize: 11, lineHeight: 1.55, color: '#9fb0a9', marginBottom: 0 }}>
+        지역·층마다 큰 지도를 한 번 열었다 닫으면, 엔진이 큰 지도 화면과 미니맵 지형의 특이점을 직접 맞춰 배율과 기준 위치를
+        자동으로 갱신합니다. 지도가 플레이어 중심이 아니어도 플레이어 화살표를 찾아 기준을 잡습니다.
+        지상과 지하층은 배율을 따로 저장하므로 같은 지도라도 층이 다르면 그 층에 맞는 배율을 씁니다.
+        자동 보정이 실패하면 마지막 배율을 그대로 쓰며, 위 슬라이더로 직접 맞출 수 있습니다.
+        마커가 중앙에 너무 모이면 배율을 낮추고 바깥으로 퍼지면 높입니다.
+        텔레포트하거나 미니맵 확대 단계가 바뀌면 큰 지도를 다시 열어 주세요.
+      </p>
+      <div role="status" style={{ fontSize: 12, marginTop: 6, color: failed ? '#ff9d9d' : '#7deec0' }}>{message}</div>
+    </section>
+  );
+}
+
+function SyncSection(): React.ReactElement {
+  const sync = useApp((s) => s.sync);
+  const profile = useApp((s) => s.profile);
+  const map = useApp((s) => s.map);
+  const setSync = useApp((s) => s.setSync);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [follow, setFollow] = useState(false);
+  const linked = Boolean(profile?.kind === 'sync' && sync.account_known && sync.account && profile.account_id === sync.account);
+
+  useEffect(() => {
+    void bridge.invoke<{ browserFollow?: boolean }>('state:get').then((state) => setFollow(Boolean(state?.browserFollow))).catch(() => undefined);
+  }, []);
+
+  const refreshState = async (): Promise<void> => {
+    const state = await bridge.invoke<{ sync?: unknown }>('state:get');
+    if (state?.sync) setSync(state.sync as never);
+  };
+  const run = async (channel: string, payload?: unknown): Promise<Record<string, unknown> | null> => {
+    setBusy(true); setFailed(false); setMessage('처리 중…');
+    try {
+      const result = await bridge.invoke<Record<string, unknown>>(channel, payload);
+      if (result?.error) { setFailed(true); setMessage(String(result.error)); return null; }
+      await refreshState();
+      return result;
+    } catch (error) {
+      setFailed(true); setMessage('실패: ' + String(error));
+      return null;
+    } finally { setBusy(false); }
+  };
+
+  const connect = async (): Promise<void> => {
+    const result = await run('sync:connect');
+    if (result) {
+      const name = result.account_name ? `${String(result.account_name)} (${String(result.account)})` : String(result.account);
+      setMessage(`HoYoLAB 계정에 연결했습니다: ${name}. 기존 기록은 자동으로 덮어쓰지 않았습니다.`);
+    }
+  };
+  const refresh = async (): Promise<void> => {
+    const result = await run('sync:refresh');
+    if (result) {
+      const count = typeof result.collected === 'number' ? ` (${result.collected}개 표시)` : '';
+      const mapId = typeof result.mapId === 'number' ? ` · 지도 ${result.mapId}` : '';
+      setMessage(`원격 수집 상태를 읽었습니다${mapId}${count}.`);
+    }
+  };
+  const pull = async (): Promise<void> => {
+    const diff = await run('sync:diff');
+    if (!diff) return;
+    const changed = Number(diff.changed ?? 0);
+    if (!changed) { setMessage('HoYoLAB과 앱의 수집 기록이 이미 같습니다.'); return; }
+    const ok = window.confirm(`HoYoLAB → 앱 덮어쓰기\n\n대상 계정: ${String(diff.account)}\n지도: ${String(diff.mapId)}\n변경: ${changed}개 (앱에 표시 ${String(diff.mark)} / 앱에서 해제 ${String(diff.unmark)})\n\n진행 전 현재 프로필을 JSON으로 자동 백업합니다.`);
+    if (!ok) { setMessage('덮어쓰기를 취소했습니다.'); return; }
+    const result = await run('sync:apply_remote');
+    if (result) setMessage(`HoYoLAB 기록을 앱에 반영했습니다: ${String(result.changed ?? 0)}개 변경. 백업: ${String(result.backup ?? '')}`);
+  };
+  const push = async (): Promise<void> => {
+    const diff = await run('sync:diff');
+    if (!diff) return;
+    const changed = Number(diff.changed ?? 0);
+    if (!changed) { setMessage('HoYoLAB과 앱의 수집 기록이 이미 같습니다.'); return; }
+    const ok = window.confirm(`앱 → HoYoLAB 덮어쓰기\n\n대상 계정: ${String(diff.account)}\n지도: ${String(diff.mapId)}\n변경: ${changed}개 (HoYoLAB에 표시 ${String(diff.mark)} / HoYoLAB에서 해제 ${String(diff.unmark)})\n\n진행 전 현재 프로필을 JSON으로 자동 백업합니다.`);
+    if (!ok) { setMessage('덮어쓰기를 취소했습니다.'); return; }
+    const result = await run('sync:push_all');
+    if (result) setMessage(`원격 반영 작업을 큐에 넣었습니다: ${String(result.queued ?? 0)}개. 연결이 유지되면 자동 전송·재조회합니다.`);
+  };
+  const toggleFollow = async (enabled: boolean): Promise<void> => {
+    setBusy(true); setFailed(false);
+    try {
+      const result = await bridge.invoke<{ ok: boolean; enabled: boolean }>('sync:follow', { enabled });
+      setFollow(Boolean(result.enabled));
+      setMessage(result.enabled ? '게임 지도 위치를 HoYoLAB 지도에 자동 반영합니다.' : '자동 지도 이동을 껐습니다.');
+    } catch (error) {
+      setFailed(true); setMessage('설정 실패: ' + String(error));
+    } finally { setBusy(false); }
+  };
+  const focusNow = async (): Promise<void> => {
+    const result = await run('sync:focus_now');
+    if (!result) return;
+    if (result.ok) {
+      setMessage(result.stale
+        ? '마지막으로 인식한 게임 위치로 HoYoLAB 지도를 이동했습니다. (게임 지도를 열면 최신 위치로 갱신됩니다)'
+        : '현재 게임 위치로 HoYoLAB 지도를 이동했습니다.');
+    } else { setFailed(true); setMessage(String(result.reason ?? '지도 이동 실패')); }
+  };
+  const installExtension = async (): Promise<void> => {
+    setBusy(true); setFailed(false); setMessage('브라우저 확장 Native Host 등록 중…');
+    try {
+      const result = await bridge.invoke<{ ok: boolean; message?: string; error?: string }>('extension:install');
+      if (result.ok) setMessage(result.message ?? 'Native Host를 등록했습니다. 확장 폴더를 브라우저에 로드하세요.');
+      else { setFailed(true); setMessage(String(result.error ?? '브라우저 확장 설치에 실패했습니다.')); }
+    } catch (error) {
+      setFailed(true); setMessage('실패: ' + String(error));
+    } finally { setBusy(false); }
+  };
+  const openExtensionFolder = async (): Promise<void> => {
+    setBusy(true); setFailed(false);
+    try {
+      const result = await bridge.invoke<{ ok: boolean; path?: string; error?: string }>('extension:open_folder');
+      if (result.ok) setMessage(`확장 폴더를 열었습니다: ${result.path ?? ''}`);
+      else { setFailed(true); setMessage(String(result.error ?? '확장 폴더를 열 수 없습니다.')); }
+    } catch (error) {
+      setFailed(true); setMessage('실패: ' + String(error));
+    } finally { setBusy(false); }
+  };
+  const flush = async (): Promise<void> => {
+    setBusy(true); setFailed(false); setMessage('대기 변경 전송 중…');
+    try {
+      const sent = await bridge.invoke<number>('sync:flush');
+      await refreshState();
+      setMessage(`대기 변경 전송 시도: ${sent}개`);
+    } catch (error) {
+      setFailed(true); setMessage('실패: ' + String(error));
+    } finally { setBusy(false); }
+  };
+
+  return <section style={{ fontSize: 12, marginBottom: 16 }}>
+    <div>
+      확장: <span style={{ color: sync.state === 'disconnected' ? '#ffcf9a' : '#7deec0' }}>{sync.state === 'disconnected' ? '연결 안 됨' : '연결됨'}</span>
+      {' · '}상태: {sync.state} · 계정: {sync.account_name ? `${sync.account_name} (${sync.account ?? ''})` : (sync.account ?? '확인 안 됨')} · 대기: {sync.pending_writes}
+      {' · '}HoYoLAB 지도: {sync.page_map_id ?? '확인 안 됨'} · 게임 지도: {map.map_id ?? '-'}
+      {linked ? <span style={{ color: '#7deec0' }}> · 현재 프로필 연결됨</span> : <span style={{ color: '#ffcf9a' }}> · 현재 프로필 미연결</span>}
+    </div>
+    {sync.last_error && <div style={{ color: '#ffcf9a' }}>{sync.last_error}</div>}
+    {sync.interval_missing && <div style={{ color: '#ffcf9a' }}>{sync.interval_missing}</div>}
+    {!sync.account_known && <div style={{ color: '#ffcf9a' }}>{ko.status.accountUnknown}</div>}
+    <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 8, color: '#d7e5df' }}>
+      <input type="checkbox" checked={follow} disabled={busy} onChange={(e) => void toggleFollow(e.target.checked)} />
+      게임 지도 위치를 HoYoLAB 지도에 자동 반영
+    </label>
+    <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+      <button disabled={busy || linked} onClick={() => void connect()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>HoYoLAB 계정 연결</button>
+      <button disabled={busy} onClick={() => void refresh()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>{ko.settings.syncRefresh}</button>
+      <button disabled={busy} onClick={() => void focusNow()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>현재 게임 위치로 지도 이동</button>
+      <button disabled={busy || !linked} onClick={() => void pull()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>HoYoLAB → 앱</button>
+      <button disabled={busy || !linked} onClick={() => void push()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>앱 → HoYoLAB</button>
+      <button disabled={busy || !linked || sync.pending_writes === 0} title={sync.pending_writes === 0 ? '대기 중인 변경이 없습니다.' : '대기 중인 변경을 HoYoLAB에 전송합니다.'} onClick={() => void flush()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>{ko.settings.syncFlush}</button>
+    </div>
+    <details style={{ marginTop: 8, color: '#9fb0a9' }}>
+      <summary style={{ cursor: 'pointer' }}>브라우저 확장 (Chrome / Edge) — 선택 설치</summary>
+      <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+        <button disabled={busy} onClick={() => void installExtension()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>Native Host 등록 + 폴더 열기</button>
+        <button disabled={busy} onClick={() => void openExtensionFolder()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>확장 폴더 열기</button>
+      </div>
+      <p style={{ color: '#9fb0a9', marginBottom: 0 }}>
+        자동으로 설치하지 않습니다. 버튼을 누른 뒤 Chrome은 chrome://extensions, Edge는 edge://extensions에서
+        표시된 폴더를 <b>압축해제된 확장 프로그램</b>으로 로드하세요.
+      </p>
+    </details>
+    <p style={{ color: '#9fb0a9' }}>연결은 현재 로컬 프로필에만 적용되며, 기록 덮어쓰기는 버튼을 누를 때만 실행됩니다. 백업은 앱 사용자 폴더의 backups 폴더에 저장됩니다.</p>
+    <span role="status" style={{ color: failed ? '#ff8f8f' : '#7deec0' }}>{message}</span>
+  </section>;
+}
+
+/** 마커 종류 필터 표시: store의 권위값(시작 snapshot + filters:set 이벤트)으로 상시 일치한다.
+ *  부모 카테고리는 overlay와 동일한 파생 표시(부모 AND 모든 자식 켜짐)를 쓴다. */
+function LabelSearchSection(): React.ReactElement {
+  const [query, setQuery] = useState('');
+  const labels = useApp((s) => s.labels);
+  const filters = useApp((s) => s.filters);
+
+  const rows: Array<{ label: (typeof labels)[number]; children: number[]; hasChildren: boolean }> = [];
+  for (const l of labels) {
+    if ((l as unknown as LabelRowLike).parent_id) continue;
+    const kids = childrenOf(labels, l.label_id);
+    rows.push({ label: l, children: kids, hasChildren: kids.length > 0 });
+    for (const cid of kids) {
+      const child = labels.find((x) => (x as unknown as LabelRowLike).label_id === cid);
+      if (child) rows.push({ label: child, children: [], hasChildren: false });
+    }
+  }
+  const q = query.trim().toLowerCase();
+  const visible = rows.filter((r) => !q || r.label.name.toLowerCase().includes(q));
+
+  const toggle = async (labelId: number, enabled: boolean): Promise<void> => {
+    await bridge.invoke('filters:set', { label_id: labelId, enabled });
+    // 부모 전파 결과를 권위값으로 재확인(storeSync 구독으로도 즉시 반영된다).
+
+  };
+
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={ko.settings.searchPlaceholder}
+        style={{ width: 300, padding: 6, borderRadius: 6, border: '1px solid rgba(255,255,255,0.15)', background: '#171c24', color: '#e7f2ee' }}
+      />
+      {labels.length === 0 && <div style={{ fontSize: 12, color: '#9fb0a9', marginTop: 6 }}>종류 목록을 불러오는 중… (snapshot 대기)</div>}
+      <ul style={{ fontSize: 12, maxHeight: 220, overflowY: 'auto', marginTop: 8 }}>
+        {visible.map(({ label, children, hasChildren }) => {
+          const enabled = hasChildren
+            ? parentChecked(filters, label.label_id, children)
+            : (filters[String(label.label_id)] ?? true);
+          return (
+            <li key={label.label_id} style={{ marginLeft: hasChildren ? 0 : 14, listStyle: 'none' }}>
+              <label style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '2px 0' }}>
+                <input type="checkbox" checked={enabled} onChange={(e) => void toggle(label.label_id, e.target.checked)} />
+                {label.name}
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {visible.length === 0 && query.trim() !== '' && <div style={{ fontSize: 12, color: '#9fb0a9' }}>일치하는 종류가 없다.</div>}
+    </div>
+  );
+}
+
+function ShortcutsSection(): React.ReactElement {
+  const [state, setState] = useState<{ toggle: string; quit: string } | null>(null);
+  const [toggle, setToggle] = useState('');
+  const [quit, setQuit] = useState('');
+  const [message, setMessage] = useState('');
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    void bridge.invoke<{ shortcuts?: { toggle: string; quit: string } }>('state:get').then((s) => {
+      const sc = s?.shortcuts ?? null;
+      if (sc?.toggle) { setState(sc); setToggle(sc.toggle); setQuit(sc.quit ?? ''); }
+    }).catch(() => undefined);
+  }, []);
+
+  const apply = async (): Promise<void> => {
+    const res = await bridge.invoke<{ ok: boolean; shortcuts?: { toggle: string; quit: string }; reason?: string }>('shortcuts:set', { toggle: toggle.trim(), quit: quit.trim() });
+    if (!res.ok) {
+      // 원자적 교체 실패: 이전 키가 유지된다. 실패 사유를 표시하고 입력을 실제 적용 상태로 되돌린다.
+      setFailed(true);
+      setMessage(res.reason ?? '적용 실패');
+      if (state) { setToggle(state.toggle); setQuit(state.quit); }
+      return;
+    }
+    setFailed(false);
+    setMessage(ko.settings.shortcutApplyDone);
+    // 성공 리턴값이 곧 권위값 — 등록에 성공해 확정된 키만 표시(가짜 active 기록 금지).
+    if (res.shortcuts) setState(res.shortcuts);
+  };
+
+  return (
+    <div style={{ fontSize: 12, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+      <span>{ko.settings.shortcutToggle}</span>
+      <input value={toggle} onChange={(e) => setToggle(e.target.value)} placeholder="CommandOrControl+Alt+O"
+        style={{ width: 220, padding: 6, borderRadius: 6, border: '1px solid rgba(255,255,255,0.15)', background: '#171c24', color: '#e7f2ee' }} />
+      <span>{ko.settings.shortcutQuit}</span>
+      <input value={quit} onChange={(e) => setQuit(e.target.value)} placeholder="CommandOrControl+Alt+Shift+O"
+        style={{ width: 220, padding: 6, borderRadius: 6, border: '1px solid rgba(255,255,255,0.15)', background: '#171c24', color: '#e7f2ee' }} />
+      <button onClick={() => void apply()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>
+        {ko.settings.shortcutApply}
+      </button>
+      {message && <span style={{ color: failed ? '#ff8f8f' : '#7deec0' }}>{message}</span>}
+      {state && <span style={{ color: '#9fb0a9' }}>(현재 적용: {state.toggle} / {state.quit})</span>}
+    </div>
+  );
+}
+
+function ProfilesSection(): React.ReactElement {
+  const profile = useApp(s => s.profile);
+  const profiles = useApp(s => s.profiles);
+  const [name,setName] = useState('');
+  const [message,setMessage] = useState('');
+  const run = async (channel:string,payload?:unknown):Promise<void> => {
+    const r = await bridge.invoke<{ok?:boolean;error?:string;reason?:string}>(channel,payload);
+    setMessage(r.error ?? r.reason ?? (r.ok ? '완료' : '실패'));
+  };
+  return <section style={{fontSize:12,marginBottom:16}}>
+    <select aria-label="현재 프로필" value={profile?.id ?? ''} onChange={e => void run('profiles:switch',{id:e.target.value})}>
+      {profiles.map(p => <option key={p.id} value={p.id}>{p.name} ({p.kind === 'local' ? '로컬 전용':'HoYoLAB 연결'})</option>)}
+    </select>
+    <input aria-label="프로필 이름" placeholder="새 이름 (1~80자)" maxLength={80} value={name} onChange={e => setName(e.target.value)} />
+    <button disabled={!name.trim()} onClick={() => void run('profiles:create',{name})}>새 로컬 프로필</button>
+    <button disabled={!profile || !name.trim()} onClick={() => void run('profiles:rename',{name})}>현재 이름 변경</button>
+    <button onClick={() => void run('undo')}>마지막 변경 취소</button>
+    <p>수집·즐겨찾기·종류 필터·표시 설정은 프로필마다 보관됩니다. 캡처 대상과 단축키는 공통입니다.</p>
+    <p>HoYoLAB 계정 연결과 기록 덮어쓰기는 아래 동기화 구역에서 실행합니다.</p>
+    <span role="status">{message}</span>
+  </section>;
+}
+
+function ImportExportSection(): React.ReactElement {
+  const [message,setMessage] = useState('');
+  const run = async (channel:string):Promise<void> => {
+    const r = await bridge.invoke<{ok?:boolean;error?:string;reason?:string;profile_id?:string}>(channel);
+    setMessage(r.error ?? r.reason ?? (r.ok ? (r.profile_id ? '새 로컬 프로필에 가져왔습니다. 위 목록에서 선택해 주세요.':'저장했습니다.') : '실패'));
+  };
+  return <section style={{fontSize:12,marginBottom:12}}>
+    <button onClick={() => void run('profiles:import_file')}>새 로컬 프로필로 가져오기</button>
+    <button onClick={() => void run('profiles:export_file')}>현재 프로필 내보내기</button>
+    <button onClick={() => void run('profiles:backup')}>전체 DB 백업</button>
+    <p>JSON에는 수집·즐겨찾기·필터·표시 설정이 포함됩니다. 가져오기는 기존 프로필을 변경하지 않습니다.</p>
+    <span role="status">{message}</span>
+  </section>;
+}
+
+function RecognitionControls(): React.ReactElement {
+  const [catalog, setCatalog] = useState<{ maps: Array<{ id: number; name: string }>; floors: Array<{ id: number; group_id: number; name: string }> }>({ maps: [], floors: [] });
+  const [mode, setMode] = useState<'auto' | 'surface' | 'floor'>('auto');
+  const [mid, setMid] = useState('');
+  const [fid, setFid] = useState('');
+  const [message,setMessage]=useState('');
+  const [applying,setApplying]=useState(false);
+  const apply=async()=>{
+    setApplying(true);setMessage('인식 설정 적용 중…');
+    try{
+      const r=await bridge.invoke<{error?:string}>('recognition:layer',{mode,map_id:mid?Number(mid):null,floor_id:fid?Number(fid):null});
+      setMessage(r?.error ?? '인식 설정 적용 완료 · 다음 프레임부터 새 설정으로 확인합니다.');
+    }catch(e){setMessage('적용 실패: '+String(e));}
+    finally{setApplying(false);}
+  };
+  useEffect(() => { void bridge.invoke<typeof catalog>('recognition:catalog').then(setCatalog); }, []);
+  return <section style={{ marginTop: 16 }}>
+    <h2 style={{ fontSize: 14 }}>지도·층 인식</h2>
+    <select value={mid} onChange={e => setMid(e.target.value)}><option value="">지도 자동</option>{catalog.maps.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+    <select value={mode} onChange={e => setMode(e.target.value as typeof mode)}><option value="auto">층 자동</option><option value="surface">지상</option><option value="floor">층 수동 선택</option></select>
+    {mode === 'floor' && <select value={fid} onChange={e => setFid(e.target.value)}><option value="">층 선택</option>{catalog.floors.map(f => <option key={f.id} value={f.id}>{f.name} ({f.group_id}/{f.id})</option>)}</select>}
+    <button disabled={applying || (mode === 'floor' && !fid)} onClick={()=>void apply()}>{applying?'적용 중…':'적용'}</button>
+    <p role="status">{message}</p>
+    <p style={{ fontSize: 12 }}>자동 인식이 불확실하면 마커를 숨깁니다. 수동 층도 해당 층 이미지와의 일치를 확인한 후 표시합니다.</p>
+  </section>;
+}

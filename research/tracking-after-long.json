@@ -1,0 +1,612 @@
+{
+  "source": "supplied screenshot replay; no live capture",
+  "surface": true,
+  "frames": 120,
+  "median_ms": 5.54,
+  "p95_ms": 6.34,
+  "lost": 0,
+  "max_error_atlas_px": 0.097,
+  "reanchors": 4,
+  "rows": [
+    {
+      "ms": 5.63,
+      "mode": "flow",
+      "error_atlas_px": 0.005
+    },
+    {
+      "ms": 5.47,
+      "mode": "flow",
+      "error_atlas_px": 0.013
+    },
+    {
+      "ms": 5.71,
+      "mode": "flow",
+      "error_atlas_px": 0.007
+    },
+    {
+      "ms": 5.88,
+      "mode": "flow",
+      "error_atlas_px": 0.012
+    },
+    {
+      "ms": 6.47,
+      "mode": "flow",
+      "error_atlas_px": 0.01
+    },
+    {
+      "ms": 5.66,
+      "mode": "flow",
+      "error_atlas_px": 0.014
+    },
+    {
+      "ms": 5.72,
+      "mode": "flow",
+      "error_atlas_px": 0.009
+    },
+    {
+      "ms": 4.94,
+      "mode": "flow",
+      "error_atlas_px": 0.014
+    },
+    {
+      "ms": 5.78,
+      "mode": "flow",
+      "error_atlas_px": 0.018
+    },
+    {
+      "ms": 5.64,
+      "mode": "flow",
+      "error_atlas_px": 0.012
+    },
+    {
+      "ms": 5.63,
+      "mode": "flow",
+      "error_atlas_px": 0.012
+    },
+    {
+      "ms": 5.05,
+      "mode": "flow",
+      "error_atlas_px": 0.012
+    },
+    {
+      "ms": 5.23,
+      "mode": "flow",
+      "error_atlas_px": 0.019
+    },
+    {
+      "ms": 5.01,
+      "mode": "flow",
+      "error_atlas_px": 0.032
+    },
+    {
+      "ms": 5.12,
+      "mode": "flow",
+      "error_atlas_px": 0.03
+    },
+    {
+      "ms": 5.09,
+      "mode": "flow",
+      "error_atlas_px": 0.032
+    },
+    {
+      "ms": 5.58,
+      "mode": "flow",
+      "error_atlas_px": 0.03
+    },
+    {
+      "ms": 5.77,
+      "mode": "flow",
+      "error_atlas_px": 0.027
+    },
+    {
+      "ms": 5.4,
+      "mode": "flow",
+      "error_atlas_px": 0.014
+    },
+    {
+      "ms": 4.99,
+      "mode": "flow",
+      "error_atlas_px": 0.014
+    },
+    {
+      "ms": 4.85,
+      "mode": "flow",
+      "error_atlas_px": 0.011
+    },
+    {
+      "ms": 5.05,
+      "mode": "flow",
+      "error_atlas_px": 0.017
+    },
+    {
+      "ms": 4.89,
+      "mode": "flow",
+      "error_atlas_px": 0.015
+    },
+    {
+      "ms": 4.89,
+      "mode": "flow",
+      "error_atlas_px": 0.01
+    },
+    {
+      "ms": 4.97,
+      "mode": "flow",
+      "error_atlas_px": 0.014
+    },
+    {
+      "ms": 5.51,
+      "mode": "flow",
+      "error_atlas_px": 0.006
+    },
+    {
+      "ms": 5.25,
+      "mode": "flow",
+      "error_atlas_px": 0.008
+    },
+    {
+      "ms": 5.19,
+      "mode": "flow",
+      "error_atlas_px": 0.003
+    },
+    {
+      "ms": 5.62,
+      "mode": "flow",
+      "error_atlas_px": 0.011
+    },
+    {
+      "ms": 5.1,
+      "mode": "flow",
+      "error_atlas_px": 0.017
+    },
+    {
+      "ms": 5.54,
+      "mode": "flow",
+      "error_atlas_px": 0.014
+    },
+    {
+      "ms": 5.41,
+      "mode": "flow",
+      "error_atlas_px": 0.013
+    },
+    {
+      "ms": 4.77,
+      "mode": "flow",
+      "error_atlas_px": 0.012
+    },
+    {
+      "ms": 4.72,
+      "mode": "flow",
+      "error_atlas_px": 0.025
+    },
+    {
+      "ms": 5.26,
+      "mode": "flow",
+      "error_atlas_px": 0.018
+    },
+    {
+      "ms": 5.54,
+      "mode": "flow",
+      "error_atlas_px": 0.016
+    },
+    {
+      "ms": 5.67,
+      "mode": "flow",
+      "error_atlas_px": 0.035
+    },
+    {
+      "ms": 5.22,
+      "mode": "flow",
+      "error_atlas_px": 0.029
+    },
+    {
+      "ms": 5.81,
+      "mode": "flow",
+      "error_atlas_px": 0.026
+    },
+    {
+      "ms": 4.97,
+      "mode": "flow",
+      "error_atlas_px": 0.026
+    },
+    {
+      "ms": 5.74,
+      "mode": "flow",
+      "error_atlas_px": 0.043
+    },
+    {
+      "ms": 5.99,
+      "mode": "flow",
+      "error_atlas_px": 0.037
+    },
+    {
+      "ms": 5.36,
+      "mode": "flow",
+      "error_atlas_px": 0.029
+    },
+    {
+      "ms": 4.49,
+      "mode": "flow",
+      "error_atlas_px": 0.041
+    },
+    {
+      "ms": 5.66,
+      "mode": "flow",
+      "error_atlas_px": 0.037
+    },
+    {
+      "ms": 5.26,
+      "mode": "flow",
+      "error_atlas_px": 0.089
+    },
+    {
+      "ms": 4.72,
+      "mode": "flow",
+      "error_atlas_px": 0.097
+    },
+    {
+      "ms": 4.7,
+      "mode": "flow",
+      "error_atlas_px": 0.092
+    },
+    {
+      "ms": 5.44,
+      "mode": "flow",
+      "error_atlas_px": 0.071
+    },
+    {
+      "ms": 6.17,
+      "mode": "flow",
+      "error_atlas_px": 0.068
+    },
+    {
+      "ms": 6.34,
+      "mode": "flow",
+      "error_atlas_px": 0.066
+    },
+    {
+      "ms": 5.23,
+      "mode": "flow",
+      "error_atlas_px": 0.065
+    },
+    {
+      "ms": 5.63,
+      "mode": "flow",
+      "error_atlas_px": 0.068
+    },
+    {
+      "ms": 5.78,
+      "mode": "flow",
+      "error_atlas_px": 0.055
+    },
+    {
+      "ms": 5.95,
+      "mode": "flow",
+      "error_atlas_px": 0.063
+    },
+    {
+      "ms": 5.55,
+      "mode": "flow",
+      "error_atlas_px": 0.057
+    },
+    {
+      "ms": 5.56,
+      "mode": "flow",
+      "error_atlas_px": 0.062
+    },
+    {
+      "ms": 5.66,
+      "mode": "flow",
+      "error_atlas_px": 0.061
+    },
+    {
+      "ms": 5.6,
+      "mode": "flow",
+      "error_atlas_px": 0.053
+    },
+    {
+      "ms": 6.24,
+      "mode": "flow",
+      "error_atlas_px": 0.053
+    },
+    {
+      "ms": 5.65,
+      "mode": "flow",
+      "error_atlas_px": 0.052
+    },
+    {
+      "ms": 6.12,
+      "mode": "flow",
+      "error_atlas_px": 0.042
+    },
+    {
+      "ms": 5.48,
+      "mode": "flow",
+      "error_atlas_px": 0.051
+    },
+    {
+      "ms": 5.65,
+      "mode": "flow",
+      "error_atlas_px": 0.048
+    },
+    {
+      "ms": 6.9,
+      "mode": "flow",
+      "error_atlas_px": 0.059
+    },
+    {
+      "ms": 4.75,
+      "mode": "flow",
+      "error_atlas_px": 0.041
+    },
+    {
+      "ms": 5.49,
+      "mode": "flow",
+      "error_atlas_px": 0.056
+    },
+    {
+      "ms": 5.34,
+      "mode": "flow",
+      "error_atlas_px": 0.053
+    },
+    {
+      "ms": 4.96,
+      "mode": "flow",
+      "error_atlas_px": 0.034
+    },
+    {
+      "ms": 5.07,
+      "mode": "flow",
+      "error_atlas_px": 0.03
+    },
+    {
+      "ms": 5.54,
+      "mode": "flow",
+      "error_atlas_px": 0.038
+    },
+    {
+      "ms": 5.56,
+      "mode": "flow",
+      "error_atlas_px": 0.031
+    },
+    {
+      "ms": 5.55,
+      "mode": "flow",
+      "error_atlas_px": 0.034
+    },
+    {
+      "ms": 5.35,
+      "mode": "flow",
+      "error_atlas_px": 0.032
+    },
+    {
+      "ms": 5.6,
+      "mode": "flow",
+      "error_atlas_px": 0.034
+    },
+    {
+      "ms": 5.65,
+      "mode": "flow",
+      "error_atlas_px": 0.033
+    },
+    {
+      "ms": 5.54,
+      "mode": "flow",
+      "error_atlas_px": 0.032
+    },
+    {
+      "ms": 5.65,
+      "mode": "flow",
+      "error_atlas_px": 0.029
+    },
+    {
+      "ms": 5.86,
+      "mode": "flow",
+      "error_atlas_px": 0.029
+    },
+    {
+      "ms": 5.46,
+      "mode": "flow",
+      "error_atlas_px": 0.031
+    },
+    {
+      "ms": 5.94,
+      "mode": "flow",
+      "error_atlas_px": 0.033
+    },
+    {
+      "ms": 5.01,
+      "mode": "flow",
+      "error_atlas_px": 0.034
+    },
+    {
+      "ms": 5.14,
+      "mode": "flow",
+      "error_atlas_px": 0.032
+    },
+    {
+      "ms": 5.01,
+      "mode": "flow",
+      "error_atlas_px": 0.034
+    },
+    {
+      "ms": 6.34,
+      "mode": "flow",
+      "error_atlas_px": 0.03
+    },
+    {
+      "ms": 5.78,
+      "mode": "flow",
+      "error_atlas_px": 0.038
+    },
+    {
+      "ms": 6.12,
+      "mode": "flow",
+      "error_atlas_px": 0.032
+    },
+    {
+      "ms": 5.2,
+      "mode": "flow",
+      "error_atlas_px": 0.036
+    },
+    {
+      "ms": 5.35,
+      "mode": "flow",
+      "error_atlas_px": 0.028
+    },
+    {
+      "ms": 5.09,
+      "mode": "flow",
+      "error_atlas_px": 0.033
+    },
+    {
+      "ms": 5.13,
+      "mode": "flow",
+      "error_atlas_px": 0.04
+    },
+    {
+      "ms": 4.97,
+      "mode": "flow",
+      "error_atlas_px": 0.053
+    },
+    {
+      "ms": 6.21,
+      "mode": "flow",
+      "error_atlas_px": 0.051
+    },
+    {
+      "ms": 5.47,
+      "mode": "flow",
+      "error_atlas_px": 0.055
+    },
+    {
+      "ms": 5.73,
+      "mode": "flow",
+      "error_atlas_px": 0.05
+    },
+    {
+      "ms": 5.82,
+      "mode": "flow",
+      "error_atlas_px": 0.052
+    },
+    {
+      "ms": 5.78,
+      "mode": "flow",
+      "error_atlas_px": 0.053
+    },
+    {
+      "ms": 6.54,
+      "mode": "flow",
+      "error_atlas_px": 0.055
+    },
+    {
+      "ms": 6.43,
+      "mode": "flow",
+      "error_atlas_px": 0.062
+    },
+    {
+      "ms": 6.36,
+      "mode": "flow",
+      "error_atlas_px": 0.067
+    },
+    {
+      "ms": 5.8,
+      "mode": "flow",
+      "error_atlas_px": 0.056
+    },
+    {
+      "ms": 5.85,
+      "mode": "flow",
+      "error_atlas_px": 0.064
+    },
+    {
+      "ms": 5.8,
+      "mode": "flow",
+      "error_atlas_px": 0.059
+    },
+    {
+      "ms": 5.55,
+      "mode": "flow",
+      "error_atlas_px": 0.078
+    },
+    {
+      "ms": 5.21,
+      "mode": "flow",
+      "error_atlas_px": 0.07
+    },
+    {
+      "ms": 5.65,
+      "mode": "flow",
+      "error_atlas_px": 0.068
+    },
+    {
+      "ms": 5.97,
+      "mode": "flow",
+      "error_atlas_px": 0.078
+    },
+    {
+      "ms": 6.19,
+      "mode": "flow",
+      "error_atlas_px": 0.076
+    },
+    {
+      "ms": 6.22,
+      "mode": "flow",
+      "error_atlas_px": 0.093
+    },
+    {
+      "ms": 4.78,
+      "mode": "flow",
+      "error_atlas_px": 0.097
+    },
+    {
+      "ms": 4.44,
+      "mode": "flow",
+      "error_atlas_px": 0.092
+    },
+    {
+      "ms": 4.63,
+      "mode": "flow",
+      "error_atlas_px": 0.075
+    },
+    {
+      "ms": 5.23,
+      "mode": "flow",
+      "error_atlas_px": 0.054
+    },
+    {
+      "ms": 4.99,
+      "mode": "flow",
+      "error_atlas_px": 0.06
+    },
+    {
+      "ms": 4.85,
+      "mode": "flow",
+      "error_atlas_px": 0.053
+    },
+    {
+      "ms": 5.82,
+      "mode": "flow",
+      "error_atlas_px": 0.056
+    },
+    {
+      "ms": 5.7,
+      "mode": "flow",
+      "error_atlas_px": 0.053
+    },
+    {
+      "ms": 5.56,
+      "mode": "flow",
+      "error_atlas_px": 0.061
+    },
+    {
+      "ms": 4.75,
+      "mode": "flow",
+      "error_atlas_px": 0.053
+    },
+    {
+      "ms": 5.68,
+      "mode": "flow",
+      "error_atlas_px": 0.056
+    }
+  ]
+}

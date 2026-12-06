@@ -1,0 +1,98 @@
+{
+  "source": "game window ScreenCaptureKit capture and actual renderer Page.captureScreenshot, composited at measured settled native window bounds; no full desktop screenshot",
+  "samples": [
+    {
+      "phase": "before",
+      "sample": 1,
+      "zoom": 1.1393242141323565,
+      "marker_count": 19,
+      "viewport": [
+        1728,
+        1117
+      ]
+    },
+    {
+      "phase": "before",
+      "sample": 2,
+      "zoom": 1.3142674041907423,
+      "marker_count": 13,
+      "viewport": [
+        1728,
+        1117
+      ]
+    },
+    {
+      "phase": "before",
+      "sample": 3,
+      "zoom": 2.4506462734462118,
+      "marker_count": 5,
+      "viewport": [
+        1728,
+        1117
+      ]
+    },
+    {
+      "phase": "before",
+      "sample": 4,
+      "zoom": 5.3283922124095335,
+      "marker_count": 2,
+      "viewport": [
+        1728,
+        1117
+      ]
+    },
+    {
+      "phase": "before",
+      "sample": 5,
+      "zoom": 2.349195711101775,
+      "marker_count": 5,
+      "viewport": [
+        1728,
+        1117
+      ]
+    },
+    {
+      "phase": "before",
+      "sample": 6,
+      "zoom": 1.2207720375924545,
+      "marker_count": 19,
+      "viewport": [
+        1728,
+        1117
+      ]
+    },
+    {
+      "phase": "after",
+      "sample": 1,
+      "zoom": 1.2207725195159316,
+      "marker_count": 19,
+      "viewport": [
+        1728,
+        1117
+      ],
+      "native_window_check": "zoom-window-bounds-after.json"
+    },
+    {
+      "phase": "after",
+      "sample": 2,
+      "zoom": 2.353374904631189,
+      "marker_count": 5,
+      "viewport": [
+        1728,
+        1117
+      ],
+      "native_window_check": "zoom-window-bounds-after-mid.json"
+    },
+    {
+      "phase": "after",
+      "sample": 3,
+      "zoom": 5.375179122063558,
+      "marker_count": 2,
+      "viewport": [
+        1728,
+        1117
+      ],
+      "native_window_check": "zoom-window-bounds-after-high.json"
+    }
+  ]
+}

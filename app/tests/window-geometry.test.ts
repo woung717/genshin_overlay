@@ -1,0 +1,26 @@
+import { describe, it, expect, vi } from 'vitest';
+import { windowGeometry } from '../electron/window-geometry';
+import type { GameWindowMessage } from '../electron/protocol';
+const base: GameWindowMessage = { v: 2, type: 'engine.game_window', seq: 0, window_title: 'game', content_rect: { x: -1920, y: 100, width: 1920, height: 1080 }, scale_x: 1, scale_y: 1, visible: true, minimized: false, ok: true, reason: null };
+describe('window geometry spaces', () => {
+  it('uses Electron monitor-aware conversion once for physical Windows origin', () => {
+    const convert = vi.fn(() => ({ x: -1280, y: 80, width: 1280, height: 720 }));
+    const result = windowGeometry({ ...base, coordinate_space: 'physical', capture_width: 1920, capture_height: 1080 }, convert)!;
+    expect(convert).toHaveBeenCalledWith(base.content_rect);
+    expect(result.rect.x).toBe(-1280);
+    expect(result.scale).toEqual({ x: 1.5, y: 1.5 });
+  });
+  it('retains Quartz DIP and measures per-axis capture size rather than assuming Retina2', () => {
+    const convert = vi.fn();
+    const result = windowGeometry({ ...base, coordinate_space: 'dip', capture_width: 3840, capture_height: 1620 }, convert)!;
+    expect(convert).not.toHaveBeenCalled();
+    expect(result.rect.x).toBe(-1920);
+    expect(result.scale).toEqual({ x: 2, y: 1.5 });
+  });
+  it('rejects zero/invalid bounds before ever converting', () => {
+    const convert = vi.fn();
+    expect(windowGeometry({ ...base, content_rect: { ...base.content_rect, width: 0 } }, convert)).toBeNull();
+    expect(windowGeometry({ ...base, capture_width: NaN }, convert)).toBeNull();
+    expect(convert).not.toHaveBeenCalled();
+  });
+});

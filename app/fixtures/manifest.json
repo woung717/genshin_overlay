@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "description": "합성 프레임 시나리오. 화면 접근 없이 엔진 전 경로(detect→match→project)를 소모한다. content=noise는 지도 UI는 유지하고 아틀라스 컨텐츠만 인식 불가능하게 만들어 위치실패(지도열림+미위치)를 명시적으로 검증한다. 정지 후 표시 정책에 맞춰 정상 지도 장면은 24프레임 유지하여 400ms DOM 관찰 간격보다 표시 구간이 길도록 한다.",
+  "frames": [
+    {
+      "scene": "closed",
+      "count": 8,
+      "w": 1920,
+      "h": 1080
+    },
+    {
+      "scene": "map_open",
+      "count": 24,
+      "w": 1920,
+      "h": 1080,
+      "zoom": 3.0,
+      "center_atlas": [
+        10300.0,
+        4680.0
+      ]
+    },
+    {
+      "scene": "map_open",
+      "count": 24,
+      "w": 1920,
+      "h": 1080,
+      "zoom": 3.0,
+      "center_atlas": [
+        10400.0,
+        4780.0
+      ]
+    },
+    {
+      "scene": "map_open",
+      "count": 24,
+      "w": 1920,
+      "h": 1080,
+      "zoom": 1.6,
+      "center_atlas": [
+        10450.0,
+        4850.0
+      ]
+    },
+    {
+      "scene": "map_open",
+      "count": 10,
+      "w": 1920,
+      "h": 1080,
+      "content": "noise",
+      "seed": 31337
+    },
+    {
+      "scene": "map_open",
+      "count": 24,
+      "w": 1920,
+      "h": 1080,
+      "zoom": 3.0,
+      "center_atlas": [
+        10400.0,
+        4780.0
+      ]
+    },
+    {
+      "scene": "closed",
+      "count": 8,
+      "w": 1920,
+      "h": 1080
+    }
+  ]
+}

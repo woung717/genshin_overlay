@@ -1,0 +1,720 @@
+"""Explicit capture lifecycle + asynchronous, generation-checked map recognition.
+
+All capture/CV work runs on a single worker thread (mss is thread-affine). Stop,
+source changes and window changes invalidate in-flight results immediately.
+Importing or starting a non-fixture engine does not start screen capture.
+"""
+from __future__ import annotations
+
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from server import EngineServer
+from detector import MapUiDetector
+from matcher import AtlasMatcher
+from motion_gate import MotionGate, same_map_view
+from minimap_tracker import MinimapTracker, minimap_circle
+from minimap_calibrator import MinimapCalibrator
+from player_marker import find_player_marker
+from capture import WindowCapture, CaptureUnavailable
+from fixture_source import FixtureSource
+
+PROTOCOL_V = 2
+
+
+def log(msg):
+    print(f"[engine] {msg}", flush=True)
+
+
+def detail_panel(rects, width, height):
+    """검출 마스크 중 실제 오른쪽 상세 패널만 골라낸다.
+
+    masked_regions에는 닫기·톱니 같은 작은 UI 앵커도 포함된다. 이걸 패널로
+    넘기면 플레이어 마커 검출이 화면 대부분을 지워 버리므로, 폭 15%·높이
+    50% 이상이면서 화면 오른쪽 절반에서 시작하는 사각형만 인정한다.
+    """
+    if not width or not height:
+        return None
+    for r in rects or ():
+        try:
+            x = float(r["x"])
+            rw = float(r["width"])
+            rh = float(r["height"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if rw >= width * .15 and rh >= height * .5 and x >= width * .45:
+            return r
+    return None
+
+
+def panel_signature(rects, width, height):
+    """Identify a full-height right-side detail panel among detection masks.
+
+    The signature is used only to notify the app when the panel appears or
+    disappears; it intentionally ignores small UI anchor rectangles and
+    quantizes the edge so a one-pixel wobble does not cause message spam.
+    """
+    if not width or not height:
+        return None
+    for r in rects or ():
+        if r["width"] >= width * .15 and r["height"] >= height * .5:
+            return (round(r["x"] / 4), round(r["width"] / 4))
+    return None
+
+
+def frame_preview(frame):
+    """Reuse a captured game frame; never starts another screen capture."""
+    import cv2, base64
+    h, w = frame.shape[:2]
+    scale = min(1., 320 / w, 180 / h)
+    small = cv2.resize(frame, (max(1, round(w * scale)), max(1, round(h * scale))))
+    sh, sw = small.shape[:2]
+    interior = small[sh // 20:sh - sh // 20, sw // 20:sw - sw // 20]
+    if float(interior.std(axis=(0, 1)).max()) < 2:
+        return None
+    ok, jpeg = cv2.imencode('.jpg', small, [cv2.IMWRITE_JPEG_QUALITY, 65])
+    return 'data:image/jpeg;base64,' + base64.b64encode(jpeg).decode() if ok else None
+
+
+class Engine:
+    def __init__(self, capture_factory=WindowCapture):
+        self.config = {}
+        self.detector = self.matcher = self.capture = self.fixture = None
+        self.source = "fixture" if os.environ.get("GENSHIN_OVERLAY_FIXTURE") == "1" else "window"
+        self.capture_enabled = False
+        self.running = False
+        self.fps = 0.0
+        self.frame_count = self.last_frame_at = 0
+        self.frame_size = [0, 0]
+        self.last_detection_score = 0.0
+        self.timings = {}
+        self._last_status_at = 0.0
+        self._last_preview_at = 0.0
+        self.status, self.status_detail = "starting", ""
+        self.seq = 0
+        self.generation = 0
+        self.game_pid = self.game_id = None
+        self.game_hint = ""
+        self.game_rect = None
+        self.map_open = False
+        self.last_location = None
+        self.engine_hello_sent = False
+        self.engine_version = "0.2.0"
+        self.clients = set()
+        self._fixture_iter = None
+        self._capture_factory = capture_factory
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="capture-cv")
+        self._last_window = None
+        self._last_window_at = 0
+        self._masks = []
+        self.floor_hint = None
+        self.surface_only = False
+        self.map_hint = None
+        self.motion = MotionGate(20)
+        self._settled_location = None
+        # 마지막으로 위치 인식에 성공한 지도 화면. 눈·안개로 모션 게이트가
+        # 흔들려도 이 화면과 사실상 같으면 이전 위치를 그대로 유지한다.
+        self._location_view = None
+        self._weather_hold_at = 0.0
+        self._last_match_attempt = -1e9
+        self.match_count = 0
+        self._panel_sig = None
+        self.minimap = MinimapTracker()
+        self.minimap_calibrator = MinimapCalibrator(max_attempts=2)
+        self._marker_retry_at = 0.0
+        self._marker_retries = 0
+        self._minimap_sig = None
+        self._minimap_live = False
+        self._minimap_resume_at = 0.0
+
+    async def work(self, fn, *args):
+        return await asyncio.get_running_loop().run_in_executor(self._worker, fn, *args)
+
+    def envelope(self, msg):
+        result = {**msg, "v": PROTOCOL_V, "seq": self.seq, "generation": self.generation}
+        self.seq += 1
+        return result
+
+    async def send(self, socket, msg):
+        await socket.send(json.dumps(self.envelope(msg)))
+
+    async def broadcast(self, msg):
+        payload = json.dumps(self.envelope(msg))
+        for s in list(self.clients):
+            try:
+                await s.send(payload)
+            except Exception:
+                self.clients.discard(s)
+
+    def status_message(self, state, detail=""):
+        return {"v": PROTOCOL_V, "type": "engine.status", "seq": 0, "state": state, "detail": detail, "fps": self.fps, "capture_enabled": self.capture_enabled, "frame_count": self.frame_count, "last_frame_at": self.last_frame_at, "frame_width": self.frame_size[0], "frame_height": self.frame_size[1], "detection_score": self.last_detection_score, "timings": self.timings, "match_count":self.match_count}
+
+    async def set_status(self, state, detail=""):
+        changed = (state, detail) != (self.status, self.status_detail)
+        self.status, self.status_detail = state, detail
+        if changed:
+            log(f"status={state} detail={detail}")
+        if changed or time.monotonic() - self._last_status_at >= 1:
+            self._last_status_at = time.monotonic()
+            await self.broadcast(self.status_message(state, detail))
+
+    async def send_error(self, socket, scope, msg, circum=None):
+        await self.send(socket, {"type": "engine.error", "scope": scope, "message": msg, "circumstance": circum or {}})
+
+    def _configure(self, cfg):
+        if cfg == self.config and self.matcher is not None:
+            return
+        self.config = cfg
+        if self.matcher: self.matcher.close()
+        self.matcher = None  # failed reconfiguration must not reuse old indices
+        self.detector = MapUiDetector(cfg["template_dir"])
+        self.detector.configure(cfg.get("tracker", {}))
+        index = cfg["index_paths"]
+        regions_path = cfg.get("map_regions_path", str(Path(__file__).with_name("map_regions.json")))
+        catalog = json.loads(Path(regions_path).read_text()) if Path(regions_path).exists() else {"regions": []}
+        # Only settled endpoints reach this matcher; animation frames are skipped.
+        # LK/ORB can lock onto fixed HUD across a large zoom and return the old
+        # scale, which would then be cached indefinitely as a stationary pose.
+        # Reacquire absolute SIFT evidence once per changed, settled view. The
+        # local atlas index and unchanged-view cache still avoid repeated work.
+        matcher = AtlasMatcher(index["map"], index.get("floors"), regions=catalog["regions"], enable_flow=False, background_reanchor=False)
+        self.motion = MotionGate(cfg.get("settle_ms",20))
+        self._settled_location = None
+        self._last_match_attempt = -1e9
+        if catalog.get("surface_index_stamp") is not None and matcher.stamp.tolist() != catalog["surface_index_stamp"]:
+            raise ValueError("atlas map catalog/index version mismatch; 인덱스와 지도 영역 데이터를 함께 갱신하세요")
+        self.matcher = matcher
+        if self.capture is None:
+            self.capture = self._capture_factory(cfg.get("window_hint", ""))
+        if self.source == "fixture":
+            self._make_fixture()
+
+    def _make_fixture(self):
+        if self.fixture is None:
+            self.fixture = FixtureSource(str(Path(__file__).parent), self.config["atlas_path"], self.config["template_dir"], self.config.get("fixture_manifest"))
+        self._fixture_iter = iter(self.fixture.frames_iter())
+
+    def _reset(self):
+        self.motion.reset()
+        self._settled_location=None
+        self._location_view=None
+        self._last_match_attempt=-1e9
+        if self.detector: self.detector.reset()
+        if self.matcher: self.matcher.reset()
+        self.minimap.reset()
+        self.minimap_calibrator.clear()
+        self._marker_retry_at = 0.0
+        self._marker_retries = 0
+        self._minimap_resume_at = 0.0
+
+    def _invalidate_view(self):
+        # Keep map-open hysteresis, capture selection and local SIFT index.
+        self.motion.reset()
+        self._settled_location=None
+        self._location_view=None
+        self._last_match_attempt=-1e9
+        self.minimap.reset()
+
+    async def invalidate(self, reason, *, window=False):
+        self.generation += 1
+        self.map_open = False
+        self.last_location = None
+        self._panel_sig = None
+        self.minimap.reset()
+        self.minimap_calibrator.clear()
+        self._minimap_sig = None
+        self._minimap_resume_at = 0.0
+        await self.broadcast({"type": "engine.detection", "map_open": False, "method": "template_anchors", "score": 0., "open_frames": 0, "close_frames": 0, "masked_regions": []})
+        await self.broadcast(self.minimap_message(visible=False, lost=False, reason=reason))
+        await self.broadcast(self.lost_location(reason))
+        if window:
+            await self.broadcast({"type": "engine.game_window", "window_title": self.game_hint,
+                                  "content_rect": {"x": 0, "y": 0, "width": 0, "height": 0},
+                                  "scale_x": 1., "scale_y": 1., "coordinate_space": "dip",
+                                  "visible": False, "minimized": False, "active": False, "ok": False, "reason": reason})
+
+    def lost_location(self, reason):
+        return {"type": "engine.location", "affine": [1., 0., 0., 0., 1., 0.], "zoom": 1.,
+                "inliers": 0, "score": 0., "floor_id": None, "map_id": None,
+                "layer_known": False, "seeded": False, "reason": reason}
+
+    def minimap_message(self, *, visible, lost, circle=None, dx=0., dy=0., reason=None, captured_at=None, calibration=None):
+        if circle is None:
+            circle = {"x": 0., "y": 0., "radius": 0.}
+        msg = {"type": "engine.minimap", "visible": bool(visible), "lost": bool(lost),
+               "circle": circle, "dx": float(dx), "dy": float(dy),
+               "session": int(self.minimap.session)}
+        if reason:
+            msg["reason"] = str(reason)
+        if captured_at is not None:
+            msg["captured_at"] = captured_at
+        if calibration is not None:
+            msg["calibration"] = calibration
+        return msg
+
+    async def handle_command(self, cmd, socket):
+        kind = cmd.get("type")
+        if cmd.get("v") != PROTOCOL_V:
+            raise ValueError("unsupported protocol version")
+        if kind == "app.ping":
+            await self.send(socket, self.status_message(self.status, self.status_detail)); return
+        forbidden = kind in ("app.list_windows", "app.select_window") or (kind in ("app.set_source", "app.start_capture") and cmd.get("source", self.source) != "fixture")
+        if forbidden and os.environ.get("GENSHIN_OVERLAY_GUARD_NOCAPTURE") == "1":
+            await self.send_error(socket, "capture", f"fixture 가드: {kind} 금지"); return
+        if kind == "app.configure":
+            cfg = cmd.get("config")
+            if not isinstance(cfg, dict): raise ValueError("config required")
+            requested = cfg.get("capture_source", self.source)
+            if requested not in ("fixture", "window"): raise ValueError("invalid capture_source")
+            if os.environ.get("GENSHIN_OVERLAY_GUARD_NOCAPTURE") == "1" and requested != "fixture": raise ValueError("fixture-only configuration")
+            self.source = requested
+            if cfg != self.config:
+                self.capture_enabled = False
+                await self.invalidate("configure")
+                await self.work(self._configure, cfg)
+            # Fixture is a deterministic test source, never a live screen. Kept
+            # auto-start for existing fixture tools and protocol integration tests.
+            if self.source == "fixture": self.capture_enabled = True
+            await self.set_status("idle", "configured")
+            if not self.engine_hello_sent:
+                import cv2, numpy
+                self.engine_hello_sent = True
+                await self.send(socket, {"type": "engine.hello", "engine": self.engine_version, "python": sys.version.split()[0], "cv2": cv2.__version__, "numpy": numpy.__version__})
+            return
+        if kind == "app.list_windows":
+            if self.capture is None: self.capture = self._capture_factory("")
+            await self.send(socket, await self.work(self.capture.gamewindows_message)); return
+        if kind == "app.select_window":
+            pid = cmd.get("pid")
+            if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0: raise ValueError("invalid pid")
+            self.capture_enabled = False
+            await self.invalidate("window_changed", window=True)
+            if self.capture is None: self.capture = self._capture_factory("")
+            await self.work(self.capture.close)
+            error = await self.work(self.capture.connect, pid, cmd.get("title", ""), cmd.get("window_id"))
+            await self.work(self._reset)
+            self.frame_count = self.last_frame_at = 0
+            self._last_preview_at = 0.0
+            self.frame_size = [0, 0]
+            self.game_pid, self.game_id, self.game_hint = (None, None, "") if error else (pid, self.capture.window_id, cmd.get("title", ""))
+            await self.set_status("failed" if error else "primary_ok", error or "게임 창 선택됨; 캡처 시작을 누르세요")
+            return
+        if kind in ("app.set_source", "app.start_capture"):
+            source = cmd.get("source", self.source)
+            if source not in ("fixture", "window"): raise ValueError("invalid source")
+            if source != self.source:
+                self.capture_enabled = False
+                await self.invalidate("source_changed", window=True)
+                await self.work(self._reset)
+                if self.capture: await self.work(self.capture.close)
+                self.source = source
+                if source == "fixture" and self.config: await self.work(self._make_fixture)
+            if kind == "app.start_capture":
+                if not self.config or self.matcher is None: raise ValueError("engine not configured")
+                if source == "window" and (not self.capture or self.capture.window_id is None):
+                    await self.set_status("failed", "먼저 게임 창을 선택하세요"); return
+                if source == "fixture" and self._fixture_iter is None: await self.work(self._make_fixture)
+                self.last_frame_at = 0
+                self.capture_enabled = True
+                await self.set_status("capturing", f"{source} 캡처 시작")
+            return
+        if kind == "app.stop_capture":
+            self.capture_enabled = False
+            await self.invalidate("stopped", window=True)
+            if self.capture: await self.work(self.capture.close)
+            await self.work(self._reset)
+            await self.set_status("idle", "캡처 중지")
+            return
+        if kind == "app.invalidate_view":
+            if not self.capture_enabled:return
+            # Fence an old worker result immediately, before waiting for it.
+            self.generation+=1
+            self.last_location=None
+            await self.broadcast(self.lost_location("지도 조작 시작 · 마커 숨김"))
+            await self.work(self._invalidate_view)
+            return
+        if kind == "app.set_masks":
+            rects = cmd.get("rects", [])
+            if not isinstance(rects, list) or len(rects) > 64: raise ValueError("invalid masks")
+            for r in rects:
+                if not isinstance(r, dict) or any(not isinstance(r.get(k), (int, float)) or not 0 <= r[k] <= 1 for k in ("x", "y", "width", "height")):
+                    raise ValueError("mask coordinates must be normalized")
+            self._masks = rects; return
+        if kind == "app.set_layer":
+            fid, mid = cmd.get("floor_id"), cmd.get("map_id")
+            if cmd.get("mode") not in ("auto", "surface", "floor"): raise ValueError("invalid layer mode")
+            if cmd.get("mode") == "floor" and fid is None: raise ValueError("floor_id required")
+            if fid is not None and (not isinstance(fid, int) or fid <= 0): raise ValueError("invalid floor_id")
+            if mid is not None and (not isinstance(mid, int) or mid <= 0): raise ValueError("invalid map_id")
+            self.floor_hint, self.map_hint = fid, mid
+            self.surface_only = cmd.get("mode") == "surface"
+            await self.invalidate("manual_layer_changed")
+            await self.work(self._reset)
+            return
+        if kind == "app.shutdown":
+            self.running = self.capture_enabled = False
+            await self.invalidate("shutdown", window=True)
+            if self.capture: await self.work(self.capture.close)
+            return
+        raise ValueError(f"unknown command {kind}")
+
+    def _process(self, masks, floor_hint, surface_only):
+        begun=time.perf_counter()
+        captured_at=time.time()*1000
+        if self.source == "fixture":
+            try:
+                entry = next(self._fixture_iter)
+            except StopIteration:
+                return {"ended": True}
+            frame = self.fixture.make_frame(entry)
+            window = None
+        else:
+            try:
+                frame, rect = self.capture.capture()
+                window = self.capture.state.message()
+                window["capture_width"], window["capture_height"] = frame.shape[1], frame.shape[0]
+                if time.monotonic() - self._last_preview_at >= 5:
+                    self._last_preview_at = time.monotonic()
+                    preview = frame_preview(frame)
+                    if preview:
+                        window["preview"] = preview
+                        window["preview_at"] = int(time.time() * 1000)
+            except CaptureUnavailable as e:
+                self._reset()
+                return {"unavailable": e.state.message()}
+        capture_done=time.perf_counter()
+        if window is not None:
+            client=getattr(self.capture.provider,'screenkit',None)
+            captured_at=getattr(client,'last_header',{}).get('captured_at',captured_at)
+        h, w = frame.shape[:2]
+        excluded = [{"x": r["x"] * w, "y": r["y"] * h, "width": r["width"] * w, "height": r["height"] * h} for r in masks]
+        isolated = self.source == "fixture" or bool(getattr(self.capture.provider, "isolated", False)) or bool(self.config.get("capture_excludes_overlay", False))
+        detection = self.detector.detect(frame, () if isolated else excluded)
+        detected_at=time.perf_counter()
+        packet={"window":window,"detection":detection,"location":None,"frame_size":[w,h],"captured_at":captured_at,
+                "timings":{"capture_ms":(capture_done-begun)*1000,"detect_ms":(detected_at-capture_done)*1000,"match_ms":0.}}
+        if detection["map_open"] and not self.map_open:
+            # 새 큰 지도 세션. 이전 세션의 기준 프레임으로 미니맵을 보정하지 않는다.
+            self.minimap_calibrator.clear()
+            self._location_view = None
+            self._marker_retry_at = 0.0
+            self._marker_retries = 0
+        if self.map_open and not detection["map_open"]:
+            # 닫힘 애니메이션 프레임은 미니맵 추적·자동 보정 기준으로 쓰지 않는다.
+            # step()이 강제 세션 리셋과 0.35초 유예를 시작한다.
+            self.matcher.reset(); self.motion.reset(); self._settled_location=None
+            self._location_view=None
+            self._last_match_attempt=-1e9
+            packet["minimap"] = self.minimap_message(
+                visible=False, lost=False, circle=minimap_circle(w, h),
+                reason="지도 닫힘", captured_at=packet.get("captured_at"),
+            )
+            return packet
+        if not detection["map_open"]:
+            self.matcher.reset();self.motion.reset();self._settled_location=None;self._location_view=None
+            self._last_match_attempt=-1e9
+            if time.monotonic() < self._minimap_resume_at:
+                # The big-map close animation still shows map UI in the corner.
+                # Do not use those frames as the minimap tracking baseline.
+                packet["minimap"] = self.minimap_message(
+                    visible=False, lost=False, circle=minimap_circle(w, h),
+                    reason="미니맵 준비 중", captured_at=packet.get("captured_at"),
+                )
+                return packet
+            mm = self.minimap.step(frame)
+            packet["minimap"] = self.minimap_message(
+                visible=mm["visible"], lost=mm["lost"], dx=mm["dx"], dy=mm["dy"],
+                circle=minimap_circle(w, h), reason=mm.get("reason"),
+                captured_at=packet.get("captured_at"),
+            )
+            if mm["visible"] and not mm["lost"] and not mm.get("warmup") and self.minimap_calibrator.has_reference:
+                try:
+                    calibration = self.minimap_calibrator.calibrate(
+                        frame, minimap_circle(w, h), dx=mm["dx"], dy=mm["dy"],
+                    )
+                except Exception as exc:
+                    # 자동 보정 실패가 캡처 전체를 무효화하지 않게 한다.
+                    self.minimap_calibrator.clear()
+                    calibration = {"ok": False, "reason": f"보정 예외: {type(exc).__name__}: {exc}"}
+                if calibration is not None:
+                    log(
+                        "minimap calibration "
+                        f"ok={calibration.get('ok')} scale={calibration.get('scale')} "
+                        f"floor={calibration.get('floor_id', '-')} "
+                        f"inliers={calibration.get('inliers')} score={calibration.get('score')} "
+                        f"reason={calibration.get('reason', '-')}"
+                    )
+                    # 실패해도 재시도 횟수를 모두 쓴 경우에만 앱에 알린다.
+                    if calibration.get("ok") or not self.minimap_calibrator.has_reference:
+                        packet["minimap"]["calibration"] = calibration
+            return packet
+        # The minimap is the world-view HUD; once the big map opens it is gone.
+        self.minimap.reset()
+        packet["minimap"] = self.minimap_message(visible=False, lost=False, circle=minimap_circle(w, h),
+                                                reason="지도 열림", captured_at=packet.get("captured_at"))
+        if detection.get("close_frames",0)>0:
+            # Hide on the first missing-anchor frame, without waiting for the
+            # close hysteresis to finish or matching a partially closing map.
+            self._settled_location=None;self._location_view=None;self._last_match_attempt=-1e9
+            packet["pending"]="map_uncertain"
+            return packet
+        exclusions=excluded+detection["masked_regions"]
+        motion=self.motion.observe(frame,exclusions)
+        if not motion.stable:
+            # 눈·안개가 지도 위를 지나가면 모션 게이트가 지형 이동으로
+            # 오판할 수 있다. 마지막 인식 화면과 그레이스케일 지형이
+            # 사실상 같으면 재인식하지 않고 기존 위치·마커를 유지한다.
+            # 실제 팬/줌(geometry)은 이 경로로 오지 않는다.
+            if (self._settled_location is not None and motion.reason in ('structure','uncertain')
+                    and same_map_view(self._location_view, self.motion.live_view())):
+                now=time.monotonic()
+                if now-self._weather_hold_at>=5:
+                    self._weather_hold_at=now
+                    log(f"weather hold: 지도 화면 동일 reason={motion.reason} · 재인식 생략")
+                packet.update(location=self._settled_location, unchanged=True)
+                return packet
+            self._settled_location=None;self._last_match_attempt=-1e9
+            packet["pending"]="moving"
+            return packet
+        if self._settled_location is not None:
+            ref = self.minimap_calibrator.reference
+            floor = self._settled_location.get("floor_id")
+            needs_player = self._settled_location.get("player") is None and (
+                (ref is not None and ref.get("player") is None) or floor not in (None, 0)
+            )
+            if needs_player and self._marker_retries < 3 and time.monotonic() >= self._marker_retry_at:
+                # 지도 열림 애니메이션 때문에 첫 프레임에서 마커를 놓쳤을 수 있다.
+                # 화면이 정지한 동안 1초 간격으로 몇 번만 다시 찾는다. 지하층도
+                # 같은 재시도로 플레이어 기준을 확보한다.
+                self._marker_retries += 1
+                self._marker_retry_at = time.monotonic() + 1.0
+                player = find_player_marker(frame, panel_rect=detail_panel(detection.get("masked_regions", []), w, h))
+                if player:
+                    self._settled_location = {**self._settled_location, "player": player}
+                    if ref is not None:
+                        ref["player"] = player
+                    packet.update(location=self._settled_location, unchanged=False)
+                    return packet
+            packet.update(location=self._settled_location,unchanged=True)
+            return packet
+        if time.monotonic()-self._last_match_attempt<.5:
+            packet["pending"]="retry"
+            return packet
+        self._last_match_attempt=time.monotonic()
+        match_started=time.perf_counter()
+        location=self.matcher.match(frame,exclusions,floor_hint=floor_hint,surface_only=surface_only)
+        self.match_count+=1
+        packet["timings"]["match_ms"]=(time.perf_counter()-match_started)*1000
+        if location is not None and self.source=="window":
+            # SIFT can take hundreds of ms. Never publish an old settled pose if
+            # a new drag/zoom started while matching was in flight.
+            try:
+                latest,_=self.capture.capture()
+                latest_window=self.capture.state.message()
+                latest_window["capture_width"],latest_window["capture_height"]=latest.shape[1],latest.shape[0]
+            except CaptureUnavailable as e:
+                self._reset();return {"unavailable":e.state.message()}
+            lh,lw=latest.shape[:2]
+            latest_excluded=[{"x":r["x"]*lw,"y":r["y"]*lh,"width":r["width"]*lw,"height":r["height"]*lh} for r in masks]
+            latest_detection=self.detector.detect(latest,() if isolated else latest_excluded)
+            validated=self.motion.observe(latest,latest_excluded+latest_detection["masked_regions"])
+            packet.update(window=latest_window,detection=latest_detection,frame_size=[lw,lh])
+            uncertain=latest_detection.get("close_frames",0)>0
+            if not validated.stable or validated.revision!=motion.revision or not latest_detection["map_open"] or uncertain:
+                self._settled_location=None;self._location_view=None;self._last_match_attempt=-1e9
+                packet["pending"]="map_uncertain" if uncertain else "moving"
+                return packet
+        if location is not None and location.get("map_id") is not None:
+            floor_id = location.get("floor_id")
+            if not isinstance(floor_id, int) or isinstance(floor_id, bool) or floor_id <= 0:
+                floor_id = None
+            panel_rect = detail_panel(detection.get("masked_regions", []), w, h)
+            ref = self.minimap_calibrator.reference
+            if ref is not None and (ref.get("map_id") != location.get("map_id")
+                                    or (ref.get("floor_id") or None) != floor_id):
+                # 같은 큰 지도 세션에서 지도나 층이 바뀌면 이전 기준 프레임은 무효다.
+                self.minimap_calibrator.clear()
+                ref = None
+            player = location.get("player")
+            # 미니맵 앵커는 지상/지하 모두 플레이어 화살표를 우선한다. 지하층은
+            # 플레이어 화살표가 없으면 화면 중심만으로 앵커를 잡게 되므로 인식
+            # 프레임마다 보강한다. 기준 프레임을 아직 못 잡은 경우에도 찾는다.
+            if player is None and (floor_id is not None or ref is None or ref.get("player") is None):
+                player = find_player_marker(frame, panel_rect=panel_rect)
+                if player:
+                    location["player"] = player
+                    log(f"map player map={location.get('map_id')} floor={location.get('floor_id')} "
+                        f"x={player['x']:.0f} y={player['y']:.0f} score={player.get('score', 0):.2f}")
+            if ref is None or (ref.get("player") is None and player is not None):
+                # 지도가 플레이어 중심이 아닐 수 있으므로 화면 중심 대신 실제
+                # 플레이어 마커를 우선한다.
+                if self.minimap_calibrator.set_reference(
+                    frame_bgr=frame,
+                    affine=location["affine"],
+                    zoom=location.get("zoom", 0.0),
+                    map_id=location["map_id"],
+                    floor_id=floor_id,
+                    player=player,
+                    panel_rect=panel_rect,
+                    captured_at=packet.get("captured_at"),
+                ):
+                    player_text = f"{player['x']:.0f},{player['y']:.0f} score={player.get('score', 0):.2f}" if player else "-"
+                    log(f"minimap reference map={location.get('map_id')} floor={floor_id or '-'} player={player_text}")
+        self._settled_location=location
+        self._location_view=self.motion.live_view() if location is not None else None
+        packet["location"]=location
+        return packet
+
+    async def step(self):
+        if not self.capture_enabled or self.matcher is None:
+            return
+        generation = self.generation
+        packet = await self.work(self._process, list(self._masks), self.floor_hint, self.surface_only)
+        if generation != self.generation or not self.capture_enabled:
+            return  # stop/selection changed while CV was busy: discard old result
+        if packet.get("ended"):
+            self.capture_enabled = False
+            await self.invalidate("fixture_ended")
+            await self.set_status("idle", "fixture 종료"); return
+        if "unavailable" in packet:
+            await self.broadcast(packet["unavailable"])
+            if self.map_open or self.last_location:
+                await self.invalidate(packet["unavailable"]["reason"] or "window_unavailable")
+            await self.set_status("idle", packet["unavailable"]["reason"] or "게임 창 비활성")
+            return
+        self.frame_count += 1
+        self.last_frame_at = int(time.time() * 1000)
+        self.frame_size = packet.get("frame_size", [0, 0])
+        self.last_detection_score = float(packet["detection"].get("score", 0))
+        window = packet.get("window")
+        if window:
+            key = json.dumps(window, sort_keys=True)
+            if key != self._last_window or time.monotonic() - self._last_window_at >= .25:
+                self._last_window, self._last_window_at = key, time.monotonic()
+                await self.broadcast(window)
+        if generation != self.generation or not self.capture_enabled:
+            return
+        self.timings=packet.get("timings",{})
+        det = packet["detection"]
+        frame_w, frame_h = packet.get("frame_size", [0, 0])
+        panel_sig = panel_signature(det.get("masked_regions", []), frame_w, frame_h)
+        if det["map_open"] != self.map_open or panel_sig != self._panel_sig:
+            was_open = self.map_open
+            self.map_open = det["map_open"]
+            self._panel_sig = panel_sig
+            if was_open and not det["map_open"]:
+                # Force a new session so the app rebases its old anchor with the
+                # last accumulated movement before the first fresh minimap frame.
+                self.minimap.reset(force_session=True)
+                self._minimap_resume_at = time.monotonic() + .35
+            await self.broadcast({"type": "engine.detection", **det})
+        mm = packet.get("minimap")
+        if mm:
+            calibration = mm.get("calibration")
+            sig = (self.minimap.session, mm["visible"], mm["lost"], round(mm["dx"], 1), round(mm["dy"], 1), mm.get("reason"), bool(calibration))
+            if sig != self._minimap_sig:
+                self._minimap_sig = sig
+                await self.broadcast(self.minimap_message(
+                    visible=mm["visible"], lost=mm["lost"], circle=mm["circle"],
+                    dx=mm["dx"], dy=mm["dy"], reason=mm.get("reason"),
+                    captured_at=mm.get("captured_at"), calibration=calibration,
+                ))
+            self._minimap_live = bool(mm["visible"] and not mm["lost"] and not self.map_open)
+        else:
+            self._minimap_live = False
+        if generation != self.generation or not self.capture_enabled:
+            return
+        if not self.map_open:
+            self.last_location = None
+            if mm and mm["visible"]:
+                if mm["lost"]:
+                    await self.set_status("idle", mm.get("reason") or "미니맵 추적 끊김")
+                else:
+                    await self.set_status("idle", "미니맵 위치 추적 중")
+            else:
+                await self.set_status("idle", "지도 닫힘")
+            return
+        if packet.get("pending") in ("moving","map_uncertain"):
+            reason="지도 화면 전환 중 · 마커 숨김" if packet["pending"]=="map_uncertain" else "지도 이동·확대축소 중 · 마커 숨김"
+            if self.last_location is not None or self.status_detail!=reason:
+                await self.broadcast(self.lost_location(reason))
+            self.last_location=None
+            await self.set_status("map_open_no_position",reason)
+            return
+        if packet.get("unchanged") and self.last_location is not None:
+            await self.set_status("tracking","지도 정지 · 기존 마커 유지")
+            return
+        result = packet["location"]
+        if result is None or result.get("layer_known") is False:
+            self.last_location = None
+            await self.broadcast(self.lost_location("위치 또는 층 판별 실패"))
+            await self.set_status("map_open_no_position", "위치 또는 층 판별 실패"); return
+        mid = result.get("map_id")
+        if self.map_hint is not None and mid is not None and mid != self.map_hint:
+            result = None
+        elif mid is None:
+            mid = self.map_hint
+        if mid is None or result is None:
+            self.last_location = None
+            await self.broadcast(self.lost_location("지도 ID 미확정; 지도 수동 선택 필요"))
+            await self.set_status("map_open_no_position", "지도 ID 미확정; 지도 수동 선택 필요"); return
+        msg = {"type": "engine.location", "affine": result["affine"], "zoom": result["zoom"],
+               "inliers": result["inliers"], "score": result["ratio"], "floor_id": result.get("floor_id"),
+               "flow_failure":getattr(self.matcher,"last_flow_failure",None), "anchor_failure":getattr(self.matcher,"last_anchor_failure",None), "map_id": mid, "layer_known": True, "captured_at":packet.get("captured_at"), "timings":self.timings, "seeded": result.get("mode") == "flow", "mode": result.get("mode", "sift")}
+        if result.get("player"):
+            msg["player"] = result["player"]
+        self.last_location = msg
+        await self.broadcast(msg)
+        if generation != self.generation or not self.capture_enabled:
+            return
+        await self.set_status("tracking", f"map={mid} floor={msg['floor_id']} {msg['mode']} zoom={msg['zoom']:.2f} inliers={msg['inliers']}")
+
+    async def run_loop(self):
+        self.running = True
+        while self.running:
+            start = time.monotonic()
+            try:
+                await self.step()
+            except Exception as e:
+                await self.invalidate("processing_failed", window=True)
+                await self.work(self._reset)
+                await self.set_status("failed", f"{type(e).__name__}: {e}")
+            elapsed = time.monotonic() - start
+            if self.map_open:
+                interval = 1 / max(1, float(self.config.get("fps", 15)))
+            elif self._minimap_live:
+                # Walking with the minimap overlay needs a higher rate than idle polling.
+                interval = .1
+            else:
+                interval = .25
+            await asyncio.sleep(max(.001, interval - elapsed))
+            self.fps = 1 / max(.001,time.monotonic()-start)
+
+    async def close(self):
+        self.running = self.capture_enabled = False
+        if self.capture: await self.work(self.capture.close)
+        if self.matcher and hasattr(self.matcher,"close"): self.matcher.close()
+        self._worker.shutdown(wait=False, cancel_futures=True)
+
+
+async def main():
+    import websockets
+    engine = Engine()
+    server = EngineServer(engine)
+    try:
+        async with websockets.serve(server.handler, "127.0.0.1", int(os.environ.get("GENSHIN_OVERLAY_WS_PORT", "8765")), max_size=1 << 20):
+            log("engine ws listening")
+            await engine.run_loop()
+    finally:
+        await engine.close()
+
+
+if __name__ == "__main__":
+    try: asyncio.run(main())
+    except KeyboardInterrupt: pass

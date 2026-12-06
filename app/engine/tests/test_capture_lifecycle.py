@@ -1,0 +1,288 @@
+"""All OS and pixel sources are fakes. No live window enumeration/capture."""
+import asyncio
+import threading
+from dataclasses import replace
+import numpy as np
+import pytest
+from capture import WindowCapture, WindowState, GameRect, CaptureUnavailable
+from engine_main import Engine
+
+
+class Provider:
+    def __init__(self):
+        self.state = WindowState('window-1', 101, 'Genshin', 'wine', GameRect(-200, 40, 200, 100), True)
+        self.items = [self.state]
+        self.allowed = True
+    def windows(self): return self.items
+    def permission(self): return self.allowed
+
+
+class Grabber:
+    def __init__(self): self.requests = []; self.closed = False
+    def grab(self, r):
+        self.requests.append(r)
+        a = np.zeros((r['height'] * 2, r['width'] * 2, 4), np.uint8)
+        a[:] = [10, 20, 30, 255]
+        return a
+    def close(self): self.closed = True
+
+
+def test_tracks_stable_id_move_resize_negative_origin_and_bgr(monkeypatch):
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE', raising=False)
+    p, g = Provider(), Grabber()
+    cap = WindowCapture(provider=p, grabber_factory=lambda: g)
+    assert cap.connect(101, '', 'window-1') is None
+    image, r = cap.capture()
+    assert image[0, 0].tolist() == [10, 20, 30]
+    assert (r.scale_x, r.scale_y) == (2, 2)
+    p.items = [replace(p.state, rect=GameRect(300, -100, 120, 80))]
+    _, r = cap.capture()
+    assert (r.x, r.y, r.w, r.h) == (300, -100, 120, 80)
+    assert len(g.requests) == 2
+    # Same PID, different window: never silently reconnect.
+    p.items = [replace(p.state, window_id='window-2')]
+    with pytest.raises(CaptureUnavailable, match='window_lost'): cap.capture()
+    assert len(g.requests) == 2
+
+
+@pytest.mark.parametrize('change,reason', [({'active': False}, 'inactive'), ({'visible': False}, 'not_visible'), ({'minimized': True}, 'minimized')])
+def test_inactive_hidden_minimized_never_grab(monkeypatch, change, reason):
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE', raising=False)
+    p, g = Provider(), Grabber(); cap = WindowCapture(provider=p, grabber_factory=lambda: g)
+    cap.connect(101, '', 'window-1'); p.items = [replace(p.state, **change)]
+    with pytest.raises(CaptureUnavailable, match=reason): cap.capture()
+    assert not g.requests
+    p.items = [p.state]
+    cap.capture()
+    assert len(g.requests) == 1
+
+
+def test_permissions_and_fixture_guard_fail_before_grab(monkeypatch):
+    p, g = Provider(), Grabber(); cap = WindowCapture(provider=p, grabber_factory=lambda: g)
+    cap.connect(101, '', 'window-1'); p.allowed = False
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE', raising=False)
+    with pytest.raises(CaptureUnavailable, match='permission'): cap.capture()
+    monkeypatch.setenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE', '1')
+    with pytest.raises(RuntimeError, match='fixture'): cap.capture()
+    assert not g.requests
+
+
+def test_multiple_windows_need_explicit_id():
+    p = Provider(); p.items.append(replace(p.state, window_id='window-2'))
+    cap = WindowCapture(provider=p)
+    assert cap.connect(101, '') is not None
+    assert cap.connect(101, '', 'window-2') is None
+    assert cap.window_id == 'window-2'
+
+
+class Socket:
+    def __init__(self): self.messages = []
+    async def send(self, msg):
+        import json
+        self.messages.append(json.loads(msg))
+
+
+class Detector:
+    def reset(self): pass
+    def detect(self, *_): return {'map_open': True, 'method': 'template_close', 'score': 1., 'open_frames': 4, 'close_frames': 0, 'masked_regions': []}
+
+
+class Matcher:
+    def reset(self): pass
+    def match(self, *_args, **_kw): return {'affine':[1,0,100,0,1,100], 'zoom':1, 'inliers':20,'ratio':1,'map_id':2,'floor_id':None,'layer_known':True}
+
+
+def prepared_engine():
+    p, g = Provider(), Grabber()
+    e = Engine(lambda *_: WindowCapture(provider=p, grabber_factory=lambda: g))
+    from motion_gate import MotionGate
+    e.motion=MotionGate(0)  # lifecycle tests isolate start/stop from settling
+    e.config = {'fps':15}; e.matcher = Matcher(); e.detector = Detector(); e.capture = e._capture_factory()
+    sock = Socket(); e.clients.add(sock)
+    return e, sock, p, g
+
+
+def test_start_stop_and_repeated_source_preserve_selection(monkeypatch):
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE', raising=False)
+    async def case():
+        e, s, p, g = prepared_engine()
+        try:
+            await e.handle_command({'v':2,'type':'app.select_window','pid':101,'title':'Genshin','window_id':'window-1'}, s)
+            await e.step(); assert not g.requests  # selecting is not capture consent
+            await e.handle_command({'v':2,'type':'app.set_source','source':'window'}, s)
+            assert e.capture.window_id == 'window-1'
+            await e.handle_command({'v':2,'type':'app.start_capture','source':'window'}, s)
+            await e.step(); assert e.map_open and e.last_location['map_id'] == 2
+            await e.handle_command({'v':2,'type':'app.stop_capture'}, s)
+            n = len(g.requests); await e.step()
+            assert not e.capture_enabled and len(g.requests) == n and g.closed
+            assert not e.map_open and e.last_location is None
+            assert any(m.get('reason') == 'stopped' and m.get('ok') is False for m in s.messages)
+        finally: await e.close()
+    asyncio.run(case())
+
+
+def test_stop_drops_inflight_location(monkeypatch):
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE', raising=False)
+    async def case():
+        e, s, _, _ = prepared_engine()
+        began, release = threading.Event(), threading.Event()
+        def slow(*_):
+            began.set(); release.wait(timeout=3)
+            return {'detection':Detector().detect(None), 'location':Matcher().match(None), 'window':None}
+        e._process = slow; e.capture_enabled = True
+        try:
+            step = asyncio.create_task(e.step())
+            while not began.is_set(): await asyncio.sleep(.005)
+            stop = asyncio.create_task(e.handle_command({'v':2,'type':'app.stop_capture'}, s))
+            await asyncio.sleep(.02)
+            assert not e.capture_enabled
+            release.set(); await asyncio.gather(step, stop)
+            assert not any(m['type'] == 'engine.location' and m.get('inliers',0)>0 for m in s.messages)
+        finally: release.set(); await e.close()
+    asyncio.run(case())
+
+
+def test_loss_and_recovery_clear_then_reopen_without_reselect(monkeypatch):
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE', raising=False)
+    async def case():
+        e, s, p, _ = prepared_engine()
+        try:
+            await e.handle_command({'v':2,'type':'app.select_window','pid':101,'window_id':'window-1'}, s)
+            await e.handle_command({'v':2,'type':'app.start_capture'}, s)
+            await e.step(); assert e.last_location
+            p.items = [replace(p.state, active=False)]
+            await e.step(); assert e.last_location is None and not e.map_open
+            p.items = [p.state]
+            await e.step(); assert e.last_location and e.map_open
+            seq = [m['seq'] for m in s.messages]
+            assert seq == sorted(set(seq))
+        finally: await e.close()
+    asyncio.run(case())
+
+
+@pytest.mark.parametrize('window_layer',[0,26])
+@pytest.mark.parametrize('front_pid',[101,999])
+def test_mac_adapter_uses_stable_window_ids_foreground_and_window_only_capture(monkeypatch,window_layer,front_pid):
+    # Mock metadata and native image APIs: not a call to the actual WindowServer.
+    import sys
+    monkeypatch.setattr('platform.mac_ver', lambda: ('13.0', ('', '', ''), 'arm64'))
+    from types import SimpleNamespace
+    from capture import MacWindowProvider
+    calls=[]
+    keys=['kCGWindowLayer','kCGWindowBounds','kCGWindowOwnerPID','kCGWindowIsOnscreen','kCGWindowName','kCGWindowOwnerName','kCGWindowNumber']
+    q=SimpleNamespace(**{k:k for k in keys})
+    q.kCGWindowListOptionAll=0; q.kCGWindowListOptionOnScreenOnly=1; q.kCGWindowListExcludeDesktopElements=16; q.kCGNullWindowID=0
+    q.kCGWindowListOptionIncludingWindow=8; q.kCGWindowImageBoundsIgnoreFraming=1
+    window={'kCGWindowLayer':window_layer,'kCGWindowBounds':{'X':-100,'Y':40,'Width':200,'Height':100},'kCGWindowOwnerPID':101,'kCGWindowIsOnscreen':True,'kCGWindowName':'原神','kCGWindowOwnerName':'wine','kCGWindowNumber':77}
+    q.CGWindowListCopyWindowInfo=lambda *_:[window]
+    q.CGPreflightScreenCaptureAccess=lambda:False
+    q.CGRectMake=lambda *a:a
+    q.CGWindowListCreateImage=lambda *args:calls.append(args) or 'fake-image'
+    q.CGImageGetWidth=lambda _:2; q.CGImageGetHeight=lambda _:2
+    q.CGImageGetBytesPerRow=lambda _:12; q.CGImageGetBitsPerPixel=lambda _:32
+    q.CGImageGetDataProvider=lambda _:'fake-provider'
+    q.CGDataProviderCopyData=lambda _:bytes([10,20,30,255]*2+[0]*4)*2
+    workspace=SimpleNamespace(frontmostApplication=lambda:SimpleNamespace(processIdentifier=lambda:front_pid))
+    monkeypatch.setitem(sys.modules,'Quartz',q)
+    monkeypatch.setitem(sys.modules,'AppKit',SimpleNamespace(NSWorkspace=SimpleNamespace(sharedWorkspace=lambda:workspace)))
+    provider=MacWindowProvider(); state=provider.windows()[0]
+    assert state.window_id=='77' and state.active and state.coordinate_space=='dip' and state.rect_kind=='window'
+    assert not provider.permission()  # no request/permission prompt during tests
+    raw=provider.grab_window(state)
+    assert raw.shape==(2,2,4) and raw[0,0].tolist()==[10,20,30,255]
+    assert calls[0][1:]==(8,77,1)  # INCLUDING_WINDOW + the selected window, never all displays
+
+
+def test_failed_reselection_does_not_keep_previous_window_id(monkeypatch):
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE',raising=False)
+    p,g=Provider(),Grabber()
+    cap=WindowCapture(provider=p,grabber_factory=lambda:g)
+    assert cap.connect(101,'','window-1') is None
+    assert cap.connect(999,'','missing') is not None
+    assert cap.window_id is None and cap.pid is None
+    with pytest.raises(CaptureUnavailable,match='window_lost'):cap.capture()
+    assert not g.requests
+
+
+def test_mac_focus_uses_current_space_order_instead_of_all_spaces_or_cached_workspace():
+    from types import SimpleNamespace
+    from capture import MacWindowProvider
+    keys=['kCGWindowLayer','kCGWindowBounds','kCGWindowOwnerPID','kCGWindowIsOnscreen','kCGWindowName','kCGWindowOwnerName','kCGWindowNumber']
+    q=SimpleNamespace(**{k:k for k in keys})
+    q.kCGWindowListOptionAll=0;q.kCGWindowListOptionOnScreenOnly=1;q.kCGWindowListExcludeDesktopElements=16;q.kCGNullWindowID=0
+    def win(pid,wid,owner,layer):return {'kCGWindowLayer':layer,'kCGWindowBounds':{'X':0,'Y':0,'Width':1000,'Height':800},'kCGWindowOwnerPID':pid,'kCGWindowIsOnscreen':True,'kCGWindowName':'原神' if owner=='wine' else 'settings','kCGWindowOwnerName':owner,'kCGWindowNumber':wid}
+    game,settings=win(101,77,'wine',26),win(999,88,'Electron',0)
+    q.CGWindowListCopyWindowInfo=lambda flags,_:[game,settings] if flags&1 else [settings,game]
+    provider=object.__new__(MacWindowProvider);provider.q=q;provider.workspace=SimpleNamespace(frontmostApplication=lambda:SimpleNamespace(processIdentifier=lambda:999))
+    states=provider.windows()
+    assert next(w for w in states if w.window_id=='77').active
+    assert not next(w for w in states if w.window_id=='88').active
+
+
+def test_game_candidates_do_not_include_browser_titles_or_small_untitled_wine_helpers():
+    from capture import looks_like_game
+    assert not looks_like_game('원신 공략','Google Chrome')
+    assert not looks_like_game('wine.ts — genshin_overlay','Visual Studio Code')
+    assert looks_like_game('原神','GenshinImpact.exe')
+    p=Provider();p.items=[p.state,replace(p.state,window_id='helper',title='',rect=GameRect(0,0,500,500))]
+    assert [w['window_id'] for w in WindowCapture(provider=p).list_windows()]==['window-1']
+
+
+def test_continuous_capture_closes_on_inactivity_and_permission_revocation(monkeypatch):
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE',raising=False)
+    class StreamingProvider(Provider):
+        def __init__(self):super().__init__();self.closed=0;self.grabs=0
+        def grab_window(self,state):self.grabs+=1;return np.ones((100,200,4),np.uint8)
+        def close(self):self.closed+=1
+    p=StreamingProvider();c=WindowCapture(provider=p);c.connect(101,'','window-1');c.capture()
+    p.items=[replace(p.state,active=False)]
+    with pytest.raises(CaptureUnavailable):c.capture()
+    assert p.closed==1 and p.grabs==1
+    p.items=[p.state];c.capture();p.allowed=False
+    with pytest.raises(CaptureUnavailable):c.capture()
+    assert p.closed==2 and p.grabs==2
+
+
+def test_isolated_capture_falls_back_to_composited_screen(monkeypatch):
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE',raising=False)
+    class RefusingProvider(Provider):
+        allow_composited_fallback=True
+        def grab_window(self,state):raise RuntimeError('print_window_failed')
+    p,g=RefusingProvider(),Grabber()
+    cap=WindowCapture(provider=p,screen_grabber_factory=lambda:g)
+    assert cap.connect(101,'','window-1') is None
+    image,r=cap.capture()
+    assert len(g.requests)==1
+    assert image[0,0].tolist()==[10,20,30]
+    assert 'print_window_failed' in cap.last_isolated_error
+    assert (r.scale_x,r.scale_y)==(2,2)
+
+
+def test_isolated_capture_failure_is_fatal_without_opt_in(monkeypatch):
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE',raising=False)
+    class RefusingProvider(Provider):
+        def grab_window(self,state):raise RuntimeError('print_window_failed')
+    p,g=RefusingProvider(),Grabber()
+    cap=WindowCapture(provider=p,screen_grabber_factory=lambda:g)
+    assert cap.connect(101,'','window-1') is None
+    with pytest.raises(CaptureUnavailable,match='print_window_failed'):cap.capture()
+    assert not g.requests
+
+
+def test_isolated_capture_success_skips_composited(monkeypatch):
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE',raising=False)
+    class IsolatedProvider(Provider):
+        allow_composited_fallback=True
+        def grab_window(self,state):
+            a=np.zeros((100,200,4),np.uint8)
+            a[:]=[10,20,30,255]
+            return a
+    p,g=IsolatedProvider(),Grabber()
+    cap=WindowCapture(provider=p,screen_grabber_factory=lambda:g)
+    assert cap.connect(101,'','window-1') is None
+    image,r=cap.capture()
+    assert not g.requests
+    assert image.shape==(100,200,3) and image[0,0].tolist()==[10,20,30]
+    assert (r.scale_x,r.scale_y)==(1,1)
+    assert cap.last_isolated_error is None

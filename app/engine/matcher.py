@@ -1,0 +1,392 @@
+"""SIFT localization and bounded optical flow in atlas pixel coordinates.
+
+NPZ descriptors are validated float32 SIFT data, never pickled objects. A match
+must cover both axes of the screen: a minimap-sized coincidence is not a map.
+Floor IDs are resolved from each floor image, never the first overlapping rect.
+"""
+from __future__ import annotations
+
+import json
+import copy
+from concurrent.futures import ThreadPoolExecutor
+import math
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+from detector import make_mask
+
+
+def load_index(path):
+    with np.load(path, allow_pickle=False) as data:
+        pts, des = data["pts"].astype(np.float32), data["des"].astype(np.float32)
+        stamp = data["stamp"].copy()
+    if pts.ndim != 2 or pts.shape[1] != 2 or des.shape != (len(pts), 128) or len(pts) < 2:
+        raise ValueError(f"invalid SIFT index: {path}")
+    if not np.isfinite(pts).all() or not np.isfinite(des).all():
+        raise ValueError("non-finite SIFT index")
+    return stamp, pts, des
+
+
+def train(des):
+    flann = cv2.FlannBasedMatcher(dict(algorithm=1, trees=4), dict(checks=64))
+    flann.add([np.ascontiguousarray(des, dtype=np.float32)])
+    flann.train()
+    return flann
+
+
+def fit_pairs(src, dst, width, height, *, min_inliers=12, min_spread=.20):
+    if len(src) < min_inliers:
+        return None
+    a, keep = cv2.estimateAffinePartial2D(np.float32(src), np.float32(dst), method=cv2.RANSAC,
+                                        ransacReprojThreshold=4, maxIters=2500, confidence=.999)
+    if a is None or keep is None:
+        return None
+    good = keep.ravel().astype(bool)
+    n = int(good.sum())
+    if n < min_inliers or n / len(src) < .45:
+        return None
+    s = math.hypot(a[0, 0], a[1, 0])
+    if not .08 <= s <= 16 or abs(math.degrees(math.atan2(a[1, 0], a[0, 0]))) > 8:
+        return None
+    source, target = np.asarray(src)[good].reshape(-1, 2), np.asarray(dst)[good].reshape(-1, 2)
+    spread = np.ptp(source, axis=0) / np.array([width, height])
+    if np.min(spread) < min_spread:
+        return None
+    error = np.linalg.norm(cv2.transform(source.reshape(-1, 1, 2), a).reshape(-1, 2) - target, axis=1)
+    if float(np.median(error)) > 3:
+        return None
+    center = cv2.transform(np.float32([[[width / 2, height / 2]]]), a)[0, 0]
+    return {"affine": a.ravel().tolist(), "zoom": 1 / s, "inliers": n,
+            "ratio": n / len(src), "center_atlas": center.tolist(),
+            "spread": spread.tolist(), "error": float(np.median(error)),
+            "_src": source, "_dst": target}
+
+
+class FloorResolver:
+    def __init__(self, floors_path, images_path, sift):
+        self.floors = json.loads(Path(floors_path).read_text()) if Path(floors_path).exists() else []
+        self.images_path, self.sift = Path(images_path), sift
+        self.cache = {}
+
+    def _reference(self, floor):
+        fid = floor["id"]
+        if fid in self.cache:
+            return self.cache[fid]
+        img = cv2.imread(str(self.images_path / f"{fid}.png"), cv2.IMREAD_UNCHANGED)
+        result = None
+        if img is not None and img.ndim == 3:
+            mask = np.uint8(img[:, :, 3] > 120) * 255 if img.shape[2] == 4 else None
+            if mask is not None:
+                mask = cv2.erode(mask, np.ones((3, 3), np.uint8))
+            gray = cv2.cvtColor(img[:, :, :3], cv2.COLOR_BGR2GRAY)
+            kp, des = self.sift.detectAndCompute(gray, mask)
+            if des is not None and len(kp) >= 8:
+                x0, y0, x1, y1 = floor["rect"]
+                pts = np.float32([[x0 + k.pt[0] * (x1 - x0) / img.shape[1],
+                                   y0 + k.pt[1] * (y1 - y0) / img.shape[0]] for k in kp])
+                result = (pts, train(des))
+        # Candidate references are small; bounded cache prevents a whole atlas of
+        # prepared FLANN trees accumulating during a long play session.
+        if len(self.cache) >= 32:
+            self.cache.pop(next(iter(self.cache)))
+        self.cache[fid] = result
+        return result
+
+    def resolve(self, query_pts, query_des, hint, width, height, floor_id=None):
+        if query_des is None or hint is None:
+            return None
+        center = hint["center_atlas"]
+        # Only spatially plausible floors, but rect membership is not evidence of
+        # which overlapping layer is visible. Verify unique PNG features next.
+        candidates = [f for f in self.floors if f["rect"][0] - 200 <= center[0] <= f["rect"][2] + 200 and
+                      f["rect"][1] - 200 <= center[1] <= f["rect"][3] + 200 and
+                      (floor_id is None or f["id"] == floor_id)]
+        winners = []
+        for f in candidates:
+            ref = self._reference(f)
+            if ref is None:
+                continue
+            pts, tree = ref
+            pairs = [m for pair in tree.knnMatch(query_des, k=2) if len(pair) == 2 for m, n in [pair] if m.distance < .68 * n.distance]
+            if len(pairs) < 8:
+                continue
+            src = np.float32([query_pts[m.queryIdx] for m in pairs])
+            dst = np.float32([pts[m.trainIdx] for m in pairs])
+            result = fit_pairs(src, dst, width, height, min_inliers=8, min_spread=.035)
+            if result is None:
+                continue
+            # PNG fit must agree with the global atlas alignment, not just find
+            # a similar little motif somewhere else on the image.
+            if np.linalg.norm(np.array(result["center_atlas"]) - center) > 20:
+                continue
+            result.update(floor_id=f["id"], group_id=f["group_id"])
+            winners.append(result)
+        winners.sort(key=lambda r: (r["inliers"], r["ratio"]), reverse=True)
+        if not winners:
+            return None
+        if len(winners) > 1 and winners[0]["inliers"] < winners[1]["inliers"] * 1.3 + 3:
+            return {"ambiguous": True, "candidates": [r["floor_id"] for r in winners]}
+        return winners[0]
+
+
+class AtlasMatcher:
+    def __init__(self, map_index_path, floor_index_path=None, max_features=4000, *, regions=None, enable_flow=True, background_reanchor=True):
+        self.stamp, self.map_pts, self.map_des = load_index(map_index_path)
+        self.surface_tree = train(self.map_des)
+        self.floor_pts = self.floor_des = self.floor_tree = None
+        self.floor_rect = None
+        self.sift = cv2.SIFT_create(nfeatures=max_features)
+        self.floor_resolver = None
+        if floor_index_path and Path(floor_index_path).exists():
+            _, self.floor_pts, self.floor_des = load_index(floor_index_path)
+            self.floor_tree = train(self.floor_des)
+            self.floor_rect = (*self.floor_pts.min(0).tolist(), *self.floor_pts.max(0).tolist())
+            base = Path(floor_index_path).parent
+            self.floor_resolver = FloorResolver(base / "floors.json", base / "hoyolab/floors", self.sift)
+        self.regions = regions or []
+        self.enable_flow = enable_flow
+        self.background_reanchor = background_reanchor and enable_flow
+        self._anchor_worker = None
+        self._pending_anchor = None
+        self._anchor_matcher = None
+        self.reanchor_count = 0
+        self._epoch = 0
+        self.reset()
+
+    def reset(self):
+        self._epoch += 1
+        self.prev_affine = self.prev_atlas_center = None
+        self._flow = None
+        self._local = None
+        self._last_anchor = 0
+
+    def _match_index(self, qp, des, pts, tree, w, h):
+        pairs = [m for pair in tree.knnMatch(des, k=2) if len(pair) == 2 for m, n in [pair] if m.distance < .72 * n.distance]
+        if len(pairs) < 12:
+            return None
+        # One reference feature cannot create many independent correspondences.
+        unique = {}
+        for m in pairs:
+            if m.trainIdx not in unique or m.distance < unique[m.trainIdx].distance:
+                unique[m.trainIdx] = m
+        pairs = list(unique.values())
+        return fit_pairs(np.float32([qp[m.queryIdx] for m in pairs]),
+                         np.float32([pts[m.trainIdx] for m in pairs]), w, h)
+
+    def _map_id(self, result):
+        center = result["center_atlas"]
+        inside = [int(r["map_id"]) for r in self.regions if r["rect"][0] <= center[0] <= r["rect"][2] and r["rect"][1] <= center[1] <= r["rect"][3]]
+        return inside[0] if len(inside) == 1 else None
+
+    def _follow(self, gray, mask, now):
+        self.last_flow_failure = None
+        def fail(reason):
+            self.last_flow_failure=reason
+            return None
+        if not self._flow or now - self._last_anchor >= (2.0 if self.background_reanchor else .8):
+            return fail("anchor_expired")
+        prev, source, atlas, last = self._flow
+        if prev.shape != gray.shape or len(source) < 24 or last.get("floor_id") is not None:
+            return fail("insufficient_points_or_layer")
+        nxt, st1, _ = cv2.calcOpticalFlowPyrLK(prev, gray, source.reshape(-1, 1, 2), None, winSize=(21, 21), maxLevel=3)
+        if nxt is None:
+            return fail("forward_flow_failed")
+        back, st2, _ = cv2.calcOpticalFlowPyrLK(gray, prev, nxt, None, winSize=(21, 21), maxLevel=3)
+        if back is None:
+            return fail("backward_flow_failed")
+        nxt = nxt.reshape(-1, 2)
+        good = st1.ravel().astype(bool) & st2.ravel().astype(bool) & (np.linalg.norm(source - back.reshape(-1, 2), axis=1) < 1)
+        ix = np.clip(np.round(nxt[:, 0]).astype(int), 0, gray.shape[1] - 1)
+        iy = np.clip(np.round(nxt[:, 1]).astype(int), 0, gray.shape[0] - 1)
+        # A layer toggle can leave background topology in place but change
+        # appearance. Do not carry a surface pose through such a transition.
+        old_ix = np.clip(np.round(source[:, 0]).astype(int), 0, prev.shape[1] - 1)
+        old_iy = np.clip(np.round(source[:, 1]).astype(int), 0, prev.shape[0] - 1)
+        if good.sum() and np.median(np.abs(gray[iy[good], ix[good]].astype(float) - prev[old_iy[good], old_ix[good]].astype(float))) > 20:
+            return fail("appearance_changed")
+        good &= (nxt[:, 0] >= 0) & (nxt[:, 0] < gray.shape[1]) & (nxt[:, 1] >= 0) & (nxt[:, 1] < gray.shape[0]) & (mask[iy, ix] != 0)
+        if good.sum() < 24:
+            return fail("too_few_consistent_points")
+        result = fit_pairs(nxt[good], atlas[good], gray.shape[1], gray.shape[0], min_inliers=24)
+        if result is None:
+            return fail("fit_rejected")
+        result.update(map_id=last.get("map_id"), floor_id=None, layer_known=last.get("layer_known", True), mode="flow")
+        return result
+
+    def _recover_motion(self, gray, mask, now):
+        # LK has a limited motion radius. Match adjacent screenshots, not the
+        # entire atlas, when a fast drag/zoom jumps beyond that radius.
+        if not self._flow or now-self._last_anchor>=2 or self.last_flow_failure not in (
+                'too_few_consistent_points','fit_rejected','forward_flow_failed','backward_flow_failed','appearance_changed'):
+            return None
+        prev,_,_,last=self._flow
+        if prev.shape!=gray.shape or last.get('floor_id') is not None:return None
+        orb=cv2.ORB_create(nfeatures=1800,fastThreshold=12)
+        before,des_before=orb.detectAndCompute(prev,mask)
+        after,des_after=orb.detectAndCompute(gray,mask)
+        if des_before is None or des_after is None:return None
+        pairs=cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(des_after,des_before,k=2)
+        unique={}
+        for pair in pairs:
+            if len(pair)==2 and pair[0].distance<.72*pair[1].distance:
+                m=pair[0]
+                if m.trainIdx not in unique or m.distance<unique[m.trainIdx].distance:unique[m.trainIdx]=m
+        current=np.float32([after[m.queryIdx].pt for m in unique.values()])
+        previous=np.float32([before[m.trainIdx].pt for m in unique.values()])
+        pose=fit_pairs(current,previous,gray.shape[1],gray.shape[0],min_inliers=24)
+        if pose is None:return None
+        p,q=pose['_src'],pose['_dst']
+        x=np.clip(np.round(p[:,0]).astype(int),0,gray.shape[1]-1);y=np.clip(np.round(p[:,1]).astype(int),0,gray.shape[0]-1)
+        px=np.clip(np.round(q[:,0]).astype(int),0,gray.shape[1]-1);py=np.clip(np.round(q[:,1]).astype(int),0,gray.shape[0]-1)
+        if np.median(np.abs(gray[y,x].astype(float)-prev[py,px].astype(float)))>20:return None
+        atlas=cv2.transform(q.reshape(-1,1,2),np.array(last['affine']).reshape(2,3)).reshape(-1,2)
+        result=fit_pairs(p,atlas,gray.shape[1],gray.shape[0],min_inliers=24)
+        if result is not None:
+            result.update(map_id=last.get('map_id'),floor_id=None,layer_known=last.get('layer_known',True),mode='flow')
+        return result
+
+    def match(self, frame_bgr, exclusions=(), *, floor_hint=None, surface_only=False, now=None):
+        now = time.monotonic() if now is None else now
+        h, w = frame_bgr.shape[:2]
+        qscale = min(1, 1280 / w)
+        query = cv2.resize(frame_bgr, (round(w * qscale), round(h * qscale))) if qscale < 1 else frame_bgr
+        gray = cv2.createCLAHE(clipLimit=2, tileGridSize=(8, 8)).apply(cv2.cvtColor(query, cv2.COLOR_BGR2GRAY))
+        full_mask = make_mask(frame_bgr.shape, exclusions)
+        mask = cv2.resize(full_mask, (gray.shape[1], gray.shape[0]), interpolation=cv2.INTER_NEAREST)
+        self.last_flow_failure=None
+        self._accept_anchor(now)
+        result = self._follow(gray, mask, now) if self.enable_flow and floor_hint is None else None
+        if result is None and self.enable_flow and floor_hint is None:
+            result=self._recover_motion(gray,mask,now)
+        if result is None:
+            kp, des = self.sift.detectAndCompute(gray, mask)
+            if des is None or len(kp) < 12:
+                self.reset(); return None
+            qp = np.float32([k.pt for k in kp])
+            des = np.ascontiguousarray(des, dtype=np.float32)
+            result = None
+            if self._local is not None:
+                pts, tree = self._local
+                result = self._match_index(qp, des, pts, tree, gray.shape[1], gray.shape[0])
+            if result is None:
+                result = self._match_index(qp, des, self.map_pts, self.surface_tree, gray.shape[1], gray.shape[0])
+            floor = self._match_index(qp, des, self.floor_pts, self.floor_tree, gray.shape[1], gray.shape[0]) if self.floor_tree and not surface_only else None
+            hint = floor or result
+            resolved = self.floor_resolver.resolve(qp, des, hint, gray.shape[1], gray.shape[0], floor_hint) if self.floor_resolver and not surface_only else None
+            if floor_hint is not None:
+                if not resolved or resolved.get("ambiguous"):
+                    self.reset(); return None
+                result = resolved
+            elif resolved and not resolved.get("ambiguous"):
+                # Keep the screen-wide pose; localized floor strokes only identify
+                # its layer, rather than replacing a well-constrained full fit.
+                result = dict(hint, floor_id=resolved["floor_id"], group_id=resolved["group_id"], layer_known=True)
+            elif resolved and resolved.get("ambiguous"):
+                self.reset(); return None
+            elif result is None and floor is not None:
+                self.reset(); return None  # underground-like, unidentified floor
+            if result is None:
+                self.reset(); return None
+            result.setdefault("floor_id", None)
+            result.setdefault("layer_known", True)
+            result["map_id"] = self._map_id(result)
+            result["mode"] = "sift"
+            self._epoch += 1
+            self._last_anchor = now
+            center = np.array(result["center_atlas"])
+            # Local search is only an optimization; failure retries global in this
+            # same frame. Margin follows current view size, not a fixed region.
+            radius = max(gray.shape) / result["zoom"] * 1.5
+            keep = (np.abs(self.map_pts - center) < radius).all(axis=1)
+            self._local = (self.map_pts[keep], train(self.map_des[keep])) if keep.sum() >= 32 else None
+        if result["mode"]=="flow" and len(result["_src"])<160:
+            # Absolute SIFT points disappear at viewport edges during a pan.
+            # Replenish before the next LK step, inside the verified map hull.
+            hull_mask=np.zeros_like(mask)
+            hull=cv2.convexHull(result["_src"].astype(np.float32)).astype(np.int32)
+            cv2.fillConvexPoly(hull_mask,hull,255)
+            hull_mask=cv2.bitwise_and(hull_mask,mask)
+            fresh=cv2.goodFeaturesToTrack(gray,maxCorners=320,qualityLevel=.015,minDistance=12,mask=hull_mask)
+            if fresh is not None and len(fresh)>=128:
+                source=fresh.reshape(-1,2)
+                transform=np.array(result["affine"]).reshape(2,3)
+                target=cv2.transform(source.reshape(-1,1,2),transform).reshape(-1,2)
+                result["_src"]=source
+                result["_dst"]=target.astype(np.float32)
+        self._flow = (gray, result["_src"], result["_dst"], result.copy())
+        # Convert query-local coordinates back to full capture pixels once.
+        affine = np.array(result["affine"]).reshape(2, 3)
+        sx, sy = gray.shape[1] / w, gray.shape[0] / h
+        # cv2.resize maps pixel centers, including the half-pixel offset. Rounded
+        # output height can differ from sx on a Retina/non-16:9 input.
+        affine[:, 2] += affine[:, :2] @ np.array([(sx - 1) / 2, (sy - 1) / 2])
+        affine[:, 0] *= sx
+        affine[:, 1] *= sy
+        result = {k: v for k, v in result.items() if not k.startswith("_")}
+        result["affine"] = affine.ravel().tolist()
+        result["zoom"] /= math.sqrt(sx * sy)
+        result["center_atlas"] = (affine[:, :2] @ np.array([w / 2, h / 2]) + affine[:, 2]).tolist()
+        if self.background_reanchor and result['mode']=='flow' and now-self._last_anchor >= .6 and self._pending_anchor is None:
+            # Dedicated SIFT instance/state; the fast LK path never waits on it.
+            if self._anchor_worker is None:
+                self._anchor_worker=ThreadPoolExecutor(max_workers=1,thread_name_prefix='atlas-anchor')
+            # Index construction is done once on the anchor worker, not per frame.
+            snapshot=frame_bgr.copy()
+            def reacquire():
+                if self._anchor_matcher is None:
+                    anchor=copy.copy(self)
+                    anchor.enable_flow=anchor.background_reanchor=False
+                    anchor._anchor_worker=anchor._pending_anchor=anchor._anchor_matcher=None
+                    anchor.sift=cv2.SIFT_create(nfeatures=4000)
+                    anchor.surface_tree=train(anchor.map_des)
+                    if anchor.floor_des is not None:anchor.floor_tree=train(anchor.floor_des)
+                    if anchor.floor_resolver is not None:
+                        anchor.floor_resolver=copy.copy(anchor.floor_resolver)
+                        anchor.floor_resolver.sift=anchor.sift
+                        anchor.floor_resolver.cache={}
+                    anchor.reset()
+                    self._anchor_matcher=anchor
+                return self._anchor_matcher.match(snapshot,exclusions,floor_hint=floor_hint,surface_only=surface_only,now=now)
+            self._pending_anchor=(self._epoch,affine.copy(),self._anchor_worker.submit(reacquire),now)
+        self.prev_affine = affine
+        self.prev_atlas_center = tuple(result["center_atlas"])
+        return result
+
+    def _accept_anchor(self, now):
+        pending=self._pending_anchor
+        if pending is None or not pending[2].done():return
+        self._pending_anchor=None
+        self.last_anchor_failure=None
+        epoch,reference,future,started=pending
+        try: anchor=future.result()
+        except Exception: return
+        if epoch!=self._epoch or not self._flow or now-started>1.5:
+            self.last_anchor_failure="stale";return
+        prev,source,atlas,last=self._flow
+        if not anchor:
+            # A background search miss is not evidence that the observed motion
+            # is wrong. Keep valid flow within its existing bounded deadline.
+            self.last_anchor_failure="no_anchor";return
+        if anchor.get('map_id')!=last.get('map_id') or anchor.get('floor_id')!=last.get('floor_id'):
+            self.last_anchor_failure="map_or_floor_changed"
+            self.reset();return
+        correction=np.vstack([np.array(anchor['affine']).reshape(2,3),[0,0,1]]) @ np.linalg.inv(np.vstack([reference,[0,0,1]]))
+        # Rebase atlas correspondences, not the old screenshot pose. Thus a late
+        # anchor cannot pull pins back to the position before the current drag.
+        corrected=cv2.transform(atlas.reshape(-1,1,2),correction[:2]).reshape(-1,2).astype(np.float32)
+        self._flow=(prev,source,corrected,last)
+        self._last_anchor=now
+        self.reanchor_count += 1
+
+    def close(self):
+        self.reset()
+        if self._anchor_worker:
+            self._anchor_worker.shutdown(wait=False,cancel_futures=True)
+            self._anchor_worker=None
+
+    def match_floor(self, frame_bgr):
+        # Compatibility for old callers. A blank frame cannot identify a layer.
+        result = self.match(frame_bgr)
+        return result if result and result.get("floor_id") is not None else None

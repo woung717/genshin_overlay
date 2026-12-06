@@ -1,0 +1,137 @@
+import {describe,it,expect} from 'vitest';
+import path from 'node:path';
+import {windowsHwnd,windowsOverlayArgs,protectWindowsOverlay} from '../electron/overlay-windows';
+
+function handle64(value: bigint): Buffer {
+  const buffer = Buffer.alloc(8);
+  buffer.writeBigUInt64LE(value);
+  return buffer;
+}
+
+describe('Windows overlay HWND parsing', () => {
+  it('reads a 64-bit little-endian pointer', () => {
+    expect(windowsHwnd(handle64(0x0000000000123456n))).toBe(0x123456n);
+    expect(windowsHwnd(handle64(0x7fffffffffffffffn))).toBe(0x7fffffffffffffffn);
+  });
+
+  it('reads a 32-bit pointer', () => {
+    const buffer = Buffer.alloc(4);
+    buffer.writeUInt32LE(0x12345678);
+    expect(windowsHwnd(buffer)).toBe(0x12345678n);
+  });
+
+  it('reads a Uint8Array view that has a byte offset', () => {
+    const backing = new Uint8Array(16);
+    backing.set(handle64(0x1234n), 8);
+    expect(windowsHwnd(backing.subarray(8))).toBe(0x1234n);
+  });
+
+  it('rejects zero, short, and invalid buffers', () => {
+    expect(windowsHwnd(Buffer.alloc(0))).toBeNull();
+    expect(windowsHwnd(Buffer.alloc(2))).toBeNull();
+    expect(windowsHwnd(Buffer.alloc(5))).toBeNull();
+    expect(windowsHwnd(Buffer.alloc(4))).toBeNull();
+    expect(windowsHwnd(Buffer.alloc(8))).toBeNull();
+  });
+});
+
+describe('Windows overlay PowerShell arguments', () => {
+  it('uses a noninteractive bypass execution policy and a decimal HWND', () => {
+    const script = 'C:\\native\\overlay-windows.ps1';
+    const args = windowsOverlayArgs(script, 0x1234n);
+    expect(args).toEqual([
+      '-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
+      '-File',script,'-Hwnd','4660',
+    ]);
+    expect(args).not.toContain('-Topmost');
+  });
+
+  it('adds -Topmost only when requested', () => {
+    const args = windowsOverlayArgs('/probe/overlay-windows.ps1', 255n, true);
+    expect(args).toContain('-Topmost');
+    expect(args.indexOf('-Topmost')).toBe(args.length - 1);
+    expect(args[args.indexOf('-Hwnd') + 1]).toBe('255');
+  });
+});
+
+describe('protectWindowsOverlay', () => {
+  const nativeDir = '/probe/native';
+  const script = path.join(nativeDir, 'overlay-windows.ps1');
+
+  it('runs the helper with the script path and HWND on success', () => {
+    let seenFile = '';
+    let seenArgs: string[] = [];
+    const result = protectWindowsOverlay(handle64(0x1234n), nativeDir, {
+      exists: (candidate) => candidate === script,
+      run: (file, args) => {
+        seenFile = file;
+        seenArgs = args;
+        return {status: 0, stdout: 'ok'};
+      },
+    });
+    expect(result).toEqual({ok: true});
+    expect(seenFile).toBe('powershell.exe');
+    expect(seenArgs).toContain(script);
+    expect(seenArgs).toContain('-File');
+    expect(seenArgs).toContain('-Hwnd');
+    expect(seenArgs[seenArgs.indexOf('-Hwnd') + 1]).toBe('4660');
+  });
+
+  it('refuses to run when the helper script is missing', () => {
+    let ran = false;
+    const result = protectWindowsOverlay(handle64(0x1234n), nativeDir, {
+      exists: () => false,
+      run: () => { ran = true; return {status: 0}; },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('overlay-windows.ps1');
+    expect(ran).toBe(false);
+  });
+
+  it('rejects an unusable HWND without invoking PowerShell', () => {
+    let ran = false;
+    const result = protectWindowsOverlay(Buffer.alloc(8), nativeDir, {
+      exists: () => true,
+      run: () => { ran = true; return {status: 0}; },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('HWND');
+    expect(ran).toBe(false);
+  });
+
+  it('reports stderr text on a nonzero exit status', () => {
+    const result = protectWindowsOverlay(handle64(0x1234n), nativeDir, {
+      exists: () => true,
+      run: () => ({status: 1, stderr: 'SetWindowPos failed (Win32 5)'}),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('SetWindowPos failed (Win32 5)');
+  });
+
+  it('reports a spawn error result', () => {
+    const result = protectWindowsOverlay(handle64(0x1234n), nativeDir, {
+      exists: () => true,
+      run: () => ({status: null, error: {message: 'powershell.exe was not found'}}),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('powershell.exe was not found');
+  });
+
+  it('catches a thrown run failure', () => {
+    const result = protectWindowsOverlay(handle64(0x1234n), nativeDir, {
+      exists: () => true,
+      run: () => { throw new Error('spawn EACCES'); },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('spawn EACCES');
+  });
+
+  it('caps long error output at roughly 300 characters', () => {
+    const result = protectWindowsOverlay(handle64(0x1234n), nativeDir, {
+      exists: () => true,
+      run: () => ({status: 1, stderr: 'x'.repeat(2000)}),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error!.length).toBeLessThanOrEqual(300);
+  });
+});

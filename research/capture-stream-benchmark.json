@@ -1,0 +1,28 @@
+{
+  "screenshot": {
+    "median_ms": 55.88,
+    "p95_ms": 60.42,
+    "samples": 38,
+    "std": 55.47,
+    "changing_frames": 39,
+    "unique_sequences": 1,
+    "backend": "SCScreenshotManager",
+    "size": [
+      1080,
+      1920
+    ]
+  },
+  "stream": {
+    "median_ms": 25.84,
+    "p95_ms": 28.44,
+    "samples": 38,
+    "std": 53.08,
+    "changing_frames": 37,
+    "unique_sequences": 40,
+    "backend": "SCStream",
+    "size": [
+      1080,
+      1920
+    ]
+  }
+}

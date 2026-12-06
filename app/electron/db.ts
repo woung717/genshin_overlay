@@ -1,0 +1,152 @@
+// SQLite 영속화. node:sqlite 기준. 테이블 구조는 SPEC §5(마커 상태·설정·외부 ID·
+// 변경 이력·동기화 큐·기준 스냅샷)에 대응한다.
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync, existsSync } from 'node:fs';
+import path from 'node:path';
+
+export type Db = DatabaseSync;
+
+export function openDb(userDataDir: string, appRoot: string, overrides?: { dbFile?: string }): Db {
+  mkdirSync(userDataDir, { recursive: true });
+  // 테스트에서는 파일를 명시적으로 주입할 수 있다.
+  const file = overrides?.dbFile ?? path.join(userDataDir, 'genshin-overlay.sqlite3');
+  const existed = existsSync(file);
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  try {
+    const meta = db.prepare("SELECT name FROM sqlite_master WHERE name='schema_meta'").get();
+    const version = meta ? (db.prepare("SELECT value FROM schema_meta WHERE name='schema_version'").get() as { value: string } | undefined)?.value : undefined;
+    if (existed && version === '1') db.prepare('VACUUM INTO ?').run(file + '.pre-v2-' + Date.now() + '.sqlite3');
+    migrate(db, appRoot);
+  } catch (error) { db.close(); throw error; }
+  return db;
+}
+
+function migrateV1(db: Db, appRoot: string): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_meta (
+      name TEXT PRIMARY KEY, value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS label_filters (
+      label_id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS collected_states (
+      map_id INTEGER NOT NULL, point_id INTEGER NOT NULL, collected INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'local',
+      account_id TEXT,
+      PRIMARY KEY (map_id, point_id)
+    );
+    CREATE TABLE IF NOT EXISTS favorite_states (
+      map_id INTEGER NOT NULL, point_id INTEGER NOT NULL, favorite INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL, note TEXT,
+      PRIMARY KEY (map_id, point_id)
+    );
+    CREATE TABLE IF NOT EXISTS undo_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL,
+      payload TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sync_queue (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      account_id TEXT NOT NULL,
+      map_id INTEGER NOT NULL, point_id INTEGER NOT NULL,
+      action TEXT NOT NULL CHECK(action IN ('mark','unmark')),
+      state TEXT NOT NULL CHECK(state IN ('pending','inflight','done','error','conflict')),
+      attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL, request_id TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_queue_pending ON sync_queue (account_id, state);
+    CREATE TABLE IF NOT EXISTS marker_cache (
+      map_id INTEGER NOT NULL, point_id INTEGER NOT NULL,
+      label_id INTEGER NOT NULL, area_id INTEGER NOT NULL,
+      x REAL NOT NULL, y REAL NOT NULL,
+      floor_id INTEGER, group_id INTEGER,
+      source TEXT NOT NULL DEFAULT 'bundled',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (map_id, point_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_marker_map_label ON marker_cache (map_id, label_id);
+    CREATE TABLE IF NOT EXISTS label_meta (
+      label_id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+      parent_id INTEGER NOT NULL, icon TEXT, map_id INTEGER, sort INTEGER DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS remote_snapshot (
+      map_id INTEGER NOT NULL, account_id TEXT NOT NULL,
+      point_id INTEGER NOT NULL, marked INTEGER NOT NULL,
+      fetched_at INTEGER NOT NULL,
+      PRIMARY KEY (map_id, account_id, point_id)
+    );
+    CREATE TABLE IF NOT EXISTS progress_import (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, imported_at INTEGER NOT NULL,
+      filename TEXT NOT NULL, marker_count INTEGER NOT NULL, schema_kind TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS app_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL,
+      level TEXT NOT NULL, scope TEXT NOT NULL, message TEXT NOT NULL, detail TEXT
+    );
+  `);
+  const v = db.prepare(`SELECT value FROM schema_meta WHERE name='schema_version'`).get() as
+    | { value: string }
+    | undefined;
+  if (!v) {
+    db.prepare(`INSERT INTO schema_meta (name, value) VALUES ('schema_version','1')`).run();
+  }
+  void appRoot;
+}
+
+export function log(db: Db, level: 'info' | 'warn' | 'error', scope: string, message: string, detail?: unknown): void {
+  db.prepare(`INSERT INTO app_log (t, level, scope, message, detail)
+              VALUES (?, ?, ?, ?, ?)`)
+    .run(Date.now(), level, scope, message, detail === undefined ? null : JSON.stringify(detail).slice(0, 4000));
+}
+
+
+export function migrate(db: Db, appRoot: string): void {
+  const meta = db.prepare("SELECT name FROM sqlite_master WHERE name='schema_meta'").get();
+  const version = meta ? Number((db.prepare("SELECT value FROM schema_meta WHERE name='schema_version'").get() as { value: string } | undefined)?.value ?? 1) : 0;
+  if (!Number.isInteger(version) || version > 2 || version < 0) throw new Error('지원하지 않는 DB 버전: ' + version);
+  if (version === 2) return;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    migrateV1(db, appRoot);
+    db.exec(`
+      CREATE TABLE profiles (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('local','sync')),
+        account_id TEXT UNIQUE, created_at INTEGER NOT NULL,
+        CHECK((kind='local' AND account_id IS NULL) OR (kind='sync' AND account_id IS NOT NULL))
+      );
+      INSERT INTO profiles VALUES ('default-local','기본 로컬','local',NULL,0);
+      INSERT INTO profiles VALUES ('legacy-quarantine','이전 동기화 기록 (격리)','local',NULL,0);
+      CREATE TABLE profile_settings (
+        profile_id TEXT NOT NULL REFERENCES profiles(id), key TEXT NOT NULL, value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL, PRIMARY KEY(profile_id,key)
+      );
+      INSERT INTO profile_settings SELECT 'default-local',key,value,updated_at FROM settings WHERE key IN ('panel','panel.collapsed');
+      DELETE FROM settings WHERE key IN ('panel','panel.collapsed');
+      INSERT OR REPLACE INTO settings VALUES ('profile.active','"default-local"',0);
+    `);
+    const keys: Record<string, string> = {
+      label_filters: 'label_id', collected_states: 'map_id,point_id', favorite_states: 'map_id,point_id',
+      undo_log: 'id', sync_queue: 'id', remote_snapshot: 'map_id,account_id,point_id',
+    };
+    for (const [table, pk] of Object.entries(keys)) {
+      const ddl = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(table) as { sql: string }).sql;
+      // Keep original columns/constraints; replace the primary key and add explicit ownership.
+      let scoped = ddl.replace(/CREATE TABLE (?:IF NOT EXISTS )?["`]?\w+["`]?/i, 'CREATE TABLE ' + table);
+      scoped = scoped.replace(/PRIMARY KEY\s*\([^)]*\)/i, 'PRIMARY KEY (profile_id,' + pk + ')');
+      if (table === 'label_filters') scoped = scoped.replace('label_id INTEGER PRIMARY KEY', 'label_id INTEGER NOT NULL').replace(/\)\s*$/, ', PRIMARY KEY(profile_id,label_id))');
+      if (pk === 'id') scoped = scoped.replace(/id INTEGER PRIMARY KEY AUTOINCREMENT/i, 'id INTEGER PRIMARY KEY AUTOINCREMENT');
+      scoped = scoped.replace('(', '(profile_id TEXT NOT NULL REFERENCES profiles(id), ');
+      db.exec('ALTER TABLE ' + table + ' RENAME TO legacy_' + table);
+      // Index names survive rename; drop them with the legacy table after copying.
+      db.exec(scoped);
+      const owner = table === 'sync_queue' || table === 'remote_snapshot' ? 'legacy-quarantine' : 'default-local';
+      db.exec("INSERT INTO " + table + " SELECT '" + owner + "', * FROM legacy_" + table);
+      db.exec('DROP TABLE legacy_' + table);
+    }
+    db.exec("CREATE INDEX idx_queue_pending ON sync_queue(profile_id,account_id,state); UPDATE schema_meta SET value='2' WHERE name='schema_version';");
+    db.exec('COMMIT');
+  } catch (error) { db.exec('ROLLBACK'); throw error; }
+}

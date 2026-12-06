@@ -1,0 +1,131 @@
+{
+  "source": "supplied screenshot replay; no live capture",
+  "surface": true,
+  "frames": 24,
+  "median_ms": 105.3,
+  "p95_ms": 117.91,
+  "lost": 0,
+  "max_error_atlas_px": 0.109,
+  "rows": [
+    {
+      "ms": 121.54,
+      "mode": "sift",
+      "error_atlas_px": 0.047
+    },
+    {
+      "ms": 108.13,
+      "mode": "sift",
+      "error_atlas_px": 0.109
+    },
+    {
+      "ms": 105.06,
+      "mode": "sift",
+      "error_atlas_px": 0.029
+    },
+    {
+      "ms": 118.21,
+      "mode": "sift",
+      "error_atlas_px": 0.038
+    },
+    {
+      "ms": 103.77,
+      "mode": "sift",
+      "error_atlas_px": 0.046
+    },
+    {
+      "ms": 104.76,
+      "mode": "sift",
+      "error_atlas_px": 0.035
+    },
+    {
+      "ms": 105.94,
+      "mode": "sift",
+      "error_atlas_px": 0.052
+    },
+    {
+      "ms": 106.99,
+      "mode": "sift",
+      "error_atlas_px": 0.044
+    },
+    {
+      "ms": 104.37,
+      "mode": "sift",
+      "error_atlas_px": 0.064
+    },
+    {
+      "ms": 112.63,
+      "mode": "sift",
+      "error_atlas_px": 0.053
+    },
+    {
+      "ms": 105.54,
+      "mode": "sift",
+      "error_atlas_px": 0.061
+    },
+    {
+      "ms": 106.33,
+      "mode": "sift",
+      "error_atlas_px": 0.034
+    },
+    {
+      "ms": 103.25,
+      "mode": "sift",
+      "error_atlas_px": 0.049
+    },
+    {
+      "ms": 100.74,
+      "mode": "sift",
+      "error_atlas_px": 0.041
+    },
+    {
+      "ms": 104.05,
+      "mode": "sift",
+      "error_atlas_px": 0.034
+    },
+    {
+      "ms": 103.6,
+      "mode": "sift",
+      "error_atlas_px": 0.039
+    },
+    {
+      "ms": 103.35,
+      "mode": "sift",
+      "error_atlas_px": 0.056
+    },
+    {
+      "ms": 103.3,
+      "mode": "sift",
+      "error_atlas_px": 0.036
+    },
+    {
+      "ms": 102.99,
+      "mode": "sift",
+      "error_atlas_px": 0.03
+    },
+    {
+      "ms": 116.18,
+      "mode": "sift",
+      "error_atlas_px": 0.026
+    },
+    {
+      "ms": 103.77,
+      "mode": "sift",
+      "error_atlas_px": 0.023
+    },
+    {
+      "ms": 108.99,
+      "mode": "sift",
+      "error_atlas_px": 0.036
+    },
+    {
+      "ms": 110.92,
+      "mode": "sift",
+      "error_atlas_px": 0.034
+    },
+    {
+      "ms": 107.97,
+      "mode": "sift",
+      "error_atlas_px": 0.026
+    }
+  ]
+}

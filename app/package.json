@@ -1,0 +1,89 @@
+{
+  "name": "genshin-overlay-app",
+  "productName": "Genshin Overlay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "원신 오버레이 (Electron + React + PixiJS + Python 엔진)",
+  "main": "dist/main/main.js",
+  "build": {
+    "appId": "app.genshinoverlay.overlay",
+    "asar": false,
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "**/*",
+      "!game-data/**",
+      "!runtime/**",
+      "!release/**",
+      "!public/**",
+      "!src/**",
+      "!tests/**",
+      "!scripts/**",
+      "!extension/**",
+      "!dist-extension/**",
+      "!debug/**",
+      "!build/**"
+    ],
+    "extraResources": [
+      { "from": "game-data", "to": "game-data" }
+    ],
+    "win": {
+      "target": [
+        { "target": "zip", "arch": ["x64"] }
+      ],
+      "artifactName": "${productName}-${version}-win-${arch}.${ext}",
+      "icon": "build/icon.ico",
+      "extraResources": [
+        { "from": "runtime", "to": "runtime" }
+      ],
+      "extraFiles": [
+        { "from": "dist-extension", "to": "extension" }
+      ]
+    }
+  },
+  "scripts": {
+    "prestart": "node scripts/prepare-start.mjs",
+    "start": "electron .",
+    "start:fixture": "electron . --fixture",
+    "dev": "npm start",
+    "build:renderer": "vite build",
+    "build:main": "tsc -p tsconfig.electron.json",
+    "build": "npm run build:main && npm run build:renderer && npm run build:extension",
+    "typecheck": "npm run build:main && tsc -p tsconfig.json --noEmit && npm run ext:typecheck",
+    "test": "vitest run",
+    "test:engine": "node scripts/test-engine.mjs",
+    "ext:pack": "npm run ext:build && node scripts/pack-extension.mjs",
+    "dist:mac": "electron-builder --mac --dir",
+    "predist:win": "npm run build && node scripts/build-win-runtime.mjs && node scripts/pack-extension.mjs",
+    "dist:win": "electron-builder --win",
+    "predist:win:zip": "npm run build && node scripts/build-win-runtime.mjs && node scripts/pack-extension.mjs",
+    "dist:win:zip": "electron-builder --win zip --x64",
+    "test:wheel": "electron scripts/test-overlay-wheel.cjs",
+    "build:extension": "node scripts/build-extension.mjs",
+    "ext:build": "npm run build:extension",
+    "ext:typecheck": "tsc -p extension/tsconfig.json --noEmit",
+    "ext:install": "node electron/native-host/install.mjs",
+    "ext:setup": "npm run ext:pack && npm run ext:install"
+  },
+  "dependencies": {
+    "pixi.js": "^8.6.6",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "ws": "^8.22.1",
+    "zustand": "^5.0.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.5",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "45.2.3",
+    "electron-builder": "^24.13.3",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.9"
+  }
+}

@@ -1,0 +1,28 @@
+// 패널과 마커가 공유하는 DOM press 상관(마커 입력과 동등한 조작, STEP02A press 모듈화).
+// - mousedown마다 press 식별자(id, down 시각)를 기록한다.
+// - click/contextmenu는 마지막 press의 식별자로 IPC를 보내고, 메인 제스처 트래커는
+//   press.downAt이 포함된 물리 제스처 구간만 후보로 본다.
+// - mac에서 Ctrl+좌클릭이 contextmenu(button=2)로 보고되어도 물리 정보는 메인이 판정한다.
+let pressCounter = 0;
+const presses = new Map<number, { id: number; downAt: number }>();
+
+export interface DomPress {
+  id: number;
+  downAt: number;
+}
+
+export function recordPress(el: HTMLElement): void {
+  pressCounter += 1;
+  const p = { id: pressCounter, downAt: Date.now() };
+  presses.set(p.id, p);
+  if (presses.size > 64) {
+    const key = presses.keys().next().value as number;
+    presses.delete(key);
+  }
+  el.dataset.pressId = String(p.id);
+}
+
+export function pressOf(el: HTMLElement): DomPress | null {
+  const raw = Number(el.dataset.pressId ?? 0);
+  return presses.get(raw) ?? null;
+}

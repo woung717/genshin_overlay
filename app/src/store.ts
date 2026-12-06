@@ -1,0 +1,146 @@
+import { create } from 'zustand';
+import {emptyCaptureDiagnostics,type CaptureDiagnostics} from '../electron/capture-status';
+
+export interface GameWindowEntry {
+  title: string;
+  process_name: string;
+  pid: number;
+  window_id?: string;
+  visible: boolean;
+  minimized: boolean;
+  active?:boolean;
+  content_rect: { x: number; y: number; width: number; height: number } | null;
+}
+
+export interface LabelMeta {
+  label_id: number;
+  name: string;
+  parent_id: number;
+  icon?: string;
+  regions?: Array<{map_id:number;area_id:number;name:string}>;
+}
+
+export interface MarkerItem {
+  map_id: number;
+  point_id: number;
+  label_id: number;
+  atlas_x?:number; atlas_y?:number;
+  x: number; // 오버레이 창 DIP 좌표
+  y: number;
+  collected: boolean;
+  favorite: boolean;
+}
+
+export interface ProfileInfo { id: string; name: string; kind: 'local'|'sync'; account_id: string|null }
+
+export interface MinimapCalibrationState {
+  state: 'idle' | 'applied' | 'failed' | 'manual' | 'off';
+  scale?: number | null;
+  inliers?: number | null;
+  score?: number | null;
+  reason?: string | null;
+  at?: number | null;
+}
+
+export interface MinimapState {
+  enabled: boolean;
+  /** 큰 지도 이미지로 배율·기준을 자동 보정할지. */
+  auto: boolean;
+  calibration?: MinimapCalibrationState | null;
+  /** 미니맵 마커가 실제로 표시 중. */
+  active: boolean;
+  anchored: boolean;
+  anchor_map_id: number | null;
+  /** 앵커를 잡은 지하층. null/없음 = 지상. */
+  anchor_floor?: number | null;
+  /** 앵커를 화면 중심/플레이어 마커/자동 보정 중 무엇으로 잡았는지. */
+  anchor_source?: 'player' | 'center' | 'manual' | 'auto' | null;
+  visible: boolean;
+  lost: boolean;
+  tracking: boolean;
+  circle: { x: number; y: number; radius: number } | null;
+  /** atlas px / 캡처 px */
+  scale: number;
+  dx: number;
+  dy: number;
+  /** 미니맵 모드에서 현재 그려지는 마커 수(0이면 배율/앵커 확인). */
+  visible_markers?: number;
+  /** 설정 창이 앞에 있어 게임 캡처 대신 마지막 포즈로 보정 중. */
+  calibrating?: boolean;
+  /** 큰 지도가 열려 있고 이번 세션의 앵커를 아직 인식하지 못함. */
+  pending?: boolean;
+  captured_at?: number;
+}
+
+export interface AppState {
+  capture: CaptureDiagnostics;
+  profile: ProfileInfo | null;
+  profiles: ProfileInfo[];
+  profileEpoch: number;
+  engine: { state: string; detail: string; started?: boolean; source?: string };
+  map: { open: boolean; located: boolean; zoom: number | null; floor: number | null; map_id: number | null; captured_at?:number;marker_zoom_scale?:number };
+  minimap: MinimapState;
+  sync: {
+    state: string;
+    account: string | null;
+    account_name?: string | null;
+    account_known: boolean;
+    last_error: string | null;
+    pending_writes: number;
+    interval_missing: string | null;
+    page_map_id?: number | null;
+  };
+  gameWindows: GameWindowEntry[];
+  filters: Record<string, boolean>;
+  labels: LabelMeta[];
+  markers: MarkerItem[];
+  collapsed: boolean;
+  panel: { opacity: number; markerSize: number; hideCollected: boolean; regionFilters?:Record<string,boolean>; treeExpanded?:Record<string,boolean> };
+  panelTab: 'markers' | 'settings';
+  counts: { total: number; collected: number } | null;
+  armed: boolean;
+
+  setEngine: (e: AppState['engine']) => void;
+  setMap: (m: AppState['map']) => void;
+  setMinimap: (m: AppState['minimap']) => void;
+  setSync: (s: AppState['sync']) => void;
+  setGameWindows: (w: GameWindowEntry[]) => void;
+  setFilters: (f: Record<string, boolean>) => void;
+  setLabels: (l: LabelMeta[]) => void;
+  setMarkers: (m: MarkerItem[]) => void;
+  setCollapsed: (v: boolean) => void;
+  setPanel: (p: AppState['panel']) => void;
+  setPanelTab: (t: AppState['panelTab']) => void;
+  setArmed: (v: boolean) => void;
+}
+
+export const useApp = create<AppState>((set) => ({
+  capture:emptyCaptureDiagnostics(),
+  profile: null, profiles: [], profileEpoch: 0,
+  engine: { state: 'idle', detail: '' },
+  map: { open: false, located: false, zoom: null, floor: null, map_id: null },
+  minimap: { enabled: true, auto: true, calibration: { state: 'idle' }, active: false, anchored: false, anchor_map_id: null, anchor_floor: null, anchor_source: null, visible: false, lost: false, tracking: false, circle: null, scale: 1, dx: 0, dy: 0, visible_markers: 0, calibrating: false, pending: false },
+  sync: { state: 'disconnected', account: null, account_name: null, account_known: false, last_error: null, pending_writes: 0, interval_missing: null, page_map_id: null },
+  gameWindows: [],
+  filters: {},
+  labels: [],
+  markers: [],
+  collapsed: false,
+  panel: { opacity: 0.9, markerSize: 1.0, hideCollected: false },
+  panelTab: 'markers' as 'markers' | 'settings',
+  counts: null,
+  armed: false,
+
+  setEngine: (e) => set({ engine: e }),
+  setMap: (m) => set({ map: m }),
+  setMinimap: (m) => set({ minimap: m }),
+  setSync: (s) => set({ sync: s }),
+  setGameWindows: (w) => set({ gameWindows: w }),
+  setFilters: (f) => set({ filters: f }),
+  setLabels: (l) => set({ labels: l }),
+  setMarkers: (m) => set({ markers: m }),
+  setCollapsed: (v) => set({ collapsed: v }),
+  setPanel: (p) => set({ panel: p }),
+  setPanelTab: (t) => set({ panelTab: t }),
+  setArmed: (v) => set({ armed: v }),
+}));

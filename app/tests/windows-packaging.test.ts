@@ -1,0 +1,101 @@
+// Windows 포터블 zip이 실제로 실행 가능한 구성인지 고정한다.
+// - asar 밖의 engine 파일을 번들 Python이 실행할 수 있어야 한다.
+// - ws는 메인 프로세스가 런타임에 require하므로 production dependency여야 한다.
+// - CI는 embeddable Python 런타임을 먼저 만들고 zip을 업로드해야 한다.
+import { describe, expect, it } from 'vitest';
+import path from 'node:path';
+import os from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { findVenvPython } from '../electron/engine-launcher';
+
+const ROOT = path.resolve(__dirname, '..');
+const read = (rel: string): string => readFileSync(path.join(ROOT, rel), 'utf8');
+
+const pkg = JSON.parse(read('package.json')) as {
+  dependencies: Record<string, string>;
+  devDependencies: Record<string, string>;
+  scripts: Record<string, string>;
+  build: {
+    asar?: boolean;
+    files: string[];
+    extraResources: Array<{ from: string; to: string }>;
+    win: {
+      target: Array<{ target: string; arch: string[] }>;
+      extraResources: Array<{ from: string; to: string }>;
+      extraFiles: Array<{ from: string; to: string }>;
+      icon: string;
+    };
+  };
+};
+
+describe('Windows portable packaging', () => {
+  it('disables asar so the bundled Python can execute engine files', () => {
+    expect(pkg.build.asar).toBe(false);
+  });
+
+  it('builds a Windows x64 zip with game-data and runtime as extraResources', () => {
+    expect(pkg.build.win.target).toEqual([{ target: 'zip', arch: ['x64'] }]);
+    expect(pkg.build.extraResources).toContainEqual({ from: 'game-data', to: 'game-data' });
+    expect(pkg.build.win.extraResources).toContainEqual({ from: 'runtime', to: 'runtime' });
+    expect(pkg.build.win.extraFiles).toContainEqual({ from: 'dist-extension', to: 'extension' });
+    expect(pkg.build.files).toContain('!runtime/**');
+    // Vite copies public/ into dist/renderer, so shipping public/ again is waste.
+    expect(pkg.build.files).toContain('!public/**');
+  });
+
+  it('keeps ws in production dependencies because the main process requires it', () => {
+    expect(pkg.dependencies.ws).toBeTruthy();
+    expect(pkg.devDependencies.ws).toBeUndefined();
+  });
+
+  it('prepares the app build, bundled runtime, and extension before local Windows dist scripts', () => {
+    for (const script of ['predist:win', 'predist:win:zip']) {
+      expect(pkg.scripts[script]).toContain('npm run build');
+      expect(pkg.scripts[script]).toContain('node scripts/build-win-runtime.mjs');
+      expect(pkg.scripts[script]).toContain('node scripts/pack-extension.mjs');
+    }
+  });
+
+  it('does not auto-register the Native Host during npm start', () => {
+    const prepare = read('scripts/prepare-start.mjs');
+    expect(prepare).not.toContain('native-host/install.mjs');
+    expect(prepare).toContain('pack-extension.mjs');
+  });
+
+  it('runtime requirements stay free of pytest and macOS-only pyobjc', () => {
+    const requirements = read('engine/requirements-runtime.txt');
+    for (const name of ['numpy', 'opencv-python', 'mss', 'websockets']) {
+      expect(requirements).toContain(name);
+    }
+    expect(requirements).not.toMatch(/pytest|pyobjc/);
+  });
+
+  it('prefers resources/runtime/python/python.exe over the repo .venv', () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'genshin-runtime-'));
+    try {
+      const dir = path.join(tmp, 'runtime', 'python');
+      mkdirSync(dir, { recursive: true });
+      const exe = path.join(dir, 'python.exe');
+      writeFileSync(exe, '');
+      expect(findVenvPython('/no/such/repo', tmp)).toBe(exe);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('CI builds the bundled runtime and extension before packaging and uploads the zip', () => {
+    const workflow = read(path.join('..', '.github', 'workflows', 'windows-portable.yml'));
+    expect(workflow).toContain('node scripts/build-win-runtime.mjs');
+    expect(workflow).toContain('npm run ext:pack');
+    expect(workflow).toContain('electron-builder --win zip --x64');
+    expect(workflow).toContain('app/release/*.zip');
+  });
+
+  it('ships the Windows overlay helper, portal extension registrar, and an app icon', () => {
+    expect(existsSync(path.join(ROOT, 'native', 'overlay-windows.ps1'))).toBe(true);
+    expect(existsSync(path.join(ROOT, 'electron', 'portable-extension.ts'))).toBe(true);
+    expect(existsSync(path.join(ROOT, 'build', 'icon.png'))).toBe(true);
+    expect(existsSync(path.join(ROOT, 'build', 'icon.ico'))).toBe(true);
+    expect(pkg.build.win.icon).toBe('build/icon.ico');
+  });
+});

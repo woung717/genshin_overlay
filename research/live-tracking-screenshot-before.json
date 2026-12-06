@@ -1,0 +1,208 @@
+{
+  "backend": "screenshot",
+  "frames": 20,
+  "median_ms": 120.03,
+  "p95_ms": 134.08,
+  "rows": [
+    {
+      "total_ms": 798.78,
+      "age_ms": 798.78,
+      "score": 0.842,
+      "located": true,
+      "mode": "sift",
+      "capture_ms": 219.34,
+      "detect_ms": 280.56,
+      "match_ms": 298.86
+    },
+    {
+      "total_ms": 123.59,
+      "age_ms": 123.6,
+      "score": 0.842,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 113.88,
+      "detect_ms": 1.77,
+      "match_ms": 7.94
+    },
+    {
+      "total_ms": 119.62,
+      "age_ms": 119.62,
+      "score": 0.842,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 110.28,
+      "detect_ms": 1.72,
+      "match_ms": 7.61
+    },
+    {
+      "total_ms": 118.3,
+      "age_ms": 118.3,
+      "score": 0.841,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 109.16,
+      "detect_ms": 1.91,
+      "match_ms": 7.23
+    },
+    {
+      "total_ms": 116.18,
+      "age_ms": 116.19,
+      "score": 0.841,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 106.49,
+      "detect_ms": 1.89,
+      "match_ms": 7.8
+    },
+    {
+      "total_ms": 110.52,
+      "age_ms": 110.53,
+      "score": 0.841,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 100.58,
+      "detect_ms": 2.01,
+      "match_ms": 7.93
+    },
+    {
+      "total_ms": 127.93,
+      "age_ms": 127.94,
+      "score": 0.841,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 118.05,
+      "detect_ms": 2.14,
+      "match_ms": 7.74
+    },
+    {
+      "total_ms": 113.37,
+      "age_ms": 113.38,
+      "score": 0.841,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 104.33,
+      "detect_ms": 1.78,
+      "match_ms": 7.26
+    },
+    {
+      "total_ms": 109.97,
+      "age_ms": 109.97,
+      "score": 0.84,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 99.57,
+      "detect_ms": 2.44,
+      "match_ms": 7.95
+    },
+    {
+      "total_ms": 124.84,
+      "age_ms": 124.86,
+      "score": 0.84,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 114.98,
+      "detect_ms": 1.74,
+      "match_ms": 8.12
+    },
+    {
+      "total_ms": 127.96,
+      "age_ms": 127.96,
+      "score": 0.84,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 119.02,
+      "detect_ms": 1.77,
+      "match_ms": 7.16
+    },
+    {
+      "total_ms": 133.73,
+      "age_ms": 133.74,
+      "score": 0.84,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 123.76,
+      "detect_ms": 2.39,
+      "match_ms": 7.58
+    },
+    {
+      "total_ms": 136.08,
+      "age_ms": 136.08,
+      "score": 0.839,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 126.85,
+      "detect_ms": 2.0,
+      "match_ms": 7.23
+    },
+    {
+      "total_ms": 129.62,
+      "age_ms": 129.62,
+      "score": 0.839,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 119.42,
+      "detect_ms": 2.03,
+      "match_ms": 8.17
+    },
+    {
+      "total_ms": 116.39,
+      "age_ms": 116.39,
+      "score": 0.84,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 107.46,
+      "detect_ms": 1.69,
+      "match_ms": 7.24
+    },
+    {
+      "total_ms": 121.79,
+      "age_ms": 121.79,
+      "score": 0.84,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 112.35,
+      "detect_ms": 2.02,
+      "match_ms": 7.42
+    },
+    {
+      "total_ms": 129.79,
+      "age_ms": 129.79,
+      "score": 0.84,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 119.91,
+      "detect_ms": 2.12,
+      "match_ms": 7.75
+    },
+    {
+      "total_ms": 114.73,
+      "age_ms": 114.74,
+      "score": 0.841,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 105.75,
+      "detect_ms": 1.99,
+      "match_ms": 6.99
+    },
+    {
+      "total_ms": 120.45,
+      "age_ms": 120.45,
+      "score": 0.841,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 110.52,
+      "detect_ms": 1.83,
+      "match_ms": 8.1
+    },
+    {
+      "total_ms": 118.31,
+      "age_ms": 118.31,
+      "score": 0.84,
+      "located": true,
+      "mode": "flow",
+      "capture_ms": 108.3,
+      "detect_ms": 2.15,
+      "match_ms": 7.86
+    }
+  ]
+}

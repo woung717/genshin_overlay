@@ -1,0 +1,131 @@
+{
+  "source": "supplied screenshot replay; no live capture",
+  "surface": true,
+  "frames": 24,
+  "median_ms": 4.96,
+  "p95_ms": 5.71,
+  "lost": 0,
+  "max_error_atlas_px": 0.06,
+  "rows": [
+    {
+      "ms": 5.73,
+      "mode": "flow",
+      "error_atlas_px": 0.005
+    },
+    {
+      "ms": 5.59,
+      "mode": "flow",
+      "error_atlas_px": 0.014
+    },
+    {
+      "ms": 5.58,
+      "mode": "flow",
+      "error_atlas_px": 0.009
+    },
+    {
+      "ms": 5.89,
+      "mode": "flow",
+      "error_atlas_px": 0.012
+    },
+    {
+      "ms": 5.12,
+      "mode": "flow",
+      "error_atlas_px": 0.008
+    },
+    {
+      "ms": 5.07,
+      "mode": "flow",
+      "error_atlas_px": 0.014
+    },
+    {
+      "ms": 4.86,
+      "mode": "flow",
+      "error_atlas_px": 0.015
+    },
+    {
+      "ms": 4.96,
+      "mode": "flow",
+      "error_atlas_px": 0.013
+    },
+    {
+      "ms": 4.96,
+      "mode": "flow",
+      "error_atlas_px": 0.015
+    },
+    {
+      "ms": 4.73,
+      "mode": "flow",
+      "error_atlas_px": 0.021
+    },
+    {
+      "ms": 4.34,
+      "mode": "flow",
+      "error_atlas_px": 0.031
+    },
+    {
+      "ms": 4.57,
+      "mode": "flow",
+      "error_atlas_px": 0.022
+    },
+    {
+      "ms": 4.93,
+      "mode": "flow",
+      "error_atlas_px": 0.03
+    },
+    {
+      "ms": 4.83,
+      "mode": "flow",
+      "error_atlas_px": 0.026
+    },
+    {
+      "ms": 4.56,
+      "mode": "flow",
+      "error_atlas_px": 0.036
+    },
+    {
+      "ms": 4.62,
+      "mode": "flow",
+      "error_atlas_px": 0.034
+    },
+    {
+      "ms": 4.54,
+      "mode": "flow",
+      "error_atlas_px": 0.024
+    },
+    {
+      "ms": 5.62,
+      "mode": "flow",
+      "error_atlas_px": 0.023
+    },
+    {
+      "ms": 5.52,
+      "mode": "flow",
+      "error_atlas_px": 0.035
+    },
+    {
+      "ms": 5.28,
+      "mode": "flow",
+      "error_atlas_px": 0.032
+    },
+    {
+      "ms": 5.17,
+      "mode": "flow",
+      "error_atlas_px": 0.045
+    },
+    {
+      "ms": 4.78,
+      "mode": "flow",
+      "error_atlas_px": 0.06
+    },
+    {
+      "ms": 5.17,
+      "mode": "flow",
+      "error_atlas_px": 0.051
+    },
+    {
+      "ms": 4.81,
+      "mode": "flow",
+      "error_atlas_px": 0.054
+    }
+  ]
+}

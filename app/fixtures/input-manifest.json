@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "description": "Stable map for input-only selftests. No live capture. Test process owns shutdown.",
+  "frames": [
+    {
+      "scene": "closed",
+      "count": 4,
+      "w": 1920,
+      "h": 1080
+    },
+    {
+      "scene": "map_open",
+      "count": 3000,
+      "w": 1920,
+      "h": 1080,
+      "zoom": 3.0,
+      "center_atlas": [
+        10300.0,
+        4680.0
+      ]
+    }
+  ]
+}

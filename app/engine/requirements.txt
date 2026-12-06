@@ -1,0 +1,8 @@
+# Install only with ../../.venv/bin/python -m pip install -r engine/requirements.txt
+numpy>=2.3,<3
+opencv-python>=4.12,<5
+mss>=10,<11
+websockets>=15,<17
+pyobjc-framework-Quartz>=12,<14; sys_platform == 'darwin'
+pyobjc-framework-Cocoa>=12,<14; sys_platform == 'darwin'
+pytest>=9,<10

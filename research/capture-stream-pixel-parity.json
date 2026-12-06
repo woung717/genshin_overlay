@@ -1,0 +1,6 @@
+{
+  "shape_equal": true,
+  "mean_abs_error": 3.709742784500122,
+  "vertical_flip_error": 27.489286422729492,
+  "channel_swap_error": 29.047473907470703
+}

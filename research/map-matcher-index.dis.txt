@@ -1,0 +1,386 @@
+ 467            RESUME                   0
+
+ 476            LOAD_GLOBAL              0 (cv2)
+                LOAD_ATTR                2 (resize)
+                PUSH_NULL
+                LOAD_FAST_BORROW         1 (screenshot_bgr)
+                LOAD_CONST               1 (None)
+                LOAD_FAST_BORROW_LOAD_FAST_BORROW 68 (query_scale, query_scale)
+                LOAD_GLOBAL              0 (cv2)
+                LOAD_ATTR                4 (INTER_AREA)
+                LOAD_CONST               2 (('fx', 'fy', 'interpolation'))
+                CALL_KW                  5
+                STORE_FAST               6 (query)
+
+ 477            LOAD_GLOBAL              7 (_clahe_gray + NULL)
+                LOAD_GLOBAL              0 (cv2)
+                LOAD_ATTR                8 (cvtColor)
+                PUSH_NULL
+                LOAD_FAST_BORROW         6 (query)
+                LOAD_GLOBAL              0 (cv2)
+                LOAD_ATTR               10 (COLOR_BGR2GRAY)
+                CALL                     2
+                CALL                     1
+                STORE_FAST               6 (query)
+
+ 478            LOAD_GLOBAL              0 (cv2)
+                LOAD_ATTR                2 (resize)
+                PUSH_NULL
+                LOAD_FAST_BORROW_LOAD_FAST_BORROW 38 (mask, query)
+                LOAD_ATTR               12 (shape)
+                LOAD_SMALL_INT           1
+                BINARY_OP               26 ([])
+                LOAD_FAST_BORROW         6 (query)
+                LOAD_ATTR               12 (shape)
+                LOAD_SMALL_INT           0
+                BINARY_OP               26 ([])
+                BUILD_TUPLE              2
+                LOAD_GLOBAL              0 (cv2)
+                LOAD_ATTR               14 (INTER_NEAREST)
+                LOAD_CONST               3 (('interpolation',))
+                CALL_KW                  3
+                STORE_FAST               7 (query_mask)
+
+ 479            LOAD_FAST_BORROW         5 (near)
+                POP_JUMP_IF_NONE        13 (to L1)
+                NOT_TAKEN
+                LOAD_FAST_BORROW         0 (self)
+                LOAD_ATTR               16 (track_detector)
+                JUMP_FORWARD            11 (to L2)
+        L1:     LOAD_FAST_BORROW         0 (self)
+                LOAD_ATTR               18 (global_detector)
+        L2:     STORE_FAST               8 (detector)
+
+ 480            LOAD_FAST_BORROW         8 (detector)
+                LOAD_ATTR               21 (detectAndCompute + NULL|self)
+                LOAD_FAST_BORROW_LOAD_FAST_BORROW 103 (query, query_mask)
+                CALL                     2
+                UNPACK_SEQUENCE          2
+                STORE_FAST_STORE_FAST  154 (kp_q, des_q)
+
+ 481            LOAD_FAST_BORROW        10 (des_q)
+                POP_JUMP_IF_NONE        21 (to L3)
+                NOT_TAKEN
+                LOAD_GLOBAL             23 (len + NULL)
+                LOAD_FAST_BORROW         9 (kp_q)
+                CALL                     1
+                LOAD_GLOBAL             24 (MIN_FEATURE_MATCHES)
+                COMPARE_OP              18 (bool(<))
+                POP_JUMP_IF_FALSE        3 (to L4)
+                NOT_TAKEN
+
+ 482    L3:     LOAD_CONST               1 (None)
+                RETURN_VALUE
+
+ 486    L4:     LOAD_FAST_BORROW         0 (self)
+                LOAD_ATTR               26 (index_flann)
+                LOAD_ATTR               29 (knnMatch + NULL|self)
+                LOAD_FAST_BORROW        10 (des_q)
+                LOAD_SMALL_INT           2
+                LOAD_CONST               4 (('k',))
+                CALL_KW                  2
+                STORE_FAST              11 (knn)
+
+ 487            LOAD_FAST_BORROW        11 (knn)
+                GET_ITER
+                LOAD_FAST_AND_CLEAR     12 (p)
+                SWAP                     2
+        L5:     BUILD_LIST               0
+                SWAP                     2
+        L6:     FOR_ITER                80 (to L11)
+                STORE_FAST              12 (p)
+                LOAD_GLOBAL             23 (len + NULL)
+                LOAD_FAST_BORROW        12 (p)
+                CALL                     1
+                LOAD_SMALL_INT           2
+                COMPARE_OP              88 (bool(==))
+        L7:     POP_JUMP_IF_TRUE         3 (to L8)
+                NOT_TAKEN
+                JUMP_BACKWARD           21 (to L6)
+        L8:     LOAD_FAST_BORROW        12 (p)
+                LOAD_SMALL_INT           0
+                BINARY_OP               26 ([])
+                LOAD_ATTR               30 (distance)
+                LOAD_CONST               5 (0.75)
+                LOAD_FAST_BORROW        12 (p)
+                LOAD_SMALL_INT           1
+                BINARY_OP               26 ([])
+                LOAD_ATTR               30 (distance)
+                BINARY_OP                5 (*)
+                COMPARE_OP              18 (bool(<))
+        L9:     POP_JUMP_IF_TRUE         3 (to L10)
+                NOT_TAKEN
+                JUMP_BACKWARD           71 (to L6)
+       L10:     LOAD_FAST_BORROW        12 (p)
+                LOAD_SMALL_INT           0
+                BINARY_OP               26 ([])
+                LIST_APPEND              2
+                JUMP_BACKWARD           82 (to L6)
+       L11:     END_FOR
+                POP_ITER
+       L12:     STORE_FAST              13 (good)
+                STORE_FAST              12 (p)
+
+ 488            LOAD_GLOBAL             23 (len + NULL)
+                LOAD_FAST_BORROW        13 (good)
+                CALL                     1
+                LOAD_GLOBAL             24 (MIN_FEATURE_MATCHES)
+                COMPARE_OP              18 (bool(<))
+                POP_JUMP_IF_FALSE        3 (to L13)
+                NOT_TAKEN
+
+ 489            LOAD_CONST               1 (None)
+                RETURN_VALUE
+
+ 490   L13:     LOAD_GLOBAL             32 (np)
+                LOAD_ATTR               34 (float32)
+                PUSH_NULL
+                LOAD_FAST_BORROW        13 (good)
+                GET_ITER
+                LOAD_FAST_AND_CLEAR     14 (m)
+                SWAP                     2
+       L14:     BUILD_LIST               0
+                SWAP                     2
+       L15:     FOR_ITER                31 (to L16)
+                STORE_FAST_LOAD_FAST   233 (m, kp_q)
+                LOAD_FAST_BORROW        14 (m)
+                LOAD_ATTR               36 (queryIdx)
+                BINARY_OP               26 ([])
+                LOAD_ATTR               38 (pt)
+                LIST_APPEND              2
+                JUMP_BACKWARD           33 (to L15)
+       L16:     END_FOR
+                POP_ITER
+       L17:     SWAP                     2
+                STORE_FAST              14 (m)
+                CALL                     1
+                LOAD_ATTR               41 (reshape + NULL|self)
+                LOAD_CONST              12 (-1)
+                LOAD_SMALL_INT           1
+                LOAD_SMALL_INT           2
+                CALL                     3
+                STORE_FAST              15 (src)
+
+ 491            LOAD_FAST_BORROW         0 (self)
+                LOAD_ATTR               42 (index_pts)
+                LOAD_FAST_BORROW        13 (good)
+                GET_ITER
+                LOAD_FAST_AND_CLEAR     14 (m)
+                SWAP                     2
+       L18:     BUILD_LIST               0
+                SWAP                     2
+       L19:     FOR_ITER                14 (to L20)
+                STORE_FAST_LOAD_FAST   238 (m, m)
+                LOAD_ATTR               44 (trainIdx)
+                LIST_APPEND              2
+                JUMP_BACKWARD           16 (to L19)
+       L20:     END_FOR
+                POP_ITER
+       L21:     SWAP                     2
+                STORE_FAST              14 (m)
+                BINARY_OP               26 ([])
+                LOAD_ATTR               41 (reshape + NULL|self)
+                LOAD_CONST              12 (-1)
+                LOAD_SMALL_INT           1
+                LOAD_SMALL_INT           2
+                CALL                     3
+                STORE_FAST              16 (dst)
+
+ 492            LOAD_FAST_BORROW         5 (near)
+                POP_JUMP_IF_NONE       130 (to L22)
+                NOT_TAKEN
+
+ 493            LOAD_FAST_BORROW         5 (near)
+                UNPACK_SEQUENCE          3
+                STORE_FAST              17 (nx)
+                STORE_FAST              18 (ny)
+                STORE_FAST              19 (radius)
+
+ 494            LOAD_GLOBAL             32 (np)
+                LOAD_ATTR               46 (abs)
+                PUSH_NULL
+                LOAD_FAST_BORROW        16 (dst)
+                LOAD_CONST              13 ((slice(None, None, None), 0, 0))
+                BINARY_OP               26 ([])
+                LOAD_FAST_BORROW        17 (nx)
+                BINARY_OP               10 (-)
+                CALL                     1
+                LOAD_FAST_BORROW        19 (radius)
+                COMPARE_OP               2 (<)
+                LOAD_GLOBAL             32 (np)
+                LOAD_ATTR               46 (abs)
+                PUSH_NULL
+                LOAD_FAST_BORROW        16 (dst)
+                LOAD_CONST              14 ((slice(None, None, None), 0, 1))
+                BINARY_OP               26 ([])
+                LOAD_FAST_BORROW        18 (ny)
+                BINARY_OP               10 (-)
+                CALL                     1
+                LOAD_FAST_BORROW        19 (radius)
+                COMPARE_OP               2 (<)
+                BINARY_OP                1 (&)
+                STORE_FAST              20 (keep)
+
+ 495            LOAD_FAST_BORROW        15 (src)
+                LOAD_FAST_BORROW        20 (keep)
+                BINARY_OP               26 ([])
+                LOAD_FAST_BORROW        16 (dst)
+                LOAD_FAST_BORROW        20 (keep)
+                BINARY_OP               26 ([])
+                STORE_FAST              16 (dst)
+                STORE_FAST              15 (src)
+
+ 496            LOAD_GLOBAL             23 (len + NULL)
+                LOAD_FAST_BORROW        15 (src)
+                CALL                     1
+                LOAD_GLOBAL             24 (MIN_FEATURE_MATCHES)
+                COMPARE_OP              18 (bool(<))
+                POP_JUMP_IF_FALSE        3 (to L22)
+                NOT_TAKEN
+
+ 497            LOAD_CONST               1 (None)
+                RETURN_VALUE
+
+ 499   L22:     LOAD_GLOBAL              0 (cv2)
+                LOAD_ATTR               48 (estimateAffinePartial2D)
+                PUSH_NULL
+                LOAD_FAST_BORROW        15 (src)
+                LOAD_FAST_BORROW        16 (dst)
+                LOAD_GLOBAL              0 (cv2)
+                LOAD_ATTR               50 (RANSAC)
+                LOAD_CONST               6 (4.0)
+                LOAD_CONST               7 (('method', 'ransacReprojThreshold'))
+                CALL_KW                  4
+                UNPACK_SEQUENCE          2
+                STORE_FAST              21 (affine)
+                STORE_FAST              22 (inliers)
+
+ 500            LOAD_FAST_BORROW        21 (affine)
+                POP_JUMP_IF_NONE        35 (to L23)
+                NOT_TAKEN
+                LOAD_GLOBAL             53 (int + NULL)
+                LOAD_FAST_BORROW        22 (inliers)
+                LOAD_ATTR               55 (sum + NULL|self)
+                CALL                     0
+                CALL                     1
+                LOAD_GLOBAL             56 (MIN_INLIERS)
+                COMPARE_OP              18 (bool(<))
+                POP_JUMP_IF_FALSE        3 (to L24)
+                NOT_TAKEN
+
+ 501   L23:     LOAD_CONST               1 (None)
+                RETURN_VALUE
+
+ 502   L24:     LOAD_FAST_BORROW        21 (affine)
+                LOAD_GLOBAL             32 (np)
+                LOAD_ATTR               58 (array)
+                PUSH_NULL
+                LOAD_FAST_BORROW         3 (screen_center)
+                LOAD_SMALL_INT           0
+                BINARY_OP               26 ([])
+                LOAD_FAST_BORROW         4 (query_scale)
+                BINARY_OP                5 (*)
+                LOAD_FAST_BORROW         3 (screen_center)
+                LOAD_SMALL_INT           1
+                BINARY_OP               26 ([])
+                LOAD_FAST_BORROW         4 (query_scale)
+                BINARY_OP                5 (*)
+                LOAD_CONST               8 (1.0)
+                BUILD_LIST               3
+                CALL                     1
+                BINARY_OP                4 (@)
+                UNPACK_SEQUENCE          2
+                STORE_FAST              23 (cx)
+                STORE_FAST              24 (cy)
+
+ 504            LOAD_GLOBAL             60 (math)
+                LOAD_ATTR               62 (hypot)
+                PUSH_NULL
+                LOAD_FAST_BORROW        21 (affine)
+                LOAD_CONST              15 ((0, 0))
+                BINARY_OP               26 ([])
+                LOAD_FAST_BORROW        21 (affine)
+                LOAD_CONST              16 ((1, 0))
+                BINARY_OP               26 ([])
+                CALL                     2
+                STORE_FAST              25 (full_per_query)
+
+ 505            LOAD_CONST               8 (1.0)
+                LOAD_FAST_BORROW        25 (full_per_query)
+                LOAD_FAST_BORROW         4 (query_scale)
+                BINARY_OP                5 (*)
+                BINARY_OP               11 (/)
+                STORE_FAST              26 (zoom)
+
+ 506            LOAD_CONST               9 (0.05)
+                LOAD_FAST               26 (zoom)
+                SWAP                     2
+                COPY                     2
+                COMPARE_OP              18 (bool(<))
+                POP_JUMP_IF_FALSE       10 (to L25)
+                NOT_TAKEN
+                LOAD_SMALL_INT          20
+                COMPARE_OP              18 (bool(<))
+                POP_JUMP_IF_TRUE         7 (to L26)
+                NOT_TAKEN
+                NOP
+
+ 507            LOAD_CONST               1 (None)
+                RETURN_VALUE
+
+ 506   L25:     POP_TOP
+
+ 507            LOAD_CONST               1 (None)
+                RETURN_VALUE
+
+ 508   L26:     LOAD_GLOBAL             65 (float + NULL)
+                LOAD_FAST_BORROW        23 (cx)
+                CALL                     1
+                LOAD_GLOBAL             65 (float + NULL)
+                LOAD_FAST_BORROW        24 (cy)
+                CALL                     1
+                LOAD_GLOBAL             65 (float + NULL)
+                LOAD_FAST_BORROW        22 (inliers)
+                LOAD_ATTR               55 (sum + NULL|self)
+                CALL                     0
+                CALL                     1
+                LOAD_GLOBAL             65 (float + NULL)
+                LOAD_FAST_BORROW        26 (zoom)
+                CALL                     1
+                LOAD_FAST_BORROW         5 (near)
+                TO_BOOL
+                POP_JUMP_IF_FALSE        4 (to L27)
+                NOT_TAKEN
+                LOAD_CONST              10 ('Track')
+                BUILD_TUPLE              5
+                RETURN_VALUE
+       L27:     LOAD_CONST              11 ('SIFT-full')
+                BUILD_TUPLE              5
+                RETURN_VALUE
+
+  --   L28:     SWAP                     2
+                POP_TOP
+
+ 487            SWAP                     2
+                STORE_FAST              12 (p)
+                RERAISE                  0
+
+  --   L29:     SWAP                     2
+                POP_TOP
+
+ 490            SWAP                     2
+                STORE_FAST              14 (m)
+                RERAISE                  0
+
+  --   L30:     SWAP                     2
+                POP_TOP
+
+ 491            SWAP                     2
+                STORE_FAST              14 (m)
+                RERAISE                  0
+ExceptionTable:
+  L5 to L7 -> L28 [2]
+  L8 to L9 -> L28 [2]
+  L10 to L12 -> L28 [2]
+  L14 to L17 -> L29 [4]
+  L18 to L21 -> L30 [3]

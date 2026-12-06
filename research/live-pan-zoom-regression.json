@@ -1,0 +1,44 @@
+{
+  "measurement": "Age of latest recognized capture at control IPC sampling; not input-to-photon",
+  "samples": {
+    "before_drag": {
+      "n": 140,
+      "location_missing_samples": 0,
+      "age_p95_ms": 350.06,
+      "age_max_ms": 600.07,
+      "match_max_ms": 299.94,
+      "marker_max_ms": 3.91,
+      "renderer_ack_age_max_ms": 320.65,
+      "marker_range": [
+        2276,
+        2705
+      ]
+    },
+    "after_two_drags": {
+      "n": 140,
+      "location_missing_samples": 0,
+      "age_p95_ms": 109.52,
+      "age_max_ms": 121.68,
+      "match_max_ms": 50.04,
+      "marker_max_ms": 3.65,
+      "renderer_ack_age_max_ms": 222.82,
+      "marker_range": [
+        1481,
+        2219
+      ]
+    },
+    "after_zoom_in_out": {
+      "n": 140,
+      "location_missing_samples": 0,
+      "age_p95_ms": 114.73,
+      "age_max_ms": 146.69,
+      "match_max_ms": 50.26,
+      "marker_max_ms": 3.49,
+      "renderer_ack_age_max_ms": 99.47,
+      "marker_range": [
+        2082,
+        2233
+      ]
+    }
+  }
+}

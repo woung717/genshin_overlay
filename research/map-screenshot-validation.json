@@ -1,0 +1,98 @@
+{
+  "image_sha256": "65db2d9294c2a5c3aba893984e58d16e90bf003c55c47939d114dc2977cdf8bd",
+  "image_size": {
+    "width": 3456,
+    "height": 2234
+  },
+  "source": "user-provided image file; no live capture",
+  "detection": {
+    "map_open": true,
+    "method": "template_close",
+    "score": 0.8669154047966003,
+    "open_frames": 1,
+    "close_frames": 0,
+    "masked_regions": [
+      {
+        "x": 3294,
+        "y": 63,
+        "width": 43,
+        "height": 43
+      },
+      {
+        "x": 60,
+        "y": 2089,
+        "width": 69,
+        "height": 69
+      },
+      {
+        "x": 2,
+        "y": 2033,
+        "width": 181,
+        "height": 181
+      }
+    ],
+    "evidence": {
+      "map_close": {
+        "score": 0.9034165143966675,
+        "rect": {
+          "x": 3294,
+          "y": 63,
+          "width": 43,
+          "height": 43
+        }
+      },
+      "map_gear": {
+        "score": 0.7439021468162537,
+        "rect": {
+          "x": 60,
+          "y": 2089,
+          "width": 69,
+          "height": 69
+        }
+      },
+      "map_gear_pad": {
+        "score": 0.8669154047966003,
+        "rect": {
+          "x": 2,
+          "y": 2033,
+          "width": 181,
+          "height": 181
+        }
+      }
+    }
+  },
+  "location": {
+    "affine": [
+      0.3617617768227093,
+      -1.912875656823151e-05,
+      10936.937578381732,
+      1.9138180023032463e-05,
+      0.36158364882158806,
+      9226.64122549592
+    ],
+    "zoom": 2.7649308158156707,
+    "inliers": 282,
+    "ratio": 0.962457337883959,
+    "center_atlas": [
+      11562.040561910288,
+      9630.563232004713
+    ],
+    "spread": [
+      0.8589733123779297,
+      0.759085529516513
+    ],
+    "error": 0.19729220867156982,
+    "floor_id": null,
+    "layer_known": true,
+    "map_id": 2,
+    "mode": "sift"
+  },
+  "timing_ms": {
+    "detection": 240.23,
+    "match": 264.35
+  },
+  "limits": [
+    "single-image test; no window/focus/capture timing validation",
+    "inlier residual is consensus fit error, not independent marker ground truth"
+  ]
+}

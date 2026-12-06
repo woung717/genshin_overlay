@@ -1,0 +1,4035 @@
+{
+  "version": 2,
+  "icons": {
+    "2": {
+      "file": "9d27bd3436511d3bc8f0f323.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c59585d1fabc9c22ad3fcf94e1622aa8_357413506633071859.png",
+      "normalized": true
+    },
+    "3": {
+      "file": "1bd4cc4a4e4f1aeabdb7cc68.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/7d650757c10b70cb42189f7fca0c9778_7547860493386240880.png",
+      "normalized": true
+    },
+    "5": {
+      "file": "8db554030dab76a82cd053b6.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/ae38e52b6e4af57a84a6cbce325973e2_7240507367130463540.png",
+      "normalized": true
+    },
+    "6": {
+      "file": "2daf2a1ed9fe3c3bedfbcc5f.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/a0ca06e4af5eb460808483178f75584c_7553470639306949602.png",
+      "normalized": true
+    },
+    "8": {
+      "file": "9abdb2e41c99072a8640db93.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/1e4f19dec0512a085939e1f2eebea6f1_4012946283878275197.png",
+      "normalized": true
+    },
+    "9": {
+      "file": "e1f1ebd3542a03892f81c056.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/f6663a092b83ae3f3711ca059f3e196a_3265186852573072316.png",
+      "normalized": true
+    },
+    "15": {
+      "file": "d3e645173f03b3bbf43b63ef.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/48a998426e4b457da6c16bb662b4ab7f_4375544147966215461.png",
+      "normalized": true
+    },
+    "16": {
+      "file": "9203d975cb12339aefd3d460.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/5d28b68268829ef9673d3f41d769bc5a_5453055352953307529.png",
+      "normalized": true
+    },
+    "17": {
+      "file": "35e3e72fd6417e466cc311e5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/35cf41aad7620ce6d5dc516defb967f7_7806440070871726330.png",
+      "normalized": true
+    },
+    "18": {
+      "file": "fddca6eb3c5488db2a736511.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/926971d36ee457985e5c0a2b174656df_5544907598451433132.png",
+      "normalized": true
+    },
+    "24": {
+      "file": "ceb8fdc89d64b134978aae32.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/d2fa99f9123c46cd98de7410adfe1d7a_8191344608484479745.png",
+      "normalized": true
+    },
+    "25": {
+      "file": "3e24e90aba7ecf188887faaa.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/46f5cf322074df4642b0259eb914ea5d_6324106762470812439.png",
+      "normalized": true
+    },
+    "26": {
+      "file": "1f9aefdfe141c1c0470c0e35.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/d1a239ee4d68279a5e06ec48c3ef35bc_3592785900679091977.png",
+      "normalized": true
+    },
+    "27": {
+      "file": "8cc5a8e924f9911ac87b6dc1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c56fdd1dff7599590b215122dfb67514_8585031967786541683.png",
+      "normalized": true
+    },
+    "28": {
+      "file": "a1d0f77456e5da9358c34c95.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/b831b1f949e45bbaadea4f2df12b2018_6488520351351987512.png",
+      "normalized": true
+    },
+    "29": {
+      "file": "67c97697d11dd7dd1a91f3b3.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/7f5bc37c3574dfa608dd423d3855f92a_75362034087454100.png",
+      "normalized": true
+    },
+    "30": {
+      "file": "f2c0d4f655a78e46ac74a6fd.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/df7a61223ea4313ed63fc9691f932bd3_4925794327803709245.png",
+      "normalized": true
+    },
+    "31": {
+      "file": "a26a79ed98678b69da7b038d.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/a6f1bd260353cd0dd05fc579ba7629c9_3072127796732483493.png",
+      "normalized": true
+    },
+    "32": {
+      "file": "fc03d6ac69fe1c294b9975c3.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20220330/0c8225a89322df69733b62234eff546a_5573906858635297503.png",
+      "normalized": true
+    },
+    "33": {
+      "file": "f086ba411eb050c75d6e8182.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/b043bdf1fa278c1133382946facd4bfd_1109548125966368267.png",
+      "normalized": true
+    },
+    "34": {
+      "file": "7d4875b758e7a6e9f31c84c1.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20220330/7b77d55a6bb4fb86952c461c2cabc96c_8109218846101342870.png",
+      "normalized": true
+    },
+    "35": {
+      "file": "f185be92c256674b3abc6deb.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/949c049703b25e48d44f10b0d54b18e8_2016192383263616602.png",
+      "normalized": true
+    },
+    "36": {
+      "file": "9297cb0d06166bf59d6e7768.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/c1de910e1820469e794944ba33bb89ae_4335239219072420295.png",
+      "normalized": true
+    },
+    "37": {
+      "file": "08f80df239576a6d8d48bfb3.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/70436d7222c58143f04e7c4c7787b43d_7905547638982774118.png",
+      "normalized": true
+    },
+    "38": {
+      "file": "41222540e24e0ea3a5e159b5.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/98282bd9cda9c167702216285bc841cd_4998299768885098182.png",
+      "normalized": true
+    },
+    "39": {
+      "file": "e7f6d728f59787dbd475e763.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/c6e5a6d0fd9f73e0b716463d1ae2d60e_3118451947706292312.png",
+      "normalized": true
+    },
+    "40": {
+      "file": "5a63e968ab416cfb7941ff96.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20220330/7e4c2ba659e2cbb09d1e466a5802f420_3756978506289510540.png",
+      "normalized": true
+    },
+    "41": {
+      "file": "bb5662b99b368685e1c5b018.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/3a5384ac4251c193f642af367235dd86_6745549244100568777.png",
+      "normalized": true
+    },
+    "42": {
+      "file": "0c97bb7b330a976a3f3eed6b.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20220330/f7f2ebb4ce20b9729578435ff70bfa50_9037585527228488046.png",
+      "normalized": true
+    },
+    "43": {
+      "file": "9c95c3527cf9a6f0e022dd7a.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/33cbf21075c22bc4cb77a4f9538721cd_7036897896353552957.png",
+      "normalized": true
+    },
+    "44": {
+      "file": "26d0bf816d8e3f0c6de1f66a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/8cd1c9d66f0adf4b34a7dfcf7715c99f_1064467135939485371.png",
+      "normalized": true
+    },
+    "45": {
+      "file": "0f1a2689dc022d4c9c02f6b2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/1556afa613e0cb0e8c8f93222ad504da_4646723101390558864.png",
+      "normalized": true
+    },
+    "46": {
+      "file": "837489a5c194f8dd45fa8906.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/3c110f9d0de63330f592ba922952d776_784803524970068534.png",
+      "normalized": true
+    },
+    "47": {
+      "file": "4480684d930973684511d23d.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/a5842417b7fc163a30730478e5b9866e_271693866523629665.png",
+      "normalized": true
+    },
+    "48": {
+      "file": "1f9bd3d8f535bb4a1d68cb82.png",
+      "source": "https://uploadstatic.hoyoverse.com/ys-obc/2020/12/02/75276545/51412e8eac12e197496ff1084e5d5ec3_5776117076522883069.png",
+      "normalized": true
+    },
+    "49": {
+      "file": "cde1960491968bb290d1ddb4.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/aac3fd2bb94c588f47cbd3d6b7669e39_1514342737996152009.png",
+      "normalized": true
+    },
+    "52": {
+      "file": "fd0ffb56280956f8aa476a6a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/4a11a7f98ed845d76765cb99da5f1e68_1066514311006332786.png",
+      "normalized": true
+    },
+    "53": {
+      "file": "b1582c7e9c4d548bb6475a72.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/2869f93c163c622baf8de4239b4ff8d8_818867552035681449.png",
+      "normalized": true
+    },
+    "54": {
+      "file": "eaf38a572beb0763616655e1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/71cffd628025a16813dfbb1337e5cfca_1933623048059295916.png",
+      "normalized": true
+    },
+    "55": {
+      "file": "b5cd104d6d132ba44f45af70.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/4cca7114e8db044283d84ed3b0b72b06_1934374751037927964.png",
+      "normalized": true
+    },
+    "56": {
+      "file": "042a02462b48458b40c87f69.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/6011c87e15abc4e57f71b0f50a946afa_1483629023516835786.png",
+      "normalized": true
+    },
+    "57": {
+      "file": "412906071c36697cf31d41b2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/38142ddcc6d6a3ff9aacf691bb7b97af_1370581243491830261.png",
+      "normalized": true
+    },
+    "58": {
+      "file": "1e0b4f39338c657978654b71.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/8d42ff5f7bdfb638bca30feb75856b76_6680181144106123256.png",
+      "normalized": true
+    },
+    "59": {
+      "file": "43007bca8a5b4a04c7293fc4.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/1fa215326de3094ac81f509479056809_5482169204620521279.png",
+      "normalized": true
+    },
+    "61": {
+      "file": "22219abbdacee996f8842a24.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/379f3acf5091d5c9bab5d238398ed74b_4043712974452324846.png",
+      "normalized": true
+    },
+    "62": {
+      "file": "aa3022602caba3db7b627819.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/a04fa1f0d9619196297357a33127095c_145682786689302400.png",
+      "normalized": true
+    },
+    "63": {
+      "file": "537791ee851bae8427f2569f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/723d15046c4bd70a5b319d81a0032428_8204759773213807472.png",
+      "normalized": true
+    },
+    "64": {
+      "file": "ba45e9a1915ef0d35d633965.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/80fb45f0539e8a30bebc49674f7d4624_4924044601209939106.png",
+      "normalized": true
+    },
+    "65": {
+      "file": "2cd805ce952d64591cdd35e2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/2eea1d45f075981e794ce94b9dd42d90_902447181522574846.png",
+      "normalized": true
+    },
+    "66": {
+      "file": "178c9bc0afacf105f077cbb5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/7fecf717382e3e3dd1b8daa54f47c5f5_4157324329260752726.png",
+      "normalized": true
+    },
+    "67": {
+      "file": "07cf1f999eb30174dd94fee9.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/072896865c1d1634503dbca012369498_1402896234865406861.png",
+      "normalized": true
+    },
+    "68": {
+      "file": "db7585713a5873667c2b584e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/41ee0524cb37842bafe7eaa41d0ccaaa_2326058668248220795.png",
+      "normalized": true
+    },
+    "69": {
+      "file": "45e5928efb785f5bd57ca0b0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250421/1fd1f9681b40a16e133636ef8e8cfd0c_5287207395842708659.png",
+      "normalized": true
+    },
+    "70": {
+      "file": "e44a191523435287778e108b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/670304cc9bdc9452ce3050042c51dd7e_4428820328534567979.png",
+      "normalized": true
+    },
+    "71": {
+      "file": "f37cc37ee3be34156bcb5d4a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/5de5e49116c2d2fa99d489dcfab076db_3634744626698504119.png",
+      "normalized": true
+    },
+    "72": {
+      "file": "10de9fcaaa8b3f72086a1f98.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/2b8f481203d5190f488e3605570a4b75_7912786785352362786.png",
+      "normalized": true
+    },
+    "73": {
+      "file": "213c4455b1fb3219d733a9fa.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/b9198b1e870294886a6157aa11a69e39_8468795986776894653.png",
+      "normalized": true
+    },
+    "74": {
+      "file": "88a7f9f070fdb00f91f25dd5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/7200f7e1f2125fbd514594a932a7e4e4_8310761691440542276.png",
+      "normalized": true
+    },
+    "75": {
+      "file": "bb0092e90fd6e66febc90747.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/cde38783c3e5e6e82c67d680daffcc3a_8813351891392548690.png",
+      "normalized": true
+    },
+    "76": {
+      "file": "61be444552756d15d45b1f48.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/b1fabbc5df8d14073a838f982a7459bd_3780594778072327393.png",
+      "normalized": true
+    },
+    "77": {
+      "file": "59adc9ce0641cffd3ddff816.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/aeacbcc6ad46920a65f5300f0514fbdd_8228998968394817192.png",
+      "normalized": true
+    },
+    "78": {
+      "file": "c9f89e02078733ff20df2610.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/d1e33c9e6607ee32779618bfdb3dc719_4584440559350948910.png",
+      "normalized": true
+    },
+    "79": {
+      "file": "b5cd104d6d132ba44f45af70.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/4cca7114e8db044283d84ed3b0b72b06_3013383440599720966.png",
+      "normalized": true
+    },
+    "80": {
+      "file": "fc7dfe37cb8c25a882318a77.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/6d09b837e25086a0796e4b9142888634_2908890532103113308.png",
+      "normalized": true
+    },
+    "81": {
+      "file": "32ab60be0a41365130b06bf7.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/d46910e7cdebb011cc107aa088a3df69_887321789543977894.png",
+      "normalized": true
+    },
+    "82": {
+      "file": "92e6f84f281c4b233921b846.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/3a732937101a7e419b4b1c5a29de6d34_819661314868702771.png",
+      "normalized": true
+    },
+    "83": {
+      "file": "567ad4815f33556843b6f9e8.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/5be12fc5fcf63867e05f6544e392148c_938345218823235299.png",
+      "normalized": true
+    },
+    "85": {
+      "file": "e666a08ea8870693ae4b7315.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/1388ed089e9dd98c3427f3c5b3868d29_9194471507104123976.png",
+      "normalized": true
+    },
+    "87": {
+      "file": "91319ce65f688ecfd7fe81e3.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/818d1eaf8b5193ad31dc191044595d15_6145388231486910478.png",
+      "normalized": true
+    },
+    "90": {
+      "file": "c01a09fa2eceb073f428e58c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/621ef976ab2ea278ad1a9371ad845eea_2155132189350895110.png",
+      "normalized": true
+    },
+    "91": {
+      "file": "ef288299afcad0ce968174bd.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/afb17f6ad50d8b33cd503e1390527ce8_6283032796221356535.png",
+      "normalized": true
+    },
+    "92": {
+      "file": "93a93861daa0531b0293804b.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/5cb9b715be7356eddae0d8aa197d4673_8475728651207738476.png",
+      "normalized": true
+    },
+    "93": {
+      "file": "3a73e5cf65c2cb8f30220744.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/11f060b9411797f623057a93598998a7_1129068969993264323.png",
+      "normalized": true
+    },
+    "94": {
+      "file": "ccc8c612faf3e9d4df9f9017.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/2100d4b4cc447908da0119057bc17ba6_9022240694827521309.png",
+      "normalized": true
+    },
+    "111": {
+      "file": "ca23c1419c4d1655a4f8ba05.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/9ad8f14184a36fc8b80fc1b63cd28c4f_4288835930251273654.png",
+      "normalized": true
+    },
+    "112": {
+      "file": "ce144ca44ab90823b35835d5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/32e242252b3acd74ff0146a91ac21d35_2787828669704586562.png",
+      "normalized": true
+    },
+    "114": {
+      "file": "7e6044c2e2bd1c75ff3ad952.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/a9f458cf7ba149ec659aabb581050a0b_766781731981267833.png",
+      "normalized": true
+    },
+    "115": {
+      "file": "763fa59ba14b781d873c215a.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/b99807ea1b34d21c3fa4fa74f57a25e3_1998878996251730722.png",
+      "normalized": true
+    },
+    "116": {
+      "file": "ad8046d8d7b13f9ed1ac5958.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/11307a34068f026989b56c0539fad37f_2196812100248598086.png",
+      "normalized": true
+    },
+    "121": {
+      "file": "f50c3e139c7127a1ce0eeeb8.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/1a7294c6581ef00d0eb0c9cf7929f288_3896004683166534424.png",
+      "normalized": true
+    },
+    "122": {
+      "file": "b3b320a55328cbeb2160fa83.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/e01bf2dd86cd24121b1f09285f7304d8_2830373650601356948.png",
+      "normalized": true
+    },
+    "123": {
+      "file": "e971f388690d5f19aa4b9785.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/61e2b712ded55ed5dd1d438a87e52efb_381487749068331365.png",
+      "normalized": true
+    },
+    "124": {
+      "file": "af6cd7fbfc69dc49e48ce9f6.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/7c072e0281e39ca93198c7e8461c3ebd_9100116309988175626.png",
+      "normalized": true
+    },
+    "125": {
+      "file": "62519e0b1bf88726d216ed74.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/d8374d19da0b808d6349dd4e7e614cb3_1238085734338144926.png",
+      "normalized": true
+    },
+    "126": {
+      "file": "ea17f1ff48b859ca7c749aa4.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/3774818f576e9ac0b0c22db53db06236_3117052274833919637.png",
+      "normalized": true
+    },
+    "127": {
+      "file": "9dd789c4bf75bb8bff13fcd5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/cb0d79765ac1b39571d2e8d09e24825c_572899893604837928.png",
+      "normalized": true
+    },
+    "128": {
+      "file": "f8b97e34db0a7938b2d8905c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c32b2bd632f7d486e77b891cd605ce72_4798107996554298047.png",
+      "normalized": true
+    },
+    "129": {
+      "file": "407b9c7bbef513edb46c7731.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250424/85e526881a5e9729910ae4fdcfa490fe_3085184466534430280.png",
+      "normalized": true
+    },
+    "130": {
+      "file": "3caf2a185af1cbb2f738894e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/2b934f219e94c7698645462d4a258ac3_3789345521064785644.png",
+      "normalized": true
+    },
+    "132": {
+      "file": "860a637edd1ff40f98f604e0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/60ece7806e6719b01952f254c890b7b9_4790361024772943301.png",
+      "normalized": true
+    },
+    "133": {
+      "file": "00ad06f194b8f81dd87b9a36.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/ef9f64d70a3ecd050081462074df8eee_1655539416631418506.png",
+      "normalized": true
+    },
+    "134": {
+      "file": "a40b24655e2b086a71ef4b6c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/eacd13f03d102a99b7a6eec8ac661d14_4188581641073751645.png",
+      "normalized": true
+    },
+    "135": {
+      "file": "cc70f72d9c8e6a8c62341b80.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/56b66daa2ff7410effa1dac286b73fc8_2962215805799656346.png",
+      "normalized": true
+    },
+    "136": {
+      "file": "6a514e83413d26ca4f934c79.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/5c92f11d0c19f68e88d22bb514c723c8_6326016961560809694.png",
+      "normalized": true
+    },
+    "137": {
+      "file": "367b88117b4dbf61503d60cf.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c49c98db09c383e7e3b2ff5e14747245_5067127146012543756.png",
+      "normalized": true
+    },
+    "138": {
+      "file": "a7790ec771e2850e00faa3b4.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/0ef563535b303473526cfdbf47c306a6_2315560299309248731.png",
+      "normalized": true
+    },
+    "139": {
+      "file": "7ca1145eb2529b0b22d48ea9.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/a2c6221dbea855dd7f2cc24679d59dae_4732534093213046672.png",
+      "normalized": true
+    },
+    "140": {
+      "file": "0cb563ee9f937ac7f2209c82.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250616/5da3e49853b5d2188ff4bd6b302ecaa1_4526547052916822390.png",
+      "normalized": true
+    },
+    "141": {
+      "file": "4a453ba5beca8c6454e3573e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/d564ff58c9b0cabb7ca22c3dd54b7458_1474302776270985473.png",
+      "normalized": true
+    },
+    "142": {
+      "file": "14fb563f7b8bf5daa0743cb2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/8d7dd881ea24a9443257883fb7bf14b3_7659258338215423698.png",
+      "normalized": true
+    },
+    "144": {
+      "file": "6003c59ad50fed465babf827.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/b3423f0f8f55addf6864bd754a9d0ea7_2067263683194510643.png",
+      "normalized": true
+    },
+    "145": {
+      "file": "b495ed4a897aa7fe56d71b3b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c848513522526506351f5907aafea3cf_1690282153534121910.png",
+      "normalized": true
+    },
+    "146": {
+      "file": "14cffc0a8e10240cafe9e27e.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/d1eec12be2e4227eb49e54427c2c42c5_2241579741503984215.png",
+      "normalized": true
+    },
+    "147": {
+      "file": "6f4688cab86d4e63f00c44a7.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/5bc04f6de3110c0fad4ebfc7ed1db8ca_6311678346670887694.png",
+      "normalized": true
+    },
+    "148": {
+      "file": "a82fea0dfadcc42b1568df79.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/eab76ba3546da5b1b7613c88e3562ac0_8947885709978999087.png",
+      "normalized": true
+    },
+    "149": {
+      "file": "c89953019ac5b9654a7920c5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/5555aea9c2c5950e337d622f379d076a_1048575676233381481.png",
+      "normalized": true
+    },
+    "150": {
+      "file": "5b91cd3aa23e996a4dff8780.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/66611a5a19595e3cda558678b09e68a3_8993941676540782669.png",
+      "normalized": true
+    },
+    "151": {
+      "file": "09ad751b31fccefa1afc59a3.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/cfd204e126a140b370a7b5bc3d983dfd_2825716321468823077.png",
+      "normalized": true
+    },
+    "153": {
+      "file": "ecce78b7658239ce62271eda.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/7a961201507130aafc29bd1c2d653805_8658623087097022319.png",
+      "normalized": true
+    },
+    "154": {
+      "file": "da110f8cf3ee4df763d49c61.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/3a8e4a03a49bae0a6cbab041c69fa282_5293688420901461881.png",
+      "normalized": true
+    },
+    "155": {
+      "file": "4b123e2f62b8f36631201ab6.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c6a164186609adf7c5f5a70b7ee7c001_3907409464962528862.png",
+      "normalized": true
+    },
+    "156": {
+      "file": "bef90fc3a33bca61dc1789cb.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/0ebe6d2f65fb5cc5ed4046a01a68dda9_7334983767356242405.png",
+      "normalized": true
+    },
+    "157": {
+      "file": "64d65c161d2abecbb9fa7dc9.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/4a60a4d39bfc99a6ea3f7830cfeaa492_4362267814991410333.png",
+      "normalized": true
+    },
+    "158": {
+      "file": "0fc22a8f59a795f3601d99f0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/a6a52c8f2737633f740a73baaf88a672_5027982364564276584.png",
+      "normalized": true
+    },
+    "159": {
+      "file": "056019b1fc505e04d8964631.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/2bf4ac8cb97a33df5b7d615046e13ad6_4658689920972908858.png",
+      "normalized": true
+    },
+    "160": {
+      "file": "239c21f069f8f282f8fc908d.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/fe24f3f4a006b643db66d94ab6699292_7138432858176083519.png",
+      "normalized": true
+    },
+    "161": {
+      "file": "6f6cd099900213e9db2064c0.png",
+      "source": "https://act.hoyoverse.com/map_manage/20220826/aa83f2e70bcc0a0d69998f52b97b07d4_6511257378598580635.png",
+      "normalized": true
+    },
+    "162": {
+      "file": "423dea790949c4fd1ca9abf1.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/1c4dd7692a34154dca818014931903d2_3268659946357391207.png",
+      "normalized": true
+    },
+    "163": {
+      "file": "0aa537cde36ed5e485c256f1.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/0dac79cd68e374c60be673fef82e0804_172650782223650192.png",
+      "normalized": true
+    },
+    "164": {
+      "file": "41ada604615266c33c78fed7.png",
+      "source": "https://act.hoyoverse.com/map_manage/20220826/b71fabe5cae6c8e8e1412121b4c28c89_1413246670718980593.png",
+      "normalized": true
+    },
+    "165": {
+      "file": "aa697aca1ed897094c38c6f8.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/d652bfddea0f3d250e6a6f54731ad579_2692331837360997427.png",
+      "normalized": true
+    },
+    "166": {
+      "file": "2ee5e82399cdcfb31847c12d.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210428/e1cf72c72c13c9e0d69e90acb8fa424b_4901939395745895580.png",
+      "normalized": true
+    },
+    "167": {
+      "file": "88a7f9f070fdb00f91f25dd5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/7200f7e1f2125fbd514594a932a7e4e4_5919526869501196996.png",
+      "normalized": true
+    },
+    "168": {
+      "file": "159164d056ddd9ac646939ab.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/2d2a228c04dbdd7d3b544f1acd2ecc08_8249547580628994674.png",
+      "normalized": true
+    },
+    "169": {
+      "file": "b6042603dd1e43d8e05ead29.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/3a602ef72fe5e7b5c6a578ab2b221a61_8599296668138501956.png",
+      "normalized": true
+    },
+    "171": {
+      "file": "59825dbb42527cc2f84eba82.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c75faa7e69603d4846f8c851f24db23a_305634667959383790.png",
+      "normalized": true
+    },
+    "172": {
+      "file": "0f30c4d476b84f9a463f3c48.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/9cee1c61743200ad2e5cfcb0ab74fe2e_244390305278728347.png",
+      "normalized": true
+    },
+    "174": {
+      "file": "607e43f15b65f53190cdbc6f.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/1dc0ee52d9cda21ee93f2a614cc4e7d5_2645877355594596625.png",
+      "normalized": true
+    },
+    "175": {
+      "file": "6cda0b1c6c21311fb985f35a.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/d5366651e37216c0b04364885f49bb97_1320217938010981526.png",
+      "normalized": true
+    },
+    "176": {
+      "file": "c4f3ed7de49b9a49edce8650.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/c088b08ec88d7cb3ced7174d1dc72f84_3074480957578620728.png",
+      "normalized": true
+    },
+    "177": {
+      "file": "76a9fb0c405bdf2df96e9d61.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/2cee66046053502575a54713c194c798_1584638316016579685.png",
+      "normalized": true
+    },
+    "178": {
+      "file": "249a62a06dadbc26230b4840.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/e582f7e975c4c84ac2fb865ff0a7f95a_1123915464075413340.png",
+      "normalized": true
+    },
+    "179": {
+      "file": "96ab4e3d4c243d356b28edd2.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/22a0195823430698f10ee20efec9cb82_8953337460180948933.png",
+      "normalized": true
+    },
+    "180": {
+      "file": "b0dc7641624c746b15c0a05b.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/835dbbbae062ff7eba044b98573ebf48_98350028769762390.png",
+      "normalized": true
+    },
+    "181": {
+      "file": "00d92aec975ee44f1e989a9c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/88aea838c4b0399b586ec26d335be769_203048905490725822.png",
+      "normalized": true
+    },
+    "182": {
+      "file": "540ce72d7bb375254b8e4815.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20220323/59f478fa51c4921bca9271ac48aa1360_698379360797429355.png",
+      "normalized": true
+    },
+    "183": {
+      "file": "d64beb1ce4b67f4e2511ba68.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/8a32a7cd0eba04e20171f5165b0fa6be_7281605988518805492.png",
+      "normalized": true
+    },
+    "184": {
+      "file": "55ea09b254d36a3c880a4705.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240914/cc1e96c2d4e21042b2f785ef94e92ee8_2831605780572156833.png",
+      "normalized": true
+    },
+    "185": {
+      "file": "adc1c3d0e8f08de668edd931.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/8d7f812a78ce99f1bd30de5546c9f2db_7801070263792911718.png",
+      "normalized": true
+    },
+    "187": {
+      "file": "7c751324edc88020dad76f59.png",
+      "source": "https://act.hoyoverse.com/map_manage/20231031/6fea28ba75798c9842d8c628552138f1_6939284778296288798.png",
+      "normalized": true
+    },
+    "188": {
+      "file": "989e95f98275ff086dbb91c0.png",
+      "source": "https://act.hoyoverse.com/map_manage/20231103/661767770dce59f7f529c7b48343cd2c_2039485525285646459.png",
+      "normalized": true
+    },
+    "189": {
+      "file": "f423b100f17a05f58a28dc92.png",
+      "source": "https://act.hoyoverse.com/map_manage/20231031/30e7f103d83fe8f6302c7a500e2f8625_1786136082339011108.png",
+      "normalized": true
+    },
+    "190": {
+      "file": "73d55fa6873fe4b5135fd612.png",
+      "source": "https://act.hoyoverse.com/map_manage/20220826/6db2133bf163989dbff9c6a1e0c814a0_7631310718225262758.png",
+      "normalized": true
+    },
+    "192": {
+      "file": "1740b91b590654afa6f40301.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/bb6b48a4636228e836995740bfc773b1_138319309918598142.png",
+      "normalized": true
+    },
+    "194": {
+      "file": "102e07488b21f83068ed07d3.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/efa4a3c382a2d54e53bc2cfd3882467e_7341343507830423476.png",
+      "normalized": true
+    },
+    "195": {
+      "file": "2314d5e18a4c6e72d002bd9f.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/68c10379d6ba6e79e208e344446c7768_6176828316143514772.png",
+      "normalized": true
+    },
+    "196": {
+      "file": "875cdc9e2af3eb39155075a0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/90aecbe46757fbfd48e4f1ad45b8cd36_6180697101418497364.png",
+      "normalized": true
+    },
+    "197": {
+      "file": "26f11eaa9ee77cc9e04fd6ed.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/35fe75719656d2d9c843815babad800f_8376266299451316547.png",
+      "normalized": true
+    },
+    "198": {
+      "file": "7dcb17843ba2cf1df704d0e4.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/3616d48b8b33a756d38cccbea09bab00_928051970547517479.png",
+      "normalized": true
+    },
+    "199": {
+      "file": "de67c74206fabce81eb510b8.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/e77f1753304d223563ec8ca6178ba2ca_2565237004665295913.png",
+      "normalized": true
+    },
+    "200": {
+      "file": "be3251ae30286e446874b7e2.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/3265b60ff956eaecd77f4f163f7c0069_3681838352049062721.png",
+      "normalized": true
+    },
+    "201": {
+      "file": "3d19adea5cc0c7e62f2fbafa.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/0587e59a906ca0a0e934578449acba16_3864263319042430157.png",
+      "normalized": true
+    },
+    "202": {
+      "file": "547557a0b12b76fe36943d50.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/3248ac5eba1d96d5faa314a1404b9ac3_1470715109368767855.png",
+      "normalized": true
+    },
+    "203": {
+      "file": "6677fce87bd6f131ab0000a6.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/2faa6223ef18cbd5e11ff6fad5f015bd_1712007595129691357.png",
+      "normalized": true
+    },
+    "204": {
+      "file": "89947c5b484476b5d17d4a67.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/ca9d073b00bb9ffae6c973290e9fa00d_3247338467769357796.png",
+      "normalized": true
+    },
+    "205": {
+      "file": "ade9864bafc81e1f5731482b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/6c270f45b9ba4ed9066953ed5d5ab346_1039172534050133171.png",
+      "normalized": true
+    },
+    "208": {
+      "file": "cb0c87cefbe82437cd1ebce4.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/96d300779cb9e91f6d44fd08d108b5f7_5787091855068455436.png",
+      "normalized": true
+    },
+    "209": {
+      "file": "95e783c857ac8bf00fc16209.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/20a85263633526cab2a0427c5b4781bc_3222342761946715299.png",
+      "normalized": true
+    },
+    "210": {
+      "file": "6cd72057393266cbdba03b49.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/596c028652f0797454c80c8c2e57856f_2639242042836509216.png",
+      "normalized": true
+    },
+    "211": {
+      "file": "68e66c9c273a1c3ecc8b76d5.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/64fff4cdadf35e416005ee40d544ad0e_3318686934648755140.png",
+      "normalized": true
+    },
+    "212": {
+      "file": "da128b3cf29c20c46dbb10fe.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/d66c9cf198c8e55e03cb931e3055c28c_6885718791560199581.png",
+      "normalized": true
+    },
+    "213": {
+      "file": "1f9bd3d8f535bb4a1d68cb82.png",
+      "source": "https://uploadstatic.hoyoverse.com/ys-obc/2021/07/07/75276545/502c68cdf9cefa292d741c9858fdddc4_2376516498822271718.png",
+      "normalized": true
+    },
+    "214": {
+      "file": "0bdf2f874b3f914d1a86bbe7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/188d967c0d7e7bd4d25ce25c627ce6c8_8409004718573054477.png",
+      "normalized": true
+    },
+    "215": {
+      "file": "9a1772fb937c554569c3a5bc.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/d5615db318276d109561c0ac0f7959e3_2519597510484609283.png",
+      "normalized": true
+    },
+    "216": {
+      "file": "759f832b87366f2fb482edf0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/ac173ae788e163ae6f1bf7926aeddbeb_9155164483060339219.png",
+      "normalized": true
+    },
+    "217": {
+      "file": "6baf5b7d724741f8a136e3a9.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/874c4e4e7f55c4965a4142507d940d95_9119813548978200507.png",
+      "normalized": true
+    },
+    "218": {
+      "file": "15731701a0d49c194337cacc.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/6cf7ac4eca8ccf728dbd7098660392d6_5323825128197191982.png",
+      "normalized": true
+    },
+    "219": {
+      "file": "942082e225bbcdf8572897bb.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/e5d774d916a14823b9a4b991a625b79b_2729072083820019308.png",
+      "normalized": true
+    },
+    "220": {
+      "file": "1af294e35fa24e82dd623b78.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/50dd92c679dd3ba324f47db70824dab6_1782566493819755990.png",
+      "normalized": true
+    },
+    "221": {
+      "file": "055e5ccaddcf6db69240c6f2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240926/4a8c1a3622c155a3e29c438b4b21e6d9_5478740390101492054.png",
+      "normalized": true
+    },
+    "222": {
+      "file": "a604a4e2ff0f967c54aaeafb.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260720/ad1905e2105b180a625899a92b7e4fe6_8657960402183043860.png",
+      "normalized": true
+    },
+    "223": {
+      "file": "3f11eea448914a0781953fc6.png",
+      "source": "https://act.hoyoverse.com/map_manage/20220826/1febfc70f6327c93149c0583c516acdf_8128863759798635357.png",
+      "normalized": true
+    },
+    "224": {
+      "file": "0f30c4d476b84f9a463f3c48.png",
+      "source": "https://act.hoyoverse.com/map_manage/20220826/9cee1c61743200ad2e5cfcb0ab74fe2e_4171622996361539631.png",
+      "normalized": true
+    },
+    "225": {
+      "file": "307c28b8a7bcfbc2b6adfba0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/a91721d80a2f59b3ad1d93b6a837d5b3_730888552419890466.png",
+      "normalized": true
+    },
+    "226": {
+      "file": "418183865ee4569e38dcd3ee.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/b75554a86191b22497f451b9b738bd31_834190610169643162.png",
+      "normalized": true
+    },
+    "227": {
+      "file": "12f36b76d1b4b59c898aea0e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/58ff5b695da772c331b7273998e531fc_7175284001296412501.png",
+      "normalized": true
+    },
+    "228": {
+      "file": "b857885f18daa3e022897c8b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/8930ad79749f51735d5588ef97f32872_5458759649545258349.png",
+      "normalized": true
+    },
+    "229": {
+      "file": "9ec00224e483aebf33e40648.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/5040cfaebe2b668afe4d67560ebd93b2_5703374885536815917.png",
+      "normalized": true
+    },
+    "230": {
+      "file": "3cdda87a1a0b9e3e85ebedfe.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c377be8b2a82e263fa273e881f0891a4_4024033732947496711.png",
+      "normalized": true
+    },
+    "231": {
+      "file": "dc564b51950e1aad3bff0345.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/cca73ff542eb5d96fe631aad5df42f41_4837142277292180726.png",
+      "normalized": true
+    },
+    "233": {
+      "file": "cdb9f962768b68e4408fa0be.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/c73727c8c2154882fec62e362a5cefc2_881834034736659587.png",
+      "normalized": true
+    },
+    "234": {
+      "file": "20f72eb8f50dae2aedf17011.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/cf722ef03eb80706bbcf58ae8d1b7dc0_2554960257016362031.png",
+      "normalized": true
+    },
+    "235": {
+      "file": "1ba281c1db83e6d31ef16146.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/39e4e58062fc81109a2284a0f7dba7e7_8964791849987182837.png",
+      "normalized": true
+    },
+    "236": {
+      "file": "65564f57979522e4c7b0c32d.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/549223649c9505ac954e544a2d1ad341_6851563111274874862.png",
+      "normalized": true
+    },
+    "237": {
+      "file": "adc66761f01e8402288cfd73.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/707349e7b91298d9cda04d72411ac518_8683061829125421936.png",
+      "normalized": true
+    },
+    "238": {
+      "file": "a67ed9b09d9d82178403acdf.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/da1383e42e316097e81720215233b21d_9205406583193138517.png",
+      "normalized": true
+    },
+    "239": {
+      "file": "cc31f6d10e82992ba2416a4b.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/c96d759c9c72a758de3b30dde1e54305_2119840768866267779.png",
+      "normalized": true
+    },
+    "240": {
+      "file": "eaacf71900fe4105648e53bf.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/ca977ea3a679616cc5199fc28adffedc_6485688839503590856.png",
+      "normalized": true
+    },
+    "241": {
+      "file": "249892c0a61ec9a987217815.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/c4285c53101856d43ec8d5ce83b0773a_107180867963120732.png",
+      "normalized": true
+    },
+    "242": {
+      "file": "ed7ea4a66d9055a066e13ba1.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/d79d8099ab913f885308563ed6cc69a6_4269394419088844613.png",
+      "normalized": true
+    },
+    "243": {
+      "file": "524dbfd4977fc0eeca2fe01f.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/c493dfc7555d3e562cf00f96c76da732_6998816360214347886.png",
+      "normalized": true
+    },
+    "244": {
+      "file": "d41a1b466c44113917d3eeba.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/3e65aa27fd314b71d4ad474b4938dd7d_431307562930690261.png",
+      "normalized": true
+    },
+    "245": {
+      "file": "cc85f6e65305ea3ebeb7c6d0.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/177f71ebcb203218e56849a0977253ea_5779874958912098707.png",
+      "normalized": true
+    },
+    "246": {
+      "file": "a273eb2f25d1782bf2bf3a2b.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/652e137f1b983b8b2e79b8a99c89d9ee_1087966765173339890.png",
+      "normalized": true
+    },
+    "247": {
+      "file": "d765db058a6e37864ce46cbb.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/1c092bc85c52fc86aca152f6694f1a0e_6867688196252309931.png",
+      "normalized": true
+    },
+    "248": {
+      "file": "65ae91208e66d7e1045a61d0.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/cd36a883aa3fbe95e8c67e52dcaca7d2_6579274992395941390.png",
+      "normalized": true
+    },
+    "249": {
+      "file": "3627a6abd26c49de2d29fd7b.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/9f26c3dfe3c28c9d2dcb8e3465acd863_5488722030313993481.png",
+      "normalized": true
+    },
+    "250": {
+      "file": "b721ff6cf88253613f8ce3d9.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/f7f203299d5fd0e11094ba5f9fa882e5_3020637751506460112.png",
+      "normalized": true
+    },
+    "251": {
+      "file": "f2b8bbf4d1679b189e3d85bc.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/4d081837e56ebd43c0879666130dfebe_3502137763619263629.png",
+      "normalized": true
+    },
+    "252": {
+      "file": "f79dda78d7da3993dd283e2d.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/29dbdc379c07bbb0319b19bcb5146d7d_7008418784153823631.png",
+      "normalized": true
+    },
+    "253": {
+      "file": "2da7b78728b0844d9b036ce0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/05e613fe8b80887e89afae48006a92bd_2289963123084421151.png",
+      "normalized": true
+    },
+    "254": {
+      "file": "92472ef97d0ad0774e85e5e2.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/069ad351743be8c58f332abd1cfce529_1026967221339384983.png",
+      "normalized": true
+    },
+    "256": {
+      "file": "4c5df13255ee0ae2f2711325.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20210808/ad6e71478b5ad0ecb0dce7dd3c9bf3fb_2249253954710993775.png",
+      "normalized": true
+    },
+    "257": {
+      "file": "718f99192cf6c12fc9b388b2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/620ee858dffb831f74cbd4522236351d_6967762446586904833.png",
+      "normalized": true
+    },
+    "258": {
+      "file": "274d8b4d48e47b8fe13e3f79.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/adb9d067dae8e573a5472f2b36f06785_4641665512625049581.png",
+      "normalized": true
+    },
+    "259": {
+      "file": "86a34af37395240ae69ce968.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/d34fe9ea58c32af9735d6b2f3b3b3bb0_2598597442135880953.png",
+      "normalized": true
+    },
+    "260": {
+      "file": "a7c1d3028dab1618b0f23deb.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/a8afef0151be4154f67d6f06e6bd6473_3658950051407204765.png",
+      "normalized": true
+    },
+    "261": {
+      "file": "31a741880d69cac6481f84db.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/052bbb288d4f3245166908367aa8ccd8_465260317346550977.png",
+      "normalized": true
+    },
+    "262": {
+      "file": "63228a8eee49a2ad34112c9e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/0a993ad85b491d565d6655dd443a8256_2413612559809578078.png",
+      "normalized": true
+    },
+    "263": {
+      "file": "8230c8d86c4a4b22167ca88a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/e97b3ee0cb14386686f7f4fbf3404dc6_82469556630874536.png",
+      "normalized": true
+    },
+    "264": {
+      "file": "4a98490704e1b9d420c67eae.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/e10ac752fe5e2215f45a21cd2863ddf8_6374146952153243733.png",
+      "normalized": true
+    },
+    "265": {
+      "file": "19d7681ecd4122d86fcf3e5c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/9acda9271519df1eefad7cce639d8f9c_3977184420757640110.png",
+      "normalized": true
+    },
+    "266": {
+      "file": "8b43cfd9602f89755f82cbbd.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/d0e3567f41bf6daefe493724529ecd1f_1780137695674011283.png",
+      "normalized": true
+    },
+    "267": {
+      "file": "e48738ff73bcb012a76a9c98.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/67bfda94a4957b45fff153664f237536_6145388231486910478.png",
+      "normalized": true
+    },
+    "268": {
+      "file": "bb73be11d358bc9f18f8b403.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/2bf327755835d01305935aca01805ce0_4656951648208070997.png",
+      "normalized": true
+    },
+    "269": {
+      "file": "2d51e24b1070b150d1904715.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/a883a243fe84f9f7be605b713ece1273_7582172183824672745.png",
+      "normalized": true
+    },
+    "270": {
+      "file": "8a77f415a82e1036096bc243.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/be2f22c930e6c16545e33394bc4fd1d4_3632802436416063082.png",
+      "normalized": true
+    },
+    "271": {
+      "file": "63e0ccc462a6a1bd9ececb88.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230614/d198bd000656e3706f37de9ecd404473_7342790474817979000.png",
+      "normalized": true
+    },
+    "274": {
+      "file": "872e2d06d9165d075ac7bd70.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/f75074efddb7dd9ec11b27d156d8afed_2279001769424594831.png",
+      "normalized": true
+    },
+    "275": {
+      "file": "d7e550567b3e088383532ea2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/b428bff11cd507adc2e7ae1d94af5cea_230857489299309238.png",
+      "normalized": true
+    },
+    "276": {
+      "file": "aaf6e08207190966b4f44278.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/5741c52993197dd83b00258d946ae9a6_8918294494064387368.png",
+      "normalized": true
+    },
+    "277": {
+      "file": "3b3284d3727334f168a4571f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/6d995c277ab25aec751e08ebd49857e6_1554953540826987695.png",
+      "normalized": true
+    },
+    "278": {
+      "file": "6b5fce99138f9bd8ef10559d.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20211021/8269127f7b4cc78702a3917ef5c41012_3267338587770624131.png",
+      "normalized": true
+    },
+    "279": {
+      "file": "d2cd45cc0a519539e99c859a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/2cce11c0e126a3bf4ca906870d697599_6394160973122305336.png",
+      "normalized": true
+    },
+    "280": {
+      "file": "9bc63c7105364a495d6a2e21.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/8bb56d747c5dc4e23e4e34e2b3f51ef0_6782811614395715642.png",
+      "normalized": true
+    },
+    "281": {
+      "file": "d73a456e4ccd966c19351c27.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/fef558ca3ef966da3bdd282b6fc7383a_426345370934898854.png",
+      "normalized": true
+    },
+    "282": {
+      "file": "e21cc5885e1f85964ebbb8b1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/636c4fa8b8c4fea767bba7545cb2979a_4971014212463916648.png",
+      "normalized": true
+    },
+    "283": {
+      "file": "20cf22b3b9dcc6a8e0aab6fd.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/0d445a0511f7b576e4695b6a2b4c6124_5670276867952398389.png",
+      "normalized": true
+    },
+    "284": {
+      "file": "b595551cc3515e9255c39e1d.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c5a317260697c3f5998abfa7d9594ff7_1961559856276500320.png",
+      "normalized": true
+    },
+    "285": {
+      "file": "0897cef275e62df71369385b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/64721a62ad0bd3c87723b80296ba4216_7457610476030742958.png",
+      "normalized": true
+    },
+    "286": {
+      "file": "2ec66202888d147e77116356.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/fe527be8d7e68312579485e3d22ecdf0_1317747888657826486.png",
+      "normalized": true
+    },
+    "287": {
+      "file": "6c8771ae8aca94600903c2bd.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/d6279980121d76f31054e1025940cb54_177887402954595404.png",
+      "normalized": true
+    },
+    "288": {
+      "file": "1a8e735d658792ddf12f1447.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/46d2c9ea1c14d0696d8d839d10a3a8af_6124984879101848794.png",
+      "normalized": true
+    },
+    "289": {
+      "file": "c733c421b918679a86955934.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/274c3221ec11668b8b9340d3c5cca7de_1194260709711313948.png",
+      "normalized": true
+    },
+    "290": {
+      "file": "34e886ad9d0d311630386bbe.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/b5292396d48ace0c8e3b167f446054ce_7857771747303950925.png",
+      "normalized": true
+    },
+    "291": {
+      "file": "2a9f748e741c0ac15419ac50.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c38b822574496babdb104d136f8db65e_3796953350578423316.png",
+      "normalized": true
+    },
+    "292": {
+      "file": "41e196e4bc1455f55458082e.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/0d6fb506b7addb1b561824cae3a03d72_6825078978261833748.png",
+      "normalized": true
+    },
+    "293": {
+      "file": "bc6f85d2b521646d363d23da.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/b2c34295698bf86f7d54bc4e673b9b11_530129903251079427.png",
+      "normalized": true
+    },
+    "294": {
+      "file": "a86f7779c31a7fbcfd5ae4fd.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20211021/4fd734405c9100e83f3dc1009707eafa_1569735715519010305.png",
+      "normalized": true
+    },
+    "295": {
+      "file": "5759e4183c1d08852c044aa8.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/fdaef46f7d7bda53a75552cd91e84add_8889556744159090795.png",
+      "normalized": true
+    },
+    "296": {
+      "file": "d0e248eb272e32b817677574.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/4b1a29183d0ac1a267ba4a8a64db5f6b_5091052195206844315.png",
+      "normalized": true
+    },
+    "297": {
+      "file": "e8dfc2ee0c5951d2f67ae277.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20211021/c3674a442c4d636ac5321e0e6714544a_5422145187642381198.png",
+      "normalized": true
+    },
+    "298": {
+      "file": "3859cf532fbd0c4deb582d31.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/79533c71e8ea286a803acbd343852d58_9218208595881978151.png",
+      "normalized": true
+    },
+    "299": {
+      "file": "4b791e09d4b744699b8907ea.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/273f77cfd49e0ff2efa09ed5013fdc07_4051982333235704208.png",
+      "normalized": true
+    },
+    "300": {
+      "file": "a2bc8b5a792606abe6c21cb6.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20211022/32add73120bf53b4afe17e5a130497ee_7731060857774575975.png",
+      "normalized": true
+    },
+    "301": {
+      "file": "9f81deabf016364745cf0df0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/abf57f467b7c9404b3e47f00fcf3813c_157108456459849289.png",
+      "normalized": true
+    },
+    "302": {
+      "file": "63f6059d4013656a36a3d77e.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20211022/7db95558e022ddfc3325d04e2b719090_2507081675898911381.png",
+      "normalized": true
+    },
+    "303": {
+      "file": "7eb822c591d0ef82f929ef21.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20211022/e6d9141344fc5cd6a428a9b30863ab3c_3170222518531850850.png",
+      "normalized": true
+    },
+    "304": {
+      "file": "6c06d3f2a2928a1a3d287346.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20211022/dd7a0fd142d9cfdf909a37848a543866_5593844105387921823.png",
+      "normalized": true
+    },
+    "305": {
+      "file": "b82da057aca595bafaada46f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/4e89c1d80910910168943c8f52ea3192_1467509659906622760.png",
+      "normalized": true
+    },
+    "306": {
+      "file": "0cad2502df187df62ec4872d.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20211022/eb784ff2c029a2a8e00042439182e987_116002372062631549.png",
+      "normalized": true
+    },
+    "307": {
+      "file": "926a9090269e206408c2f4c8.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/2cd26ac121b7b3a6ed853da079eb2da3_6211420679554943149.png",
+      "normalized": true
+    },
+    "308": {
+      "file": "cca6a92dffea5f07443ec8dd.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20211022/f560baf3d9f784eae6d8ac746d57d142_6694591620657962698.png",
+      "normalized": true
+    },
+    "309": {
+      "file": "11555607f28e11c82c85d1ff.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20211022/aef221523179cc09308c20cbb2ef1393_5989368574714544698.png",
+      "normalized": true
+    },
+    "310": {
+      "file": "33b8e59b1013c35e5d0665ec.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/ce123e8787b37d7905616190da192a97_6800133382960324945.png",
+      "normalized": true
+    },
+    "311": {
+      "file": "19fe3edc48f8400d3dac7718.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/301a02585666b96e8c182aff0e191e72_6828394741462633672.png",
+      "normalized": true
+    },
+    "312": {
+      "file": "64d1260291d1c88d1baa39c0.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20211022/e1398605035948ed8b39873dd5524f64_3940714216224951423.png",
+      "normalized": true
+    },
+    "313": {
+      "file": "f32c8e941e12bb98c5ebb3b2.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20211022/21d90b3dd945a4c06f94d7dbdefbf837_4029802170462104137.png",
+      "normalized": true
+    },
+    "314": {
+      "file": "8f79a69e7cadaa57259d05ea.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/248f89f1ab0c79f6f6dd43f9e1e3f137_5404098000200847302.png",
+      "normalized": true
+    },
+    "315": {
+      "file": "dec763116d8e532c94f8c404.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/efa663db3c3c109348d07b274f6c2f27_7541678193235906297.png",
+      "normalized": true
+    },
+    "316": {
+      "file": "ec84d86159f5517cd87d0348.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/3ab56e6ce91d734971e5f361f51726de_1868250449228727908.png",
+      "normalized": true
+    },
+    "317": {
+      "file": "b568e61c88c4cf789d97669d.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221125/20da67032ad366441f6a6c440b2b40ea_4061546877662492634.png",
+      "normalized": true
+    },
+    "318": {
+      "file": "20e346239a5003abf00e2b0e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/af5ab7b5b442decc05a6c65603289c5e_1579491010497554810.png",
+      "normalized": true
+    },
+    "319": {
+      "file": "9abc389e8910cdf973c0ac7c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/4a0f9e1667273d98ebe66fdfb99b331d_4041655545632778907.png",
+      "normalized": true
+    },
+    "320": {
+      "file": "4305a724815d3b0757fac5a5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/9663404becfac4c479297bab81f357a8_5686783242512399508.png",
+      "normalized": true
+    },
+    "321": {
+      "file": "3748e1d954817853b5555043.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/1f5deed572221a8086daab1d50aa6518_1908755569431870585.png",
+      "normalized": true
+    },
+    "322": {
+      "file": "96b5b323892c3b8c8eee7068.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221125/d16a5adbb5d18a927553a762780356af_227960625027567836.png",
+      "normalized": true
+    },
+    "323": {
+      "file": "05a4b939c16681e537de0ee1.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221125/9a9ed212355487875a2dc9dad5c9f3ab_6970300160334141192.png",
+      "normalized": true
+    },
+    "324": {
+      "file": "d7482fc43cf3eca154d672dd.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221125/e3465346028e1572a5ce2ca3d5f5648b_9026322115275156644.png",
+      "normalized": true
+    },
+    "325": {
+      "file": "0ea399cf2108645abb8e98ab.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/54d35882cfef918d3fd511aae7a13098_3279834324246127018.png",
+      "normalized": true
+    },
+    "326": {
+      "file": "cfeaa8f5d5833ac66c31bacb.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/b4341ead122dc5a31d2024a8a8005525_5351494841406807492.png",
+      "normalized": true
+    },
+    "327": {
+      "file": "8b1b6c209627142f0ade2746.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/580a2500c870be16a7409a455ab1d790_1785258214222274693.png",
+      "normalized": true
+    },
+    "328": {
+      "file": "535a79fd9fc73d59137daa28.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/09b4af141490e36666103e7dbded3a74_6272506551062112967.png",
+      "normalized": true
+    },
+    "329": {
+      "file": "c758cc4d922b121644c1ef6f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250424/41805538589f9644387cfc29084a9180_302594480670342238.png",
+      "normalized": true
+    },
+    "330": {
+      "file": "98c1056f3df6b9ca384379a1.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/085be6d13bf394128897f89b6712fc5b_4633531593824815815.png",
+      "normalized": true
+    },
+    "331": {
+      "file": "90197954c60dd34bfba9b9a2.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/401c527cd6f846ce5c94e9c45f9ba768_9210363301651781868.png",
+      "normalized": true
+    },
+    "332": {
+      "file": "a4e97c7d8dfd354404c9b521.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/49ec9c3bc8542dac82b44ee548fe4158_3570805397079609179.png",
+      "normalized": true
+    },
+    "333": {
+      "file": "2c550c4be5b281db7609ab80.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/b47c21200d36f217cab2e527e85d2896_5716617140231605207.png",
+      "normalized": true
+    },
+    "334": {
+      "file": "86ba3a808e3c8684213fea95.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221125/181be9f102091fd274eed4b0ebb2487c_2721189883353554845.png",
+      "normalized": true
+    },
+    "335": {
+      "file": "d1e101510457ce78533fbbcd.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/c3aa9182b46dfda171a19e1c9f50af7d_1245008060586682184.png",
+      "normalized": true
+    },
+    "336": {
+      "file": "5e042618de63f2a248d67234.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/a3d2b791c05224ce809d9b0f897952b1_5112044802316103474.png",
+      "normalized": true
+    },
+    "337": {
+      "file": "1b36f6c3090c00aa9f9ce8bb.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/e25ba3df7ca041e75737523924f0a186_3062747161673421897.png",
+      "normalized": true
+    },
+    "338": {
+      "file": "19e1a9f30a21a0f28718a061.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/5f447e0aa6631d19cddaa725ac504871_8968142801522331020.png",
+      "normalized": true
+    },
+    "339": {
+      "file": "e1f13bbd7bd8bd15c8a84217.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20220323/57722636858db722d207f90954bf84aa_7166813318963377010.png",
+      "normalized": true
+    },
+    "340": {
+      "file": "46312ba15cfae5e172e9070b.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20220401/2388063657283ce95b543dadc54ca23d_3607198266411979813.png",
+      "normalized": true
+    },
+    "341": {
+      "file": "9484d31abf8b1648785668d7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/1285703b2f5a1e37610fba1f2bf47162_4957452271835597432.png",
+      "normalized": true
+    },
+    "342": {
+      "file": "b8cd7ada65825aea6e2df661.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20220130/7eba0e0891dc95c799e3be994c977970_2619847463849569143.png",
+      "normalized": true
+    },
+    "343": {
+      "file": "f27e1cd9e52d6e2a99ff5b21.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20220130/da6930ede1fe9c3e450371fcf6d3c9f1_88679623226482390.png",
+      "normalized": true
+    },
+    "344": {
+      "file": "c6a4f98ef2af2f311a8a3754.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/b40cbfe1ab36e97ba81f789eb2da1481_4009365023523592003.png",
+      "normalized": true
+    },
+    "345": {
+      "file": "c8e2ba79fdabd9c4f978c603.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260720/7775e75aceb993eb1473c228d8d46a17_4193295359499741481.png",
+      "normalized": true
+    },
+    "347": {
+      "file": "2d1ff3144b251064ae58dfd7.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20220130/3eb35c91b7c132ffb724c1e384e0191e_209632404691197945.png",
+      "normalized": true
+    },
+    "348": {
+      "file": "d646a5c8646638bac8d36ecc.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/0152ffedb1580e0a32b43be9624ab521_8056331831615142293.png",
+      "normalized": true
+    },
+    "349": {
+      "file": "4568ce8505a0289b160cc5cc.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20220130/7cc17f81b5f5786fde471d1ccf63f34e_2674421572115347113.png",
+      "normalized": true
+    },
+    "350": {
+      "file": "3b5141710a853e2e045015e1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/77d071e79329926921ae75865d0539d7_1098378642481747916.png",
+      "normalized": true
+    },
+    "351": {
+      "file": "b2e8a268daaa0db628a828cb.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20220315/3b41336af364a2a5f7ff746b437fc2a4_1910532599236360200.png",
+      "normalized": true
+    },
+    "352": {
+      "file": "1ba33d21dd1a1c9504467784.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240926/7811156993c81de7018658749e4ad9f1_7778789128293841912.png",
+      "normalized": true
+    },
+    "353": {
+      "file": "63261493251f13fc96c0b444.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/4022104fca211e29c646fa8b270859e1_938922069477804022.png",
+      "normalized": true
+    },
+    "354": {
+      "file": "ce4e6a072699dc8f7db85aeb.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/97bc33301b27b25c7eae002d782171e7_1627485716650494641.png",
+      "normalized": true
+    },
+    "355": {
+      "file": "c08bbc6ce162a719de80c039.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/d2a186bffbaa23b9dff4cd0b17dda094_3704907944924656093.png",
+      "normalized": true
+    },
+    "356": {
+      "file": "f589d6c64f1af40d35857265.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/7fa82945ccd1977827584f6904e722de_1099697947377246632.png",
+      "normalized": true
+    },
+    "357": {
+      "file": "39a5174dbb1fc0858dce4393.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/8ce45ebc5957dc0fcb53cd6bca98e3d1_1584874857143365555.png",
+      "normalized": true
+    },
+    "358": {
+      "file": "08ebf1f9a2bea3eb76671d95.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221125/309da7c0cae2168535959be3ed0a2dfe_7618879842734350458.png",
+      "normalized": true
+    },
+    "359": {
+      "file": "e5ee4e7123b932978984f7ef.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250424/990f7a4c4c5b74900cf22674c0d57c18_8418225548325827077.png",
+      "normalized": true
+    },
+    "360": {
+      "file": "498841093ae8f2028f70774e.png",
+      "source": "https://upload-static.hoyoverse.com/map_manage/20220315/f913f2144a834bf1b8c78c0c444c5f2c_1436242930341253803.png",
+      "normalized": true
+    },
+    "361": {
+      "file": "4b0bb4f493443d2186d9e36c.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/83294e3c09de74bb026e91fb102f9791_8452342816983428046.png",
+      "normalized": true
+    },
+    "362": {
+      "file": "c6f850f158804876fc1566e6.png",
+      "source": "https://act.hoyoverse.com/map_manage/20220712/9d59ce72575ba04549be74226cb9b847_8252658972468922312.png",
+      "normalized": true
+    },
+    "363": {
+      "file": "13b6b76dc0cd87c98b5c067b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/2b7a925b91da5e18e64ffb8e35f245e5_8601071357001381402.png",
+      "normalized": true
+    },
+    "364": {
+      "file": "84c5327a905b20a26317ab94.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/640ca728bc061ad3a4a830e4ee987ec1_5392846169738252393.png",
+      "normalized": true
+    },
+    "365": {
+      "file": "ef9e24bc2d3946ff6cb9be36.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230724/42f735abdd86b996be1a219004ddc3f4_5297832291279180766.png",
+      "normalized": true
+    },
+    "366": {
+      "file": "84a96b8a7eb0dda8dd4ff56f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250424/176228ac2c228aa5f920d26c730d9e5d_8043728017195891852.png",
+      "normalized": true
+    },
+    "367": {
+      "file": "e1f78e16a7e6bfe374761c8e.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230822/c0f1bd310c9771e2e12d45276e17ded7_2690021723636512876.png",
+      "normalized": true
+    },
+    "368": {
+      "file": "4d5e8a1b81ecbc56eb010b41.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230822/ef38dbb2d9d4ef81502e4bd0772932e4_4829433292033905613.png",
+      "normalized": true
+    },
+    "369": {
+      "file": "3742dd3ca8a1b337d3de6b92.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/7a12733a34841d0e92e562dfa153434e_5333949391840921776.png",
+      "normalized": true
+    },
+    "370": {
+      "file": "c72bba2f36920d41fa2236e4.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230904/03c74940fc33fc77ef71514f741b94c9_6391394361342926153.png",
+      "normalized": true
+    },
+    "383": {
+      "file": "c6f850f158804876fc1566e6.png",
+      "source": "https://act.hoyoverse.com/map_manage/20220622/9d59ce72575ba04549be74226cb9b847_602176721705642969.png",
+      "normalized": true
+    },
+    "384": {
+      "file": "45c92732c819a830a367102f.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/9c585306fe760a5296877a1dc72c6953_2653551626418031756.png",
+      "normalized": true
+    },
+    "385": {
+      "file": "fac38db9c1580ee93d4aba11.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/1fd45a3f509dc7d25b51e84f37a1fdd8_6284174727227737127.png",
+      "normalized": true
+    },
+    "386": {
+      "file": "a5e747e2115e56a14022c4b7.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/4c7e9a2c83fe3e35483a8a8ceafcdb1f_2989102653009799462.png",
+      "normalized": true
+    },
+    "387": {
+      "file": "c1071d7db57ddc2258008b62.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/c92509c8d0d98d5635008c1bc07f2355_326518707971399099.png",
+      "normalized": true
+    },
+    "388": {
+      "file": "7601944784dd1ea324831637.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/85fb79a3bb0ffae3055d58dadb9fb11b_1605597591041799111.png",
+      "normalized": true
+    },
+    "389": {
+      "file": "d73d5b9a064c09630abd8c4f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c2bd235637707a0f1905ae8b42207c81_6255599076050060105.png",
+      "normalized": true
+    },
+    "390": {
+      "file": "7fcd99e896d7c3bb6f934d9a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/cc5fbd3bdd4a48efb854968a3bfd22e8_574348027927802607.png",
+      "normalized": true
+    },
+    "391": {
+      "file": "dc5809b0f359a428d3856d44.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/2c52519dbc771ad29b2b7228c3ab3a36_7658602362390754456.png",
+      "normalized": true
+    },
+    "392": {
+      "file": "6b49a339403b3b7381df440e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/efd6b05487e59ac57fdc76e7be726ce4_8346472917475481904.png",
+      "normalized": true
+    },
+    "393": {
+      "file": "359d3ae4e33abda5097aa5be.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/8ba6447644b56665fbe58a141df3b31d_3016787006300519956.png",
+      "normalized": true
+    },
+    "394": {
+      "file": "cce00b685ec9b308a8c9799a.png",
+      "source": "https://act.hoyoverse.com/map_manage/20220806/9d813d1f098c11ef664846c029b926f3_9153247491655604493.png",
+      "normalized": true
+    },
+    "395": {
+      "file": "d985f573923b30599083544d.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/0f20ef88a8968f02a117bb6a56a9a863_3723917921934023918.png",
+      "normalized": true
+    },
+    "396": {
+      "file": "7742e8cfd6a54d9b3c59b275.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/9fc9b089786d8df5333a52ae478769b7_513594890950883008.png",
+      "normalized": true
+    },
+    "397": {
+      "file": "e5965c167d153175e1640abc.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/ab291ab2140f2988db709197789f43eb_9193226400607634977.png",
+      "normalized": true
+    },
+    "398": {
+      "file": "d509a4a7c8804140b4502980.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/cd5b145d6d1ff0d6dc5e26c7f011b219_409943763109673646.png",
+      "normalized": true
+    },
+    "399": {
+      "file": "ed4f3231a449c07c4d316e9a.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/a25ae032607543852140fcc4b6c96a95_2177738824337664381.png",
+      "normalized": true
+    },
+    "400": {
+      "file": "4602f5ff2021453b1aeabe22.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/4c32d0d30d465376c0047420d3541bb9_3229908432608787418.png",
+      "normalized": true
+    },
+    "401": {
+      "file": "6778c95cc97e2f4359c0400e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/2e206be309f99c2ba61831230ce529f3_2681752397489987908.png",
+      "normalized": true
+    },
+    "402": {
+      "file": "a44138b638da5a63683f12ee.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/9751f20bad91ad90f05d5856a3b018fa_952923406182926419.png",
+      "normalized": true
+    },
+    "403": {
+      "file": "0ab04ba3e3fd70136eaa6431.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/7e761ba6198b2122a4b893d2b43fa640_8741811685531417448.png",
+      "normalized": true
+    },
+    "404": {
+      "file": "8f002d4f011fdcb13fa036dc.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/91d681a8095f0edab5cba8f24798f5da_2942659530037415516.png",
+      "normalized": true
+    },
+    "405": {
+      "file": "a61ffb7be8c2e6d752aa6da5.png",
+      "source": "https://act.hoyoverse.com/map_manage/20220806/3f43768a41da7b7ad5dcb7996bbbb62e_7194325769317948187.png",
+      "normalized": true
+    },
+    "406": {
+      "file": "e6d6f040e5b36f66dcb68e72.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/4736d3cda2778d6a50a78750ce1d86e1_7632869608028346195.png",
+      "normalized": true
+    },
+    "407": {
+      "file": "297d9890b3f240d144bb3b09.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/1efe2ef7e7c67da4659df32a3a4c37ca_9146126703800174900.png",
+      "normalized": true
+    },
+    "409": {
+      "file": "e68999a382937867ab3a0f1b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/2d76c77a67a226b1b445991a967bc720_7083944339244866720.png",
+      "normalized": true
+    },
+    "410": {
+      "file": "f561187e5479fe3f7ad4f148.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/d06eb3e4e17ad63d822a5065ee6f002e_2513888037572049765.png",
+      "normalized": true
+    },
+    "411": {
+      "file": "eed459dd80413a9dc517b627.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/ea924d04093bbeba5fd183e749690c28_971722780731088969.png",
+      "normalized": true
+    },
+    "412": {
+      "file": "c4f96cea9c12a654babede66.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/c2be29e8521082afa963d883ac66dd2d_6697318276514539110.png",
+      "normalized": true
+    },
+    "413": {
+      "file": "465e17766ff9fccd1f18c699.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/beef98ef92e0c606c7e8c47c4ae7cd80_100321261697700157.png",
+      "normalized": true
+    },
+    "414": {
+      "file": "9ccd5cac9b0f96b86d077a6a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/dba9a17f299d7a0986a3378c6c071a5f_4887425200128868261.png",
+      "normalized": true
+    },
+    "415": {
+      "file": "3704382c606780699c73e597.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/2af59a411fadc7b0040be147c269f100_8637203768153127099.png",
+      "normalized": true
+    },
+    "416": {
+      "file": "6f07b6aa8328beb4b93e7192.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/f95f5498fc89e7af789e00ceafbe5ae0_7890551788888498493.png",
+      "normalized": true
+    },
+    "417": {
+      "file": "046fc6378d20f33cc47dbcfa.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/c3294c0fc866c8d2ae4d5e33a0eb4b1b_5521439469806794340.png",
+      "normalized": true
+    },
+    "418": {
+      "file": "098dc4fadd106231a16fc686.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/41978114d988963e4fe96cb8b0817165_97181966168730988.png",
+      "normalized": true
+    },
+    "419": {
+      "file": "23d2feb4b3984a9eff799ede.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/52b4ec5724e8a6ad04460900d9628f39_3808208619781986923.png",
+      "normalized": true
+    },
+    "420": {
+      "file": "40bdb2ab561094f241628cc1.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/c5e87ae3ea2a174024978bacaf5e4bbc_6897054736971840438.png",
+      "normalized": true
+    },
+    "421": {
+      "file": "02c1087a0a91124e67352330.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/0588bc83867a6e83e8da9c362fab97b3_9156167505757197636.png",
+      "normalized": true
+    },
+    "422": {
+      "file": "63c16e96c0e036c9ac1d8e75.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/77365a70e2c8b6492cfa93e60c56aa74_2980577524310666064.png",
+      "normalized": true
+    },
+    "423": {
+      "file": "bf499f01504d87de1b129fd3.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/3780e479b4fcd3af496147dfc24e7242_6577873016777566934.png",
+      "normalized": true
+    },
+    "424": {
+      "file": "c2bd5a462035215df467a689.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/2035102fd32ef09bc055da52dfc3da96_8228700856678346523.png",
+      "normalized": true
+    },
+    "429": {
+      "file": "ad1fb00fd2642bd5d01851fb.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/cba70c80e0685850f9b618c1313833bd_3279834324246127018.png",
+      "normalized": true
+    },
+    "430": {
+      "file": "13ea9a1189f02ea1361b663f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/990d23f3ed3819e9d46a4b5fe79d9593_8723835807607145388.png",
+      "normalized": true
+    },
+    "431": {
+      "file": "33f6b2164cb5a37567ff225c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c816e812b020b5ce2b110c969908551a_1981375874982610220.png",
+      "normalized": true
+    },
+    "432": {
+      "file": "369cf355e7c50a5bc22695c5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/5ed960ef01a22660c0e92ab516835435_3472401300074916200.png",
+      "normalized": true
+    },
+    "433": {
+      "file": "7359a95dbc856cd592dc8dff.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/702fe9f038eb1bab144bd63853736da3_2546642221730310959.png",
+      "normalized": true
+    },
+    "434": {
+      "file": "3fbc698124350f02f08d0423.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/60aa5a703106abea12e09b790da7972b_2219325422074814822.png",
+      "normalized": true
+    },
+    "436": {
+      "file": "5764c63b7fbd46a6cf613a03.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/09b7fadd91d1de1e1dfd3934f3181c0a_3871492737925006616.png",
+      "normalized": true
+    },
+    "437": {
+      "file": "d87675c1fe099a981775d76f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/4d719c250d3da3948fdc773053912dd4_7252916095786751640.png",
+      "normalized": true
+    },
+    "438": {
+      "file": "b13b7f9f2f983e05ab85482b.png",
+      "source": "https://act.hoyoverse.com/map_manage/20220905/c089a93da2322e4e6dd535dd50d87614_3555514871387231040.png",
+      "normalized": true
+    },
+    "439": {
+      "file": "680b587b9e14e78e2a4b84b0.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/8a80be635c40f9b821b6bec757ed246c_1284807465369183718.png",
+      "normalized": true
+    },
+    "441": {
+      "file": "a53fc4ed130412b35538f0a1.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/e386420e88c93ab2bba2c4da33c8dfad_1994340669210981345.png",
+      "normalized": true
+    },
+    "442": {
+      "file": "0590a9f98e124b1d0363fbf0.png",
+      "source": "https://act.hoyoverse.com/map_manage/20220905/4f66614713357d957bb731b5affa3a11_3543782218350137104.png",
+      "normalized": true
+    },
+    "443": {
+      "file": "f46915dddf366778e47d9870.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c4f94fd5b5c0c03275d1d83a40002b86_2841323215873775126.png",
+      "normalized": true
+    },
+    "444": {
+      "file": "8c6bb0d11402db02d0ce4ad8.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/d9289ffc4b8cb437668163e3f77dece9_5748016694667577669.png",
+      "normalized": true
+    },
+    "445": {
+      "file": "06124f3534e6278441213444.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221124/1cfdd8ff815ab6edd9473e262528eecf_647955987353086718.png",
+      "normalized": true
+    },
+    "446": {
+      "file": "2b4e5e406bd66da452fe929e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/1f5d0ddc3e16272968329ad7f2707896_9186829227205476932.png",
+      "normalized": true
+    },
+    "447": {
+      "file": "ba5096bd17230a0a6a214c5b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/59c337c1af358772bb2c306e1196ee60_6563257826292293603.png",
+      "normalized": true
+    },
+    "448": {
+      "file": "903978b78440188c61f4db0a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/3223c9186a2052060354ca317ec7c865_6268486221789848305.png",
+      "normalized": true
+    },
+    "449": {
+      "file": "dae15d51fce2fd31e49aaac8.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/c83c454042923a19803a686706bb3b1a_5609411686206937164.png",
+      "normalized": true
+    },
+    "450": {
+      "file": "2bc85c647dd28fd9ff32e5e5.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221111/4dc0c58cec30d3607bde6462d10bca56_4605138339837596029.png",
+      "normalized": true
+    },
+    "451": {
+      "file": "90d4166d6e6fcea0bab28d4e.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221008/7dfb112f20072f47bc0b10052de94771_6583261878573564651.png",
+      "normalized": true
+    },
+    "452": {
+      "file": "287ab487f75246ba47118f9e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/50cc8e306cfa81acc245a23ead9cc331_8720294396484819265.png",
+      "normalized": true
+    },
+    "453": {
+      "file": "23729218a50093900751bf25.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230506/c0bef3856ddb2ef1924f02811d8a3dcd_1151885241286506608.png",
+      "normalized": true
+    },
+    "454": {
+      "file": "9cf30e136462750d95c9360a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/534c13befe626c1aa2853a32def6f1f3_8760598689290724950.png",
+      "normalized": true
+    },
+    "455": {
+      "file": "64dcde6bde01d8eb8b828396.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/2899a9fa6efec1006150467a00823c4a_3274388785215487079.png",
+      "normalized": true
+    },
+    "456": {
+      "file": "ba98d95d86b113268b4ff4b7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/eb2ff17818f8f4420f9033724d997ea1_4637511807384365093.png",
+      "normalized": true
+    },
+    "457": {
+      "file": "45f04ba7d58ef03b9b9575c9.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/ca675a813c0acf7a5efbc88e7af636c2_6680623281855195511.png",
+      "normalized": true
+    },
+    "458": {
+      "file": "fc2e2b1b18c6a526dac0eee8.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221228/b3e3cd6a5343aa92a299b8e82d39ff12_1765366395378507301.png",
+      "normalized": true
+    },
+    "459": {
+      "file": "bf0367a811340e4aed631c33.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230411/85ec0df40716de19a8eda2757b77d410_5811994812873105145.png",
+      "normalized": true
+    },
+    "460": {
+      "file": "fd2b589e05ce932e52bdc49f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/cbff58c33817d3b83b5892999d74ed5a_4925796581032556254.png",
+      "normalized": true
+    },
+    "461": {
+      "file": "fd8cba5a2e45bf12d8704204.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221229/3af2f887f0457ddca4579edcf249883e_1898568037029554537.png",
+      "normalized": true
+    },
+    "462": {
+      "file": "148cdc4e2d5124d936ffcc9d.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221228/991c0e75299e14bca7f08aeb14d6350d_1659475082693570848.png",
+      "normalized": true
+    },
+    "463": {
+      "file": "37e56418639e26aef820e8c9.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/d438656c17b76b1298f2c0b3845f276f_3010924192449261774.png",
+      "normalized": true
+    },
+    "464": {
+      "file": "18edef5c065a7b6ef8aacb0f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/3ad24ba0f10c1b7696979064151fcb0e_9013805631143523012.png",
+      "normalized": true
+    },
+    "465": {
+      "file": "c62ecc5ff18349db381dcbf2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/fcbdc8bdcb12f03b629c490f1619ef85_4644417567478229267.png",
+      "normalized": true
+    },
+    "466": {
+      "file": "964dd1444ffff0062b4e19e1.png",
+      "source": "https://act.hoyoverse.com/map_manage/20221228/911424d917dd1dcbc862802a4c9972aa_7954885772081349328.png",
+      "normalized": true
+    },
+    "467": {
+      "file": "31cbb7a785c29b34086e5440.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230316/1e706a0be32f07398e418528b1e06c0a_4659181111377183637.png",
+      "normalized": true
+    },
+    "468": {
+      "file": "6d467bd40ebee2843854c134.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230316/90df15cf1a3267ceb5cebcd341a0cc30_6822872740608113930.png",
+      "normalized": true
+    },
+    "469": {
+      "file": "4770fba1ef10491154803dd5.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230316/3923725f79c52dcd34e6b19604450105_7288365441172294658.png",
+      "normalized": true
+    },
+    "470": {
+      "file": "662986955638a438a4edd2e5.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230316/07c3ce0b31408d167267501febd0cd72_2556954181091880528.png",
+      "normalized": true
+    },
+    "471": {
+      "file": "9d497f8c566100f5b14a6295.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230316/0d5725ac3a292959f7aac0cf76ca2835_8736762037507801701.png",
+      "normalized": true
+    },
+    "472": {
+      "file": "121b46f00b87e71eaeccc29e.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230316/e48f1f6cbe087a94452e6ca2b7729929_4601549121171680920.png",
+      "normalized": true
+    },
+    "473": {
+      "file": "5ef9a917896fb42cfcee078d.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230411/c555be6021ee5a085d26b61ca815c1d2_5687750446890613597.png",
+      "normalized": true
+    },
+    "474": {
+      "file": "2f71a72b567b4182892001f2.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230411/b9a8ca497d9c41c4a51f7e1d338d7929_4471292256174909869.png",
+      "normalized": true
+    },
+    "475": {
+      "file": "b58d06225d7463793fba0b44.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230411/1f43c25e066337788cdf87362cd2592f_4145681570569106104.png",
+      "normalized": true
+    },
+    "476": {
+      "file": "30b050bc92ecd3a39642d217.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230411/ed6656596bc88232cac3114b0eb5de55_3150752718799540580.png",
+      "normalized": true
+    },
+    "477": {
+      "file": "be9f348930e889184cf69a9d.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/657467bcd6427b1f63f23cdfa2e6a685_5744639866409099248.png",
+      "normalized": true
+    },
+    "478": {
+      "file": "423f11972d29e4f6a9f17f93.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230411/6182d8c544fe4ab1c4e831711c178493_3608034795051806053.png",
+      "normalized": true
+    },
+    "479": {
+      "file": "39a7f613b1e55c56c21719bd.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230411/27c8e512828f37f1833ff5673b952e5a_122806875067315450.png",
+      "normalized": true
+    },
+    "480": {
+      "file": "0e0f88c4bb191a128025f55f.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230411/24baef553b9b4059119796d848809bea_1333905089105701264.png",
+      "normalized": true
+    },
+    "481": {
+      "file": "098a3168d8f71cefaffd801f.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230411/343a26b218af2e72dcbbeca2807081ff_2039102663978301627.png",
+      "normalized": true
+    },
+    "482": {
+      "file": "defffb155074ab39cdac2d58.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230411/157afbef6b4a9f0bcaf727b0def2bbba_3259968515074790284.png",
+      "normalized": true
+    },
+    "483": {
+      "file": "1630839ba3e83e9d017c13bf.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230615/d11e20c28d017097bcc9bde571340477_1007542839449121367.png",
+      "normalized": true
+    },
+    "484": {
+      "file": "c0df81360a4f10559de2e9a9.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230615/4a14f788dd483265b88ca78d007e85eb_856023063038812804.png",
+      "normalized": true
+    },
+    "485": {
+      "file": "26b1c48294f67d971f557526.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230615/3f3998cedac97d32e455cbcb391a0d1f_3376947843120233747.png",
+      "normalized": true
+    },
+    "486": {
+      "file": "38a579145f1ca8d90114cd97.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230615/09339bdfd878aa02e4bf6a9c8712394d_8943001640405103335.png",
+      "normalized": true
+    },
+    "487": {
+      "file": "57438cbd6f4339bb332bee44.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230626/c9a7dc752213226822c205392ccdca1e_3373121361637180225.png",
+      "normalized": true
+    },
+    "488": {
+      "file": "16740ddcd9c0a0e589c82e88.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230620/ed7810107e59ecd65699bd922796943d_8524161764867212169.png",
+      "normalized": true
+    },
+    "489": {
+      "file": "b2f21e76910dd4888f7bc6a2.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230620/58e2657060e1510566d854dddb9e8de6_6248245226898871780.png",
+      "normalized": true
+    },
+    "490": {
+      "file": "4f706bf1a7383ed82814557e.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230620/70524adc3686390503f954d8d11dddc3_4167959144531862128.png",
+      "normalized": true
+    },
+    "491": {
+      "file": "6567c2a63fe86c1b958d5c82.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230712/172ed81b5284a43c6bf5835fd4bf1837_7720385159199317888.png",
+      "normalized": true
+    },
+    "492": {
+      "file": "5815faa9ed204c97932cc8a5.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230712/946e456e7b8f19211bdb36ab65ab0a23_832277929068591916.png",
+      "normalized": true
+    },
+    "493": {
+      "file": "479725c97c75631f907433d5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/829d0e80189b6ed66d77b6d57fe6a9cb_4692316663037246922.png",
+      "normalized": true
+    },
+    "494": {
+      "file": "15b53f05925b8da8a1a44de5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/f47330ba59a37b485805f076403c1e63_6535704706843757755.png",
+      "normalized": true
+    },
+    "495": {
+      "file": "99f99e449e7d0529812c2e5a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/72fbd17e93004303b15608ce7efc82bb_5150441676757946461.png",
+      "normalized": true
+    },
+    "496": {
+      "file": "00d531434a681c57a32e741b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/d94d8c4feac0e0795a26552689d6689c_658259189681199546.png",
+      "normalized": true
+    },
+    "497": {
+      "file": "67a31d5854688ac848538ef6.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230713/377f3a8f5ea5fc082951815af746a2ae_7601179027294204665.png",
+      "normalized": true
+    },
+    "498": {
+      "file": "58129a9354160e4c2f68b17b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/92cf784732984089c7f5a91f7a42822c_1079889576832792681.png",
+      "normalized": true
+    },
+    "499": {
+      "file": "e4ccfea870f1866e422b6a05.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230724/4deda618a7d325d4cc6e140567ee37b4_5770080062898373497.png",
+      "normalized": true
+    },
+    "500": {
+      "file": "e50eb07c7163e7b0e164e686.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230712/c528fed9f65720b1d212e9b5e679ca9d_4355097991623497202.png",
+      "normalized": true
+    },
+    "501": {
+      "file": "24a7d7fb9738393bf5200656.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230712/d6429603c5f355d6722a5530c558e499_8782174807813053589.png",
+      "normalized": true
+    },
+    "502": {
+      "file": "a9a656db92e1b17a2db2f193.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230712/8c0e01560c70f5fc56e6719ae809d415_531784557031073018.png",
+      "normalized": true
+    },
+    "503": {
+      "file": "6117c6379e6aa85c2ca3b963.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230712/670b8958c90014a1bdacba5123c2c9da_8153510198546972026.png",
+      "normalized": true
+    },
+    "504": {
+      "file": "ac9c054fe0d15a8c59bb94cb.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/b0f62b3ebab1517d5202948306a70568_6526226389948249815.png",
+      "normalized": true
+    },
+    "505": {
+      "file": "667e7467eb2f3d46696b8307.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230713/c303c7b4816259f2a34093e692a2d9ac_1044257040628171887.png",
+      "normalized": true
+    },
+    "506": {
+      "file": "729558f1a0a09d8525601dee.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230713/8a397b49e1fb1e13fc06a77608231c34_3522247905665218426.png",
+      "normalized": true
+    },
+    "507": {
+      "file": "6538ec3089ce1eb36220db7a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/a06c6fbd29b5111702baf8c9271654c4_8084183644452478574.png",
+      "normalized": true
+    },
+    "508": {
+      "file": "6365fb188661d61083378bbd.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230712/4a485e26d82e5eed5f8129e4cff72e7b_270527679071922724.png",
+      "normalized": true
+    },
+    "509": {
+      "file": "80d2135e816d919443dd247a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/15f0b5dd8f23b3971fea088b19015578_4872810039607019961.png",
+      "normalized": true
+    },
+    "510": {
+      "file": "84cfe24627f81a22c8eaa4ed.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230713/4183209137d66b53b055ac02c49dcf68_8816405440151181168.png",
+      "normalized": true
+    },
+    "511": {
+      "file": "09387cf3ec49c8d2afcecd37.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230713/bf44034372b7011aee7353177e368708_8542795483025725025.png",
+      "normalized": true
+    },
+    "512": {
+      "file": "b2662aa35fae89b081f8cd95.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230713/fa11b37d55f5e18906af462088fa3799_5698653989521892390.png",
+      "normalized": true
+    },
+    "513": {
+      "file": "ae8a182c7e471958a0e78bdf.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/fc2494add0fff9cf7f35d0f6152b001d_2244576129657852298.png",
+      "normalized": true
+    },
+    "514": {
+      "file": "99bc59e5ab809be27c17206a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/a31f48924de776ee0a3bb2799a061033_6799478898729327899.png",
+      "normalized": true
+    },
+    "515": {
+      "file": "428efe8411615afe7664155c.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230713/9f27d14e6114234e3fb55239e9ea9c8d_4864806618109083710.png",
+      "normalized": true
+    },
+    "516": {
+      "file": "26e3fbe4a5051eea3d64c3bc.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/42e1e69fc3c7b3efb6b0042fbc770f4b_5506642597022751206.png",
+      "normalized": true
+    },
+    "517": {
+      "file": "9b393b2807902a09cbaf1ab5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241017/fab55fb8ec3cca5cc6341d7cc4cf0377_4822961574418951602.png",
+      "normalized": true
+    },
+    "518": {
+      "file": "3d6544a64ad71dedf0bcb905.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/b66cc814ca8ad14429821888a4494d32_1961356929106993092.png",
+      "normalized": true
+    },
+    "519": {
+      "file": "3e74bc66cb676788c9aceb7d.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/6cf3c48d4c41e5ac44723725064d3f85_2067062936654464903.png",
+      "normalized": true
+    },
+    "520": {
+      "file": "dd917f338272957c4205caa4.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/fdac0a7f9327d40acc70ff2f0bb24c5e_3029597253717164061.png",
+      "normalized": true
+    },
+    "521": {
+      "file": "89c8083934f2e8df42e816b8.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230727/392acf692af5b2049eb8f6b66c81786b_3014426965543595125.png",
+      "normalized": true
+    },
+    "522": {
+      "file": "7058f8fa7d93b545c03aca67.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230802/cda180ddfe5b370695be59c1aa20db8d_2219863344509625524.png",
+      "normalized": true
+    },
+    "523": {
+      "file": "fa7d7b4ff7be9004faf2ddbf.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230821/b2ceeb0dbd1f5b850f35e89bea07b7db_8925707412209074569.png",
+      "normalized": true
+    },
+    "524": {
+      "file": "6806aa776c57cf8ac7a15bc4.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230821/a4d5939e24e411a9ad0ca8b2c3196e31_4906847509697756014.png",
+      "normalized": true
+    },
+    "525": {
+      "file": "0cfa17c9e70ceefe1e9a69da.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230821/d0bd6ced42cdc14a13f6f3a35d45c26f_7251839479869964719.png",
+      "normalized": true
+    },
+    "526": {
+      "file": "9f80e76de7a37d8c54df2a46.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230821/aa244423628569591648b325c303190c_3210133589791336167.png",
+      "normalized": true
+    },
+    "527": {
+      "file": "773404607b2698a2eda0e5a6.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230822/f1d3f884df4cdb68cab04cfa66169340_6847421249790927671.png",
+      "normalized": true
+    },
+    "528": {
+      "file": "6feab05636b309a23e14215f.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230822/e9875ab0591d42ae54cee94a0cd7892c_7390961670879765691.png",
+      "normalized": true
+    },
+    "529": {
+      "file": "050d42e3b36599fee3f9c1c4.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230822/88ed256ee1594a902a8d65b2e341aa5b_5494892590833294769.png",
+      "normalized": true
+    },
+    "530": {
+      "file": "61a3652a56c70cf635e61ffa.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230822/c762a9e0a49897b70070e177121d2b72_5619634666353633427.png",
+      "normalized": true
+    },
+    "531": {
+      "file": "27af090a3247970329515bd8.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230822/7a4705ac0c33c7eac7a8901529977a7b_1241706097334658776.png",
+      "normalized": true
+    },
+    "532": {
+      "file": "813361191bed415ed54fca93.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230822/96a13749797a5928608d2a9739c86fa1_7586099737877839177.png",
+      "normalized": true
+    },
+    "533": {
+      "file": "44b6241d00202f80051f994d.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230822/3381bb0c50517282d73032de35c28a66_1336412130894022817.png",
+      "normalized": true
+    },
+    "534": {
+      "file": "61442c38537650ce7930e427.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/4acd4fdea4831692c160aac5d0f24975_2711960216121797345.png",
+      "normalized": true
+    },
+    "535": {
+      "file": "4a2e4ccda83241a58376e6d3.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230823/cba0e58a867f7b8366faf7d358d76c32_7815612075730569490.png",
+      "normalized": true
+    },
+    "536": {
+      "file": "e43f9da0a5bb9761fb1db2f1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/544251e7d71ce6dc8d5e87de8ca5738d_7891691269657437595.png",
+      "normalized": true
+    },
+    "537": {
+      "file": "93aeb780b4375a72fcfe3649.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230823/0f19aa5af44414d75040db34e05063c8_1021344988125401472.png",
+      "normalized": true
+    },
+    "538": {
+      "file": "e6a10f0f4d51bf5740fa5e78.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/11042455f5b8a886b286ee676c71afe6_246421733659440525.png",
+      "normalized": true
+    },
+    "539": {
+      "file": "884e8f84c838d122ae0198c7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/411a0336222dd0d0f0dd7ae5c80e43f4_3824644193440015339.png",
+      "normalized": true
+    },
+    "540": {
+      "file": "ca2b6570f8d92269bc79a655.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c4f5112a860768d0c0c581344c205174_2345528479239564301.png",
+      "normalized": true
+    },
+    "541": {
+      "file": "1442afb8bb99e9c1ee19d2d0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/b2c598a4fa81be8bb43ba35074d92f74_2504654689907344707.png",
+      "normalized": true
+    },
+    "542": {
+      "file": "97d617aea8d7d9995a25b3fc.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230925/9f5c4c021bd7231e43135022a76b6812_4572540551685922579.png",
+      "normalized": true
+    },
+    "543": {
+      "file": "b549c814427bcf2d5767c2c5.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230925/f647f7a1c09528a05e391d1c284afe3e_8088064670609147982.png",
+      "normalized": true
+    },
+    "544": {
+      "file": "dc22b4e5227377bbb6cc2a2b.png",
+      "source": "https://act.hoyoverse.com/map_manage/20230925/73948cee34c9be8e3006f6d65bf5a052_6535684026528869617.png",
+      "normalized": true
+    },
+    "545": {
+      "file": "8731a11fb8e0abdff461cc95.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/98c8fc26791c68b16b468bf458af838e_6951663479171818004.png",
+      "normalized": true
+    },
+    "546": {
+      "file": "6e128c0dfbc31cb683cd1b60.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/1caf15988d52fa251cbb1e1e3425bee2_8054637736270976920.png",
+      "normalized": true
+    },
+    "547": {
+      "file": "37de80e7597e7d12217c36b5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/c58af38ac984e0b69693a33ef6750a5b_6862120715279690962.png",
+      "normalized": true
+    },
+    "548": {
+      "file": "bf8c6677e354a04ce0a6586a.png",
+      "source": "https://act.hoyoverse.com/map_manage/20231013/c43e2d148b98d58c98a008b13e37b5b5_2805224520826235452.png",
+      "normalized": true
+    },
+    "549": {
+      "file": "2c56baf5139144dd8100177a.png",
+      "source": "https://act.hoyoverse.com/map_manage/20231013/372a170798a29e732877287ae17db04e_3198494263002876565.png",
+      "normalized": true
+    },
+    "550": {
+      "file": "e625546bc7918ec875ddcc92.png",
+      "source": "https://act.hoyoverse.com/map_manage/20231106/b84ebf9f799baac04ac6116c95b56d8a_8237453046413993982.png",
+      "normalized": true
+    },
+    "551": {
+      "file": "74fdd6e606274b5641ab6733.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/7912d86b3a5a37b058c4689dec7edb6d_6126720894648212332.png",
+      "normalized": true
+    },
+    "552": {
+      "file": "803125e7f33c44627c7e691a.png",
+      "source": "https://act.hoyoverse.com/map_manage/20231106/ed376d899e400865d042629ec05fed08_6533830978282359267.png",
+      "normalized": true
+    },
+    "553": {
+      "file": "1686401bc813bbb05a8aab9d.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/685c8e4b6a58dbed2c74cbbf1cbb977c_3544152747562288490.png",
+      "normalized": true
+    },
+    "554": {
+      "file": "ab44a1603c2ce692214c7655.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20231227/344e5e9b83c8296ed3a1f4bd7db02d9f_245880752353839355.png",
+      "normalized": true
+    },
+    "555": {
+      "file": "f2aee91122450ea9c3eeba29.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240701/df81f927c4450e4667db6b3bbf858e30_2244319390611949762.png",
+      "normalized": true
+    },
+    "556": {
+      "file": "770bb5ca212799055665e7f6.png",
+      "source": "https://act.hoyoverse.com/map_manage/20231110/7fdebb07b2f993101888e23d979f6de8_2313198159978334135.png",
+      "normalized": true
+    },
+    "557": {
+      "file": "5fe91db1a66f9011b63e452e.png",
+      "source": "https://act.hoyoverse.com/map_manage/20231215/122d32e7acf1c4cd40bf20cd41c5824d_3865561836957410794.png",
+      "normalized": true
+    },
+    "558": {
+      "file": "2735e1e56329e410a92ab13e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20231218/4c589c26da384454914075731937f4d0_15493221293189878.png",
+      "normalized": true
+    },
+    "559": {
+      "file": "e3611ad82813d3125d266574.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240125/87d0c9334bd1a407f0d82d2765eeefef_162534410930982339.png",
+      "normalized": true
+    },
+    "560": {
+      "file": "255cf088f49f32b4e9e9c5ff.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240125/15376b7a5d8576887ba06cf809e8af37_8600359974357358719.png",
+      "normalized": true
+    },
+    "561": {
+      "file": "19d20a519d4b94cf227665f1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/788a9dcdc661e43eb34119d55c8cf039_1760180339797004263.png",
+      "normalized": true
+    },
+    "562": {
+      "file": "519c194cb26b545467901877.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/8c32dd8ff5f2f006d056294e043e3eee_3877511760311550041.png",
+      "normalized": true
+    },
+    "563": {
+      "file": "9e811467e844d30b00986e22.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/d75494fa72798564617469b6393fac97_4920707755994858026.png",
+      "normalized": true
+    },
+    "564": {
+      "file": "b552a5bc7550180309e73f78.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20231227/f02b8c509e8b9e4440f8c7d044f8206e_792987450106213586.png",
+      "normalized": true
+    },
+    "565": {
+      "file": "07249dec863714abe6d63a8c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250616/188a2af60b1978f2e8b627ac5f500c03_3151866419991999549.png",
+      "normalized": true
+    },
+    "566": {
+      "file": "2242b03fc11e4a7bc0849056.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240320/637fe2a7402e611f03d7bae55de9606c_235522023826480419.png",
+      "normalized": true
+    },
+    "567": {
+      "file": "4e27434a73e6e441659e9ce9.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20231227/de2c29fa86accae602d519a6b80554fb_3344732352922263764.png",
+      "normalized": true
+    },
+    "568": {
+      "file": "71ebcf16f512c49fd88f5c9c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240119/d70455bf344319da846a48c9f5bf1e88_1374384949185948167.png",
+      "normalized": true
+    },
+    "569": {
+      "file": "ceb955f7c5a236fa080c9ad1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20231227/0c9beacda2fc0645db5c8debbfde53c0_5761481263079221242.png",
+      "normalized": true
+    },
+    "570": {
+      "file": "d8176db786608c157552f63d.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20231227/06557eb00f005da31c22b67a710abfc5_2145413540904729185.png",
+      "normalized": true
+    },
+    "571": {
+      "file": "7252486e8873c5a7eac21999.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20231227/299546241dc6e6590ef27c651e9f47b8_5317393253784268150.png",
+      "normalized": true
+    },
+    "572": {
+      "file": "748b5e1e6c459721ef8ff30d.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/4c64ba98742aef0fee176801a7505808_5987669348239354296.png",
+      "normalized": true
+    },
+    "573": {
+      "file": "ccc13f00d0bacabe1d80abd3.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240125/b3e2677cbef5039929e7230216cedab9_6259680768466463011.png",
+      "normalized": true
+    },
+    "574": {
+      "file": "2665fea08ade419300e4b203.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240119/74a0d78f89a110fecf1a19b2c705090b_7191655479745812380.png",
+      "normalized": true
+    },
+    "575": {
+      "file": "1e5d87fa7b93ce379fc8e28b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240119/b7f6bf0baf960d44fb290e8eb6b714a7_3327686259371168985.png",
+      "normalized": true
+    },
+    "576": {
+      "file": "26969b67247b77f798a0ca66.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240203/86ff9140fdb956d0dad4bd97bd0f6c01_5643122521145112537.png",
+      "normalized": true
+    },
+    "577": {
+      "file": "cd9516731e3eedc5afe82867.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240813/2d61ff4eb8835584c36b1561bae22a3c_9013011878058811881.png",
+      "normalized": true
+    },
+    "578": {
+      "file": "80f7c813844d4e44d83ccfb9.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240408/8f9f8013110465268f199d41df4b7993_8937305237217524463.png",
+      "normalized": true
+    },
+    "579": {
+      "file": "ad921c0b445c7224543dc63a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240408/9eec33a511d2f18f24ace40c3008ea18_5725906737630195282.png",
+      "normalized": true
+    },
+    "580": {
+      "file": "31e058dc183cd00d14e97deb.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240408/1854d6691cf9391a4c6d223266a67ee2_4149905176705205825.png",
+      "normalized": true
+    },
+    "581": {
+      "file": "65d31c225b0bb5e602ddd956.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240408/b62e79aeb837fdaf5e1cfe7e3537dc84_5788376585057250345.png",
+      "normalized": true
+    },
+    "582": {
+      "file": "428fcad314960570b27e8026.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240408/18f5458d3eaf8517845b6570bc6652e8_6118026693006768136.png",
+      "normalized": true
+    },
+    "583": {
+      "file": "64173f95692a80f7ab31a172.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240408/57f789373f16eab974fb5cf0c336e0fd_5554382941811972191.png",
+      "normalized": true
+    },
+    "584": {
+      "file": "7f8e2e6dac069dff38418f64.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240408/82feab2591a478d3c79eb8887b3ed718_2948068394233765171.png",
+      "normalized": true
+    },
+    "585": {
+      "file": "6addb87fce8d02fdfda85cfd.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240726/58a281322c63e65ad15683fe7427a02d_4702932242293567788.png",
+      "normalized": true
+    },
+    "586": {
+      "file": "703f977f4a2b102bfd99f6bd.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240408/3d9acabfe82467816e21ac130d1bf59a_6073808260469832865.png",
+      "normalized": true
+    },
+    "587": {
+      "file": "d636ee60188eebb4acb1690e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240408/771901792f72ef1636c3c246e7374a33_2424648753383190201.png",
+      "normalized": true
+    },
+    "588": {
+      "file": "71f5e5924266a21518619384.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240423/716b377161ac918a1babda6cb4d4ca11_233833398802298556.png",
+      "normalized": true
+    },
+    "589": {
+      "file": "fdc65ab9c571f5da1c9920dc.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240528/b14f7d131198c76be39e50385f7c6c3b_1040818873244456802.png",
+      "normalized": true
+    },
+    "590": {
+      "file": "42a7e02847c993838d9177dd.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240715/45a14b35885f89f6956aa1cfc2df0ec8_3920885184949832702.png",
+      "normalized": true
+    },
+    "591": {
+      "file": "23ed1234d467ab4d88234e54.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240715/110771c0539b335b97b5f61447b66fb5_1898075571572566792.png",
+      "normalized": true
+    },
+    "592": {
+      "file": "a30c21876a19632838231d5a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240715/4b819dcbefbb83eb4eeb5e3b219f367f_1881191735454639958.png",
+      "normalized": true
+    },
+    "593": {
+      "file": "4defa1d2d8ce25297857a634.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240715/a7c3aa43f7d05a653ed157369ab7ee5b_8115699543200191068.png",
+      "normalized": true
+    },
+    "594": {
+      "file": "9b5919cec5f7bca4df45965e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240715/5a6891120be2660db0c99d6bbcd30614_9114895276444542960.png",
+      "normalized": true
+    },
+    "595": {
+      "file": "2cb13eb388e1e074cf277b7f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240620/ec9bc7e642763e1bbb6df335c1a4cde7_7407251826796203591.jpg",
+      "normalized": true
+    },
+    "596": {
+      "file": "dd1fbe2b7681063e4b6f8925.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250424/c5e90134b82f6cb9299febb5040f8b94_914612580596319304.png",
+      "normalized": true
+    },
+    "597": {
+      "file": "3e7f45a728956d1a1d3f1ca1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240822/275df5cc293a43d9e8be83770b6f957a_1838391906353062561.png",
+      "normalized": true
+    },
+    "598": {
+      "file": "7edef291d3baa3309b342df1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240822/fcc83bcae889f222f321079e188157cb_4884407044686828864.png",
+      "normalized": true
+    },
+    "599": {
+      "file": "372f3810b9caacaa1653982c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240822/dedb89980d35fd194e61ed6a3314ae35_7196464525339285874.png",
+      "normalized": true
+    },
+    "600": {
+      "file": "0e74aef52bbe90675a716018.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240822/7ebfa38d0aa5d3419cab56ff49fd0c00_4434703768682222844.png",
+      "normalized": true
+    },
+    "601": {
+      "file": "94c65163ba43be8ae7b22a62.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/c4b2b9ff29cc22ff3a13758690bff147_3910389709985035275.png",
+      "normalized": true
+    },
+    "602": {
+      "file": "ca7c1c4234ccf167213a0263.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/d0e167b0605c0ed973c32a1ed8f80040_112020855377054803.png",
+      "normalized": true
+    },
+    "603": {
+      "file": "81409cab8881464496078302.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240926/43c39306f3245a282f84a19306ae32da_8943016317821361253.png",
+      "normalized": true
+    },
+    "604": {
+      "file": "8d8db1f6ac4b1b8a5173f4a3.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240926/1d4447f1c2a8db6684b3e534f0c5428b_5399750953170596669.png",
+      "normalized": true
+    },
+    "605": {
+      "file": "e75c88a7cd341865bf8407b5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240926/e9927800b8131027725d29cb61a78b27_7691097771159111118.png",
+      "normalized": true
+    },
+    "606": {
+      "file": "0d3b26bec1e392d67f0e6dc3.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240926/30a7103c31c5fb3242fd67bc8fd522c2_5650537633246033506.png",
+      "normalized": true
+    },
+    "607": {
+      "file": "7724492f15c5b021b3d2772e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240926/a5e3af0d9d28a2b8ebbaa30981651b52_7120565835327268935.png",
+      "normalized": true
+    },
+    "608": {
+      "file": "85eb9ae23a0c3267d96ffb87.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240926/be7ef508bd73f3eeea5522c7409258b9_5181918345588763134.png",
+      "normalized": true
+    },
+    "609": {
+      "file": "df67fe6e059ce3625f5778c4.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240926/5709594dc5a9060e80eff1f292116304_6537505519750345170.png",
+      "normalized": true
+    },
+    "610": {
+      "file": "20d88c7df86636ed46b970fe.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240926/7c1ed7d240424237bc75660e96f3f0ee_333460768954745576.png",
+      "normalized": true
+    },
+    "611": {
+      "file": "6159f9e371cf7c7050cf86b4.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241014/06f57f7b0ca5715a8927831e4177f36d_5712446061920729204.png",
+      "normalized": true
+    },
+    "612": {
+      "file": "4f5ae2ebb3f4ea72194d49af.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241120/2bdd8939119a34c70b5dd45a4daf426c_7758259608828920477.png",
+      "normalized": true
+    },
+    "613": {
+      "file": "7bd88fa09b544cda763a8fba.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241014/8613846a348c997a6ee119d7b7aca936_9152503678963694001.png",
+      "normalized": true
+    },
+    "614": {
+      "file": "d032898a23715c58aa1e3f3b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241014/ffa28222b172e739e1f3abf09598fc00_3361135295803898424.png",
+      "normalized": true
+    },
+    "615": {
+      "file": "a6db6021f2572acbe8c648a6.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241014/ea53e316068a301cafa20df91347a484_6269848502048414341.png",
+      "normalized": true
+    },
+    "616": {
+      "file": "08db5b6baf34db16b1f30c8f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250616/e53c561e51668ceb2ba24ce8fd2518d9_22461715613631606.png",
+      "normalized": true
+    },
+    "617": {
+      "file": "e14075186f55a50010a50fe3.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250616/315aac581084928ea5bf95b30cb1f650_2034731826642275680.png",
+      "normalized": true
+    },
+    "619": {
+      "file": "6df6e73ff8909c4aed71ec3f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250616/acc18acc445dbd82b257901af8f37409_4486620470013888144.png",
+      "normalized": true
+    },
+    "620": {
+      "file": "735f8ec946432cd27c3d04db.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250616/3976d3238a631a0b45a4f96b07985294_870167859493453409.png",
+      "normalized": true
+    },
+    "621": {
+      "file": "a21ad6de19debba230d6d81e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250616/63ac239fa330bbbf578d5e0052a58b99_3129361262683445023.png",
+      "normalized": true
+    },
+    "622": {
+      "file": "c29f8a02e1325a465967b0a1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/853f6354ae80119b9999628169dc4ae0_5509153826514915905.png",
+      "normalized": true
+    },
+    "623": {
+      "file": "ad87a6d174758a0a630a188e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/4aa8e2ffb0e8f54e9e902c33095adc49_2848954589435794879.png",
+      "normalized": true
+    },
+    "624": {
+      "file": "32030cfebe5512b7699d4166.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250319/c6b8b868b1bd2b051203c6eb0a9ce156_6100204175405533536.png",
+      "normalized": true
+    },
+    "625": {
+      "file": "beabddecf4bcf409998f7e22.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/b3ea9991f6d581f2ccf8f937831e9331_3518766023413096241.png",
+      "normalized": true
+    },
+    "626": {
+      "file": "9a0966f925a8e4f4e80f78d2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250616/7af7b0cfabbb1a17943c38d1828a6ca2_387748344426025916.png",
+      "normalized": true
+    },
+    "627": {
+      "file": "2218f8e22a8a29884ce8ace7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/28dc72fd0610c105917e6ad7d77ba15c_7692996473056817453.png",
+      "normalized": true
+    },
+    "628": {
+      "file": "253319a13f32498091984c61.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/2b52d1c9336002c8373f559fb2b7d679_1301505943615584514.png",
+      "normalized": true
+    },
+    "629": {
+      "file": "260165fd7daf5ad5f583614b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241120/4f48bdf376d1b4597c8c54a0fe47c8b8_383772455206299607.png",
+      "normalized": true
+    },
+    "632": {
+      "file": "b3a6857542d7994738f48f36.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/b25642b5804bf9cef8f5cff44fa4a7ad_1649951476525380377.png",
+      "normalized": true
+    },
+    "633": {
+      "file": "06d161516909e44e2a169a83.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/99f1e8b8b60a0ca614bb813cd82628a1_5279784413108128281.png",
+      "normalized": true
+    },
+    "634": {
+      "file": "f56412d4a8ae36c1e200c8f7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/acc63a94a54e29b75987cb0430d17d89_317692523501568302.png",
+      "normalized": true
+    },
+    "635": {
+      "file": "3c6dfbd71e92cf20690715cb.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/adfdff4be631f29ec4802e962b9196a8_7654254054783462698.png",
+      "normalized": true
+    },
+    "636": {
+      "file": "f48d79f8a958ac8f281801a1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/866f3a0368c1349c4f9b15fa149d58fc_1200875897339917915.png",
+      "normalized": true
+    },
+    "637": {
+      "file": "38d7d88f8ae6ff04fe5de626.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/cfdf40e3b973e4e8ed20ad1020476c8a_8327235011433065201.png",
+      "normalized": true
+    },
+    "638": {
+      "file": "fbf27421e9fff5845beba763.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240812/0d0e0db20809feb060b56f3d3efe3f39_950489479793886353.png",
+      "normalized": true
+    },
+    "639": {
+      "file": "a7e04c4013786f1f673c3096.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241122/35cb1bc7f103dff17b083a01dcc2814d_7732248929515150511.png",
+      "normalized": true
+    },
+    "640": {
+      "file": "107eced45351e36fef6de8fd.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240813/e9387462b36b43df003029329948e395_5358910243904371143.png",
+      "normalized": true
+    },
+    "641": {
+      "file": "d16283fe106a28948b8f7641.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240827/ce83aeffce8730867f39c6949521bdb2_7835323446804569497.png",
+      "normalized": true
+    },
+    "642": {
+      "file": "2665fea08ade419300e4b203.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240813/74a0d78f89a110fecf1a19b2c705090b_6880058340790772692.png",
+      "normalized": true
+    },
+    "643": {
+      "file": "3eb87766cdca4add5d685210.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240828/a1c5f209809fdcafd7bac7b0da7b4a7c_7978370124741417692.png",
+      "normalized": true
+    },
+    "644": {
+      "file": "cb82e8dc582782f66109af32.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240828/badc5bacb9fbed8e9927befe0893942c_3418493824141966224.png",
+      "normalized": true
+    },
+    "645": {
+      "file": "17fa6e196c8a1894aac3eb83.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240830/97972c12d8259db515861aef845817d2_6941161195072331545.png",
+      "normalized": true
+    },
+    "646": {
+      "file": "0e67d61acd17a22a29fc4c34.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240830/2b9c72c583e92daf492e8e86c6d8446e_4848137466158587985.png",
+      "normalized": true
+    },
+    "647": {
+      "file": "e7dbc96acb2be1e474000485.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20240905/8f407ec128bd156f162dbcb50714ecb9_6583062677179850710.png",
+      "normalized": true
+    },
+    "648": {
+      "file": "d4f352f339d095fb4e088bb1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241029/4ae705fd2a72915b76e8f14172d383be_3463111376128483439.png",
+      "normalized": true
+    },
+    "649": {
+      "file": "7db8816b771786f4ef16db2f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241127/e2c2be84ec425833663c1ad427fe149c_3615910292569789310.png",
+      "normalized": true
+    },
+    "650": {
+      "file": "5a4645309629e1ccec96cdfa.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241029/a1f1318cfd6e1245506f4fb75cf4cc44_1480559163045668597.png",
+      "normalized": true
+    },
+    "651": {
+      "file": "a8fd3882c845cf712ce3cb90.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241029/296db2431eeb878c767ad7d3a468b7ed_5699834185647385353.png",
+      "normalized": true
+    },
+    "652": {
+      "file": "692881dcfd129f822265cbda.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241029/0ff6b641eb32e6c1d850207b049937d2_4327882155856909963.png",
+      "normalized": true
+    },
+    "653": {
+      "file": "9d8875fb67fdf38cf31c1834.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241029/a61262e7555d90ba1b5fdf0380512717_5509389447669015989.png",
+      "normalized": true
+    },
+    "654": {
+      "file": "bfe6e3525c0ba5cc31f8e03c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241029/ae918a89bbdf48901e5669792e07c77c_2589154152552782514.png",
+      "normalized": true
+    },
+    "655": {
+      "file": "93ee204642b09b0a4017b022.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241120/8e8b48c2f8b649faa03655081c5ca332_364331985953129983.png",
+      "normalized": true
+    },
+    "656": {
+      "file": "4aaf6dffc69f3f79d6ccfa07.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241120/77a9638bc0cb33a3de62209934f0d3db_7903076935661623702.png",
+      "normalized": true
+    },
+    "657": {
+      "file": "9f712be82d6bce423ffe0945.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241030/96447bf3fe8fb2aa138ca724a6457792_5526227467541246605.png",
+      "normalized": true
+    },
+    "658": {
+      "file": "ec1d8de2c769cb6af60f0e15.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241122/34a1f0dae64d2cf3da9d4a0e299eafe0_7164719585206860417.png",
+      "normalized": true
+    },
+    "659": {
+      "file": "124f9a99f2270e455d1a1b9d.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20241122/bf19b26f8ab7d68d46cb3410088ac88b_2431260076850028149.png",
+      "normalized": true
+    },
+    "660": {
+      "file": "fb68f373296d8897ea71beca.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250101/d5dcc44abe7eb63d5d61b7fa4f30897b_6239990668120297205.png",
+      "normalized": true
+    },
+    "661": {
+      "file": "18cf20cf5bc2a16436eb4fe2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250107/fc6441a7b3ff322bd2d1aa89af744aff_3238129564674762553.png",
+      "normalized": true
+    },
+    "662": {
+      "file": "2869812447cb4f3a96688170.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250107/41ebe22570748855b8fea6f5b480267a_6554727854532947428.png",
+      "normalized": true
+    },
+    "663": {
+      "file": "8f56610727d36329912973ca.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250107/9947a96f9ed81230a5c7d66e80599329_6912185617100179263.png",
+      "normalized": true
+    },
+    "664": {
+      "file": "8b2e4e702f2383b5d7826e02.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250224/df3f862348ee9edd3ebb45c455cf93f7_7684052136602114770.png",
+      "normalized": true
+    },
+    "665": {
+      "file": "207efbd6588a785f4affb600.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/578c0aa4cdf9ea6ffcb594d4faf2e48c_1876057494556102802.png",
+      "normalized": true
+    },
+    "666": {
+      "file": "0f114d9dee15e545d48b973c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/259c8984e967d3a93232d006d7fed182_4157554452324528042.png",
+      "normalized": true
+    },
+    "667": {
+      "file": "61d89535cbfe32a6cae4a14c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/1ab83aea137c4a71ebafbb96d61eae3a_108651643701516918.png",
+      "normalized": true
+    },
+    "668": {
+      "file": "028354785e087ed153e203cd.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/13370e82cb82656951c5848577482000_1374914547260384175.png",
+      "normalized": true
+    },
+    "669": {
+      "file": "5cb7eee24ec940a741e71f84.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/ccd66a0ee4b647f4495b70f6f3489193_2515830155842913927.png",
+      "normalized": true
+    },
+    "670": {
+      "file": "088dcca1e72911f667832247.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/eb26369ea8ce3205c05cccbb7dd4da2b_3716377051822676937.png",
+      "normalized": true
+    },
+    "671": {
+      "file": "251a866d5a1d074641c98a95.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/8089d8d49e34df8bdc342b8a933a778d_4972559408601268228.png",
+      "normalized": true
+    },
+    "672": {
+      "file": "44a510b77dc944c80ae6f7d2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250226/19adb519b74e603e1bfbd2db807509aa_7586169505209576381.png",
+      "normalized": true
+    },
+    "673": {
+      "file": "151163fd5ed06cd3ad0877af.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/9650046cb857eeb9069a62e451e80d9a_6601511659113057422.png",
+      "normalized": true
+    },
+    "674": {
+      "file": "69fe3255aaeec597f3c1a41b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/739226a4d4eb9592ccf2820d12dcb547_9027062293119099739.png",
+      "normalized": true
+    },
+    "675": {
+      "file": "b0413258cf02c37e2659a46a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/0ebb3160899f32502bb21f4986b0d63a_4524663317354461657.png",
+      "normalized": true
+    },
+    "676": {
+      "file": "0ebcec87cb5e2b7cc7d97479.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/c94997e85f2864d5c41aa27e9d78721a_5971983739789370335.png",
+      "normalized": true
+    },
+    "677": {
+      "file": "aa5fb3afa79fe9832f3174f0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/6622412a1c79d31374958bf4eafb128b_2762907717806365605.png",
+      "normalized": true
+    },
+    "678": {
+      "file": "f4c9c9c4414ae543c8984cef.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/e30fdb788f69912c8edd4b8b82184ee2_2424827106294109322.png",
+      "normalized": true
+    },
+    "680": {
+      "file": "2f292b9baa9e889e838d2d11.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/5d3c514c476f023b0b091619518825ce_465384829087852320.png",
+      "normalized": true
+    },
+    "681": {
+      "file": "86d0f4d4acdcbabb3ef801d0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250325/2678d9c66810c53d1f10597a1ffec26b_9055906294461899228.png",
+      "normalized": true
+    },
+    "682": {
+      "file": "10f49e47e8bda695efbf8bb1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260625/4989253c0ba555c5b18c0231603020e9_5228131415479636550.png",
+      "normalized": true
+    },
+    "683": {
+      "file": "9052aeedefd1320ea52417a7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250401/41e0bc9c5445242e29a6e2b82c60fe83_6697939149375587191.png",
+      "normalized": true
+    },
+    "684": {
+      "file": "9ed1f4b9dc4b5e42adc6cf28.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250414/bf29b993d768aad2037a0c340519bdec_5894210001280330764.png",
+      "normalized": true
+    },
+    "685": {
+      "file": "18c0ba9d311fcdbdac7e8f26.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250421/434886db91cc8ae7cb5f203e26355fb9_6564090287739206640.png",
+      "normalized": true
+    },
+    "686": {
+      "file": "18c0ba9d311fcdbdac7e8f26.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250425/434886db91cc8ae7cb5f203e26355fb9_8807361944943701473.png",
+      "normalized": true
+    },
+    "687": {
+      "file": "6746161abc99cd702092b606.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250428/d30e9770a367a3f5f9ebf3eb2b7e2bb0_4207778813560171277.png",
+      "normalized": true
+    },
+    "688": {
+      "file": "f30b93b83b5593c9629b0d61.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250723/11b4856c5e8a66e88be90178e61793e8_4005488462431462349.png",
+      "normalized": true
+    },
+    "689": {
+      "file": "3bf66446a38fb4dd5178285e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250723/8fb56453809816267f947d4cc4fb1df6_2087141772642854111.png",
+      "normalized": true
+    },
+    "690": {
+      "file": "2218f8e22a8a29884ce8ace7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250716/28dc72fd0610c105917e6ad7d77ba15c_6803285946102411888.png",
+      "normalized": true
+    },
+    "691": {
+      "file": "8135a0646320b2ef751b6d3f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250801/3dee66a09b01204ab19bda8130fdc30e_612585452265166344.png",
+      "normalized": true
+    },
+    "692": {
+      "file": "94539e7d79f78b8b62a4d56c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250801/8a7279194ac7719beea95984ed07bfd3_6289932664324441183.png",
+      "normalized": true
+    },
+    "693": {
+      "file": "80f459e83715d34fc2b1c86a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/999b164dfe2839f138df178fb5327423_4211484202869230753.png",
+      "normalized": true
+    },
+    "694": {
+      "file": "a4a033e280ff4bc0bd348d96.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/615b1848d66edfe6c18563d22320888c_8476754995427683670.png",
+      "normalized": true
+    },
+    "695": {
+      "file": "a1ced660748afe1404b0b575.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/683a2e016927895408e432c167201458_5925229596492777892.png",
+      "normalized": true
+    },
+    "696": {
+      "file": "7dbb6c23a01bc5d20bab2fc0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/c9561db14a06756a4ae2431f23e769a1_6806593614761709102.png",
+      "normalized": true
+    },
+    "697": {
+      "file": "d5cd66c8aa0e84cfc4423a94.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/27172bc0a35a103a0d5ed40c6f19df91_1764420238978254900.png",
+      "normalized": true
+    },
+    "698": {
+      "file": "2cf1d115924e6fd08da68df1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/9eb3e3b323f4cf0a7987588cb9f3cd11_3673086609326491719.png",
+      "normalized": true
+    },
+    "699": {
+      "file": "89f5c8899e57bbf263b27773.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/d0fa71f6a75e5d90f95a77c0eb0886dc_737471066349868418.png",
+      "normalized": true
+    },
+    "700": {
+      "file": "6412bc452c3d691f0d695af4.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/ba180a539d9b530bb156f878bf84c5e5_146995514217542394.png",
+      "normalized": true
+    },
+    "701": {
+      "file": "4ecefd686e4a775cccfe3334.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/c75994397c8be2447e4e76a1d29f5a6d_1161982977172707631.png",
+      "normalized": true
+    },
+    "702": {
+      "file": "b7dfe3fe7cc682395b1e0679.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/233887905a0541f11a67956fb60a5ded_7471265657808767554.png",
+      "normalized": true
+    },
+    "703": {
+      "file": "af3a960cf971ee2bb1a461b5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/3ec2c6befa19d387245ba8bbd6bfd1fb_8034696689905101778.png",
+      "normalized": true
+    },
+    "704": {
+      "file": "dcb16378b39578f36743c022.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/69686ed34b6e91590181149e49bd4cd9_2753022291179043711.png",
+      "normalized": true
+    },
+    "705": {
+      "file": "6b782aeb169f1e50c5a84762.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/07855fe3c5898d26456cd4e8741fe553_8846874438850645767.png",
+      "normalized": true
+    },
+    "706": {
+      "file": "1dcbf2ba7436259e4eb3b4f2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/2602010ceb04a7fde6d59c0303547fea_605650364273444723.png",
+      "normalized": true
+    },
+    "707": {
+      "file": "db9d335a1b72f8a6c0c9c60e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/15fd4bfdd258bd985ae2699a50ed8ad9_7948641995017458987.png",
+      "normalized": true
+    },
+    "708": {
+      "file": "384ac0d58c9751840e97a5fd.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/30df3fe6dd3894b4dc20467b21560acd_7928920898004544696.png",
+      "normalized": true
+    },
+    "709": {
+      "file": "c86fbdb3af8a4e4b60843ea9.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/6f86ff398ed00b2f0e6044df8d6a7a28_1178628649609019174.png",
+      "normalized": true
+    },
+    "710": {
+      "file": "52b4cde66b78c4fa95da485c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/b9ba8c672dcbdc52609357484bd01b53_3719035856923903946.png",
+      "normalized": true
+    },
+    "711": {
+      "file": "b87778b612dbc1b7d2d3c882.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/c03ce67a7693550a7a0e09a3741fd5d4_1885089149688105470.png",
+      "normalized": true
+    },
+    "712": {
+      "file": "ca30103c1bf164dfd026fb9f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/ab914d4887ee3ae869c9c5c650d8da10_7068995837453698281.png",
+      "normalized": true
+    },
+    "713": {
+      "file": "20b298fe9aa8d33ffb6824be.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/094bc626afc8481e6ce45f0474290cd4_5876311153959721902.png",
+      "normalized": true
+    },
+    "714": {
+      "file": "777b0a1109786ca3fbe92230.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/79d815c109be234bbaa417012fa7f9f3_8566007278349105573.png",
+      "normalized": true
+    },
+    "715": {
+      "file": "f17e2dc52ba483644060a702.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/e0e678ebc841a62e7d69f69f15b82dd2_5911134140558512423.png",
+      "normalized": true
+    },
+    "716": {
+      "file": "771469c29da246d71492dddd.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/8734ed53021abcc3b3fbd899ddc01f7f_8859035203064540244.png",
+      "normalized": true
+    },
+    "717": {
+      "file": "3be497deacbad2899b60e608.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/ae8ba30e24ce0bb6e1d9a6115cd621bf_1710787227933425900.png",
+      "normalized": true
+    },
+    "718": {
+      "file": "5585afe71c9efd95d8618017.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/71842fee2461a330d9d6fa1e3689fd0e_6573310316341232635.png",
+      "normalized": true
+    },
+    "719": {
+      "file": "9562b9f1c48e8a6d8aa1237c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/cb5223525b8ca024dc5173e485112359_6247334834268215417.png",
+      "normalized": true
+    },
+    "720": {
+      "file": "7a81bfbe3c451201c5e3220a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/dd934733b2d4597735ac4b8949b78ad3_6485110587745856344.png",
+      "normalized": true
+    },
+    "721": {
+      "file": "4518bdefd43b956f971d3f23.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/65e833539f403c4d8e61115f466d539f_1706886921443400313.png",
+      "normalized": true
+    },
+    "722": {
+      "file": "250779407c8790f3e56ad8f7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/3b9f678fb6b2a317f33102f7a248efd4_1504565407883702400.png",
+      "normalized": true
+    },
+    "723": {
+      "file": "aeca0aab886bc58824932f46.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/c3bdee43f12947babec9c5edf54e0120_4987062076165244860.png",
+      "normalized": true
+    },
+    "724": {
+      "file": "4f2520366c0e1659e1079c00.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250825/c69f3c16402a4271d8971d3e5ae63c31_3935244605924631809.png",
+      "normalized": true
+    },
+    "725": {
+      "file": "183deebeb175e9307abce1ec.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/31b61c9e366fe2b01579331442e27444_457830968794961976.png",
+      "normalized": true
+    },
+    "726": {
+      "file": "ac4d07813117aea0ac571a8e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/ca7c289db3e05009e012c7dd323b216a_2989417844677003529.png",
+      "normalized": true
+    },
+    "727": {
+      "file": "37f71be542b8323933a8b83d.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/d05c78c14ef9aca34ce3fb09a47538c3_2890891447744808654.png",
+      "normalized": true
+    },
+    "728": {
+      "file": "519e565bae25abd658174597.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/9e809191c978c7ac3b2a021f5c156b84_4198286238653317348.png",
+      "normalized": true
+    },
+    "729": {
+      "file": "4a1e8b666a45dfdf82a45c4b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/cc3ca9e21d72eb6637189c959789202d_4627793633518014467.png",
+      "normalized": true
+    },
+    "730": {
+      "file": "a8b8db5f5a827504bf863249.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260414/eade34596e6502b26693a2b86d4cdc0b_7655970254672014243.png",
+      "normalized": true
+    },
+    "731": {
+      "file": "4b153e79a73852a0b41f2863.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/4b2e1f683610e801ba0886b221cebca4_2255882253254594586.png",
+      "normalized": true
+    },
+    "732": {
+      "file": "de405cdea8cfd5714fe38020.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/27de9d65f5464e4155d794ce97150571_8932028542883422225.png",
+      "normalized": true
+    },
+    "733": {
+      "file": "67394dc5a186acb63deb5f67.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/5283255e4c1f0b17fe4df84d732f088b_83375315224802405.png",
+      "normalized": true
+    },
+    "734": {
+      "file": "04646cd5699d496c407278d1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/177efc0aa498c24581ddcc63def7eec2_1572442659619447698.png",
+      "normalized": true
+    },
+    "735": {
+      "file": "c7ea09ce1a3f2cc61d43b952.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250815/0ebfd554efddb8a5f4dde1c8fe0cd636_2266428929826506255.png",
+      "normalized": true
+    },
+    "736": {
+      "file": "221762b92f4a44f5c994e273.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/53636bdbd64ce5641f0d9bdef0694dab_6095184141061999683.png",
+      "normalized": true
+    },
+    "737": {
+      "file": "5ba3bdcebcd08f2f759570a2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/2b571ae9317b2aeb5112ddcbcfc77fac_3751544818506118040.png",
+      "normalized": true
+    },
+    "738": {
+      "file": "d90f8c8bd7eb0495d16aebc3.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/2d1ff02b0794f595837394bf8771a970_2413010895790997160.png",
+      "normalized": true
+    },
+    "739": {
+      "file": "707f1f9f52b474b4a1ef3c6f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/c2a66813dedf8808e473b9506701fc9c_8742649006933609227.png",
+      "normalized": true
+    },
+    "740": {
+      "file": "89b2ccf862f7c620c480c290.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/34006d3cbe4090148c6d808e6b3d2bf8_3721304160622866151.png",
+      "normalized": true
+    },
+    "741": {
+      "file": "fc45df7b809a0555ff5358aa.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250818/e5397c9dc289c79c518b106d8c7480df_1912086052217379626.png",
+      "normalized": true
+    },
+    "742": {
+      "file": "df1bb4d940d9b671accc6702.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/c877d1d8c2c6def9699b675e44bd9edb_8724740447059723255.png",
+      "normalized": true
+    },
+    "743": {
+      "file": "31941c5db72d775aeeaba764.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/99ed1f64416c0d3c5b39971882f729c0_2431380477097299940.png",
+      "normalized": true
+    },
+    "744": {
+      "file": "6c5d66e37f66811d060b971b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/3d93faaed87018a27ac79aeb2ee62171_2981497783332888178.png",
+      "normalized": true
+    },
+    "745": {
+      "file": "02f09858b9d6b2b027cc3430.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/8895fbd02b622ee897c34151200eb1f9_2957261981511670379.png",
+      "normalized": true
+    },
+    "746": {
+      "file": "3e16e5574f3fab1be4762814.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/2ee7b805962a08179ae667cdd5b177ee_594102252823229112.png",
+      "normalized": true
+    },
+    "747": {
+      "file": "46db85342ea76d1e1e21d7e5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/b7aaeeb877a3ea4134557333b7d7e4f6_5014328469333915938.png",
+      "normalized": true
+    },
+    "748": {
+      "file": "3b2987ad056f6d802f331a5b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250902/6962196b724f188e61a85d0c056f9a58_7470961164432709102.png",
+      "normalized": true
+    },
+    "749": {
+      "file": "35d8f71f6c76a6ffaaba63af.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250818/9913d48700e9e0dde65fe9e37157d296_3496742688484727595.png",
+      "normalized": true
+    },
+    "750": {
+      "file": "f676964ba26bcab27bfb6979.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250818/e95a731e6736163fc4905b890a0f14c9_5166670989001587202.png",
+      "normalized": true
+    },
+    "751": {
+      "file": "b404ff4f4c265a4b1e4bf589.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250818/6b9e0f83a0722733ebfcec30d01302a9_571982036354539523.png",
+      "normalized": true
+    },
+    "752": {
+      "file": "1fd532ba3275bd53c3af9391.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250818/1937d4ad400a7c044696a045b621e9a8_5150186211178968317.png",
+      "normalized": true
+    },
+    "753": {
+      "file": "37945e25775fc7bfac390e71.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250818/8712bf65b4e6d32d165a10bb918208e4_4978652138701690113.png",
+      "normalized": true
+    },
+    "754": {
+      "file": "8eb3338c8e9ea23aee035ee5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250818/738614053cdecb8a4d7775edf69ac662_4800279206232387614.png",
+      "normalized": true
+    },
+    "755": {
+      "file": "4ba35db727710a5d500442be.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250818/7c63ba2afe8731de16d3b7d38a327753_3620399885078534837.png",
+      "normalized": true
+    },
+    "756": {
+      "file": "963a08bb92e6985b0fc571ec.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250818/b385f805a01dc1b523b7efaec4ed2707_1960096013969658294.png",
+      "normalized": true
+    },
+    "757": {
+      "file": "d97c775be2187aa4a8b92c80.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250818/b5a550a98c1c44c7872627fc673afa2e_6925257913149910402.png",
+      "normalized": true
+    },
+    "758": {
+      "file": "430f7e24c893038f5dce7b04.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250818/6341d7d2ed1c476879c51a2287ae627e_2864041476346967832.png",
+      "normalized": true
+    },
+    "759": {
+      "file": "8f259b99f80129ecaf78ed4f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250818/9c925e359d0ffe00127fd0f4638638c7_828050376885774694.png",
+      "normalized": true
+    },
+    "760": {
+      "file": "f2d8949057cc7fb96777e10f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250828/8c2e083e9cf1a9a098b90b0276842bbe_7936685139983051031.png",
+      "normalized": true
+    },
+    "761": {
+      "file": "8b327f64588d24e19f616db1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250908/b46f02fac298898fddb44a5f9852ea58_1420051285049065026.png",
+      "normalized": true
+    },
+    "762": {
+      "file": "eff1be398ba69c1317cb7b1a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20250928/cd5a2191a5afc587ebc0e44d765d83c9_2130844203609857236.png",
+      "normalized": true
+    },
+    "763": {
+      "file": "9a68ab54263526625512734c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251027/8b921027d38d27c4f1f20f68266acb3d_5510056534828954152.png",
+      "normalized": true
+    },
+    "764": {
+      "file": "db00ceb12a776c4d27947d07.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251027/c175d93fe6bcb6a4e2a0532f5500e6ac_5065294471532273138.png",
+      "normalized": true
+    },
+    "765": {
+      "file": "67265b538f5366c29954cc20.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251027/2254423e7109a2ad2269fccb34e8fff7_1036178683940596726.png",
+      "normalized": true
+    },
+    "766": {
+      "file": "91a210e333639dbb42f5b7ae.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251216/07c36aefc7c931c389a8e1efe89c549d_7447873039021301608.png",
+      "normalized": true
+    },
+    "767": {
+      "file": "8e243f0e68dc2800d728bfd0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251216/1df918defa963d08909ac8a35cd56e38_93866582929897854.png",
+      "normalized": true
+    },
+    "768": {
+      "file": "7f46ba97b43a3201a2d1e08c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251222/61af690d5aeea4d04b20c35d0d098aaf_6823894488558671281.png",
+      "normalized": true
+    },
+    "769": {
+      "file": "549eae3bd43ea26dcea4bbcb.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251222/b9882d23f6dc6a0fb5a9d31bfbf166a7_2762153517325701015.png",
+      "normalized": true
+    },
+    "770": {
+      "file": "b2f69664c605e33b68f6e363.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260722/2a3d479c27a0bac66e0be68416134435_5732121622948641380.png",
+      "normalized": true
+    },
+    "771": {
+      "file": "5e549efd795783ee17e97f10.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260722/53ec3992553a4fb96dbc36fce187a66a_89867761940465910.png",
+      "normalized": true
+    },
+    "772": {
+      "file": "732dcaabe234f9794720a439.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251216/3f9352c8826d6f856e05f2d5be9ee38e_2053397339057624290.png",
+      "normalized": true
+    },
+    "773": {
+      "file": "ad24eac546a48f040103cca7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251216/2d70c656830a26f53f35ddab3d82ad68_8063636694223716408.png",
+      "normalized": true
+    },
+    "774": {
+      "file": "4139e25a898f3198e07abdf4.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251216/732d98f60b245b48007fe1b309b666cb_6492577643525353469.png",
+      "normalized": true
+    },
+    "775": {
+      "file": "3679be3d9cfa0d48045d7118.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251222/d559a8a6942460592d1a6242fd32fe6e_4755140856735299211.png",
+      "normalized": true
+    },
+    "776": {
+      "file": "2697106aa10556593da0aeca.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251222/1ae6dd86388d71dadc71ac61a7c6d927_1004149534913756786.png",
+      "normalized": true
+    },
+    "777": {
+      "file": "2775ff2b824ef137b6b0ba3f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251222/38d0974965cf42f672324c6a80440035_3739197405015952440.png",
+      "normalized": true
+    },
+    "778": {
+      "file": "44c963b0793c1b41f5bc695c.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251222/99521e0724661710d89b0569d9c388a3_5047224001902372992.png",
+      "normalized": true
+    },
+    "779": {
+      "file": "9fde91155c1251a1c8dbe8be.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251222/d5594c3f82ba3f68b367f433b041b210_7048979823899459019.png",
+      "normalized": true
+    },
+    "780": {
+      "file": "2f1b89e505176b5364851810.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251222/c5b67e673a57686e33fd7499e0f8dedc_1917000935459224525.png",
+      "normalized": true
+    },
+    "781": {
+      "file": "11232c2da3acba3e343ed913.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251218/bc893c5fbbbf2134e4e9b1f0c239f86b_1067643168541331756.png",
+      "normalized": true
+    },
+    "782": {
+      "file": "5a690fc3c5750c1ee1f9bba7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251218/b5e18676998396f2657f26f2b55aa4f8_2866264274071852813.png",
+      "normalized": true
+    },
+    "783": {
+      "file": "0c40f6801ad4b54effc96dc6.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251222/69fdf3c7570df73278fc41322f02007f_3292570568724456128.png",
+      "normalized": true
+    },
+    "784": {
+      "file": "f4e119a9ee2107379813e7f2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251222/d24197ca5001da7dd94a6081da7f1e2e_4201701940953458223.png",
+      "normalized": true
+    },
+    "785": {
+      "file": "e5a1fc1a61cd906a224a655b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251218/164fa59d3be492575a6a5840419df5bd_4283218927528492807.png",
+      "normalized": true
+    },
+    "786": {
+      "file": "ba4b1090609777d99e101232.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251222/475c3e39d4727325154761b980431e90_7505573557366895829.png",
+      "normalized": true
+    },
+    "787": {
+      "file": "0642baeb28fca49056ba3403.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20251218/f314fddc2ed4a5b0c40b079694930421_7878498041854336748.png",
+      "normalized": true
+    },
+    "788": {
+      "file": "be6aae8229af5acd777e2155.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260127/217dd1ad6af8d77cf3afade57192c656_5373472106793066832.png",
+      "normalized": true
+    },
+    "789": {
+      "file": "ccaa05496a5c41af19401a95.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260204/7a2a708b88834c68ed4cff78c8ce6275_6894979861973729243.png",
+      "normalized": true
+    },
+    "790": {
+      "file": "1b730f8a857abad4848de883.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260309/b3064cd8fb67848222d8db10406cc199_1500099385836242654.png",
+      "normalized": true
+    },
+    "791": {
+      "file": "e092d7401c958de7b514e68e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260401/ecc6eb046782d9164a1855fddd905c31_2510371390805804718.png",
+      "normalized": true
+    },
+    "792": {
+      "file": "3e6e4f52b4e5eeca52d7d9ca.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260309/1eb10d5db6faf469e299b42d7ad11dc6_4019134240302142727.png",
+      "normalized": true
+    },
+    "793": {
+      "file": "3542164616b8bcdc13a776e3.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260309/7bc2da99a5789940c30dc2d0d8757da3_5426548276645607106.png",
+      "normalized": true
+    },
+    "794": {
+      "file": "cfcf8db220d41f7e5b99ebc8.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260309/77cc14bbfd5103102ab1fd0c5072f66c_5098738927635877268.png",
+      "normalized": true
+    },
+    "795": {
+      "file": "0f66a9cf94a474e6dd0ddf67.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260309/50b28c2c754612e1e5f52bc597729136_5689918520373282301.png",
+      "normalized": true
+    },
+    "796": {
+      "file": "a7546d9e58557045846e85b7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260410/1a5650455088e58da320f4a853465564_8636969598988191722.png",
+      "normalized": true
+    },
+    "797": {
+      "file": "6874e4783becfdbaea18161d.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260410/29eb9ab0185a8617696d00a6a2737754_3520989749834434613.png",
+      "normalized": true
+    },
+    "798": {
+      "file": "27bfabd90f430f98145b4a13.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260605/674eb03a576fae6058f2d2b1ab7b2e15_7947072713602550284.png",
+      "normalized": true
+    },
+    "799": {
+      "file": "0e048b7551af87e5a9feb11e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260421/3b99b10207543fbbe0a83e08e35120fc_3408183357246487904.png",
+      "normalized": true
+    },
+    "800": {
+      "file": "9247fa25188c94dcbe8eb148.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260422/82edc9e1178faf9a4026fac98a95f552_7920976316931786971.png",
+      "normalized": true
+    },
+    "801": {
+      "file": "8514079f84ceac7a35474efd.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260423/3d44e1ad3af98c7c90eaf06083515d4a_4014109156748662943.png",
+      "normalized": true
+    },
+    "802": {
+      "file": "30e9d8de5d9cea420a5e769a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260327/91f28796795ace88b9617552a716b33e_1095705343042697093.png",
+      "normalized": true
+    },
+    "803": {
+      "file": "9f7da70cf7cf728d22b37be0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260422/95677c32ce2a310b42890fa2a67c0cf2_4822429961084326085.png",
+      "normalized": true
+    },
+    "804": {
+      "file": "298352af3e9570cb9b82d450.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260422/8e15a61745f206ea21b6ed8c632431c3_3978039807586844130.png",
+      "normalized": true
+    },
+    "805": {
+      "file": "4b662264bdee26a21d1fb7b3.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260422/2b88d607935bd5265701d50e969f0e79_2943616190234629241.png",
+      "normalized": true
+    },
+    "806": {
+      "file": "a2fe5574ca669135178d8ccd.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260605/b047e635886f9686de52b22be5f050fb_4977505063094215854.png",
+      "normalized": true
+    },
+    "807": {
+      "file": "53d3d535454f65bd47c6517e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260422/9e085f4b292da43cda28155c54cb0e77_5032625625891270140.png",
+      "normalized": true
+    },
+    "808": {
+      "file": "2e2f3d3519bbec58256a3119.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260422/49a5e2ccfcba819f52672541de2e4824_317651616267386030.png",
+      "normalized": true
+    },
+    "809": {
+      "file": "073a2d32b2e8b73631b6ad33.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260401/d4decc45dca18e29b3aa5cbf2a0aa4df_4269613253511716667.png",
+      "normalized": true
+    },
+    "810": {
+      "file": "f7ba2e04f66ebc61ea76ad50.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260401/f386605491e969b82b7f0e76d2098f3e_5077799237883360445.png",
+      "normalized": true
+    },
+    "811": {
+      "file": "c1a0d0a7b42f013e20c544c7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260401/330c02e89828ed9d3ceaa8117a145ba6_6586260987385707571.png",
+      "normalized": true
+    },
+    "812": {
+      "file": "c52cadff0b913bec06147ba0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260311/15cbf0a932851497857ea6ec5df57f58_6479294943121607039.png",
+      "normalized": true
+    },
+    "813": {
+      "file": "9d187c10c81d2ae582a31e53.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260401/a78ed333a31c074770103175e394a963_1790880678290946453.png",
+      "normalized": true
+    },
+    "814": {
+      "file": "dce1b29760ee45dac7b24bcc.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260309/8e44c9d49413566048c7244b0bae734b_5828394049132944658.png",
+      "normalized": true
+    },
+    "815": {
+      "file": "14be0cecf865c2c5c30498d1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260309/5ada6f88714c40c8eda9b9c621cc83b0_6633690775420571518.png",
+      "normalized": true
+    },
+    "816": {
+      "file": "1be274b666e369eaf0167681.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260525/fab69258452398a072ee9cd6aab2b0ff_3265543012837557038.png",
+      "normalized": true
+    },
+    "817": {
+      "file": "61aacca62021e1ae67f5a224.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260525/b8f4c3ab6321ee95976d3ee6ac771b25_3647611055020386049.png",
+      "normalized": true
+    },
+    "818": {
+      "file": "555a34056a60954f6e47a9cf.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260529/b0c7f6ec9c39037772a4d9f54ef315f0_4166160737253390912.png",
+      "normalized": true
+    },
+    "819": {
+      "file": "d2280d2da210d8aff5e1ca4b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260529/97b2a505aba1785f7b12e9ddb64db1cb_1303155154987660445.png",
+      "normalized": true
+    },
+    "820": {
+      "file": "324051aa305d4c63444a5c57.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260602/7f3d518f059d33180f6fbdb4a9ef899e_7837909176883890944.png",
+      "normalized": true
+    },
+    "821": {
+      "file": "0dee114a663a2b9a7e936015.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260602/8c9123c2d9f6f72527325f0564890161_7126515557255377979.png",
+      "normalized": true
+    },
+    "822": {
+      "file": "31c22f9b13582518d617748e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260602/ff32dd4ac0045be44c9eff42290c9282_7993926288901368598.png",
+      "normalized": true
+    },
+    "823": {
+      "file": "eea63c2abb0d22787dcc703f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260902/365aea963a72e9d13df2f670fffe5dbb_2834606009121823506.png",
+      "normalized": true
+    },
+    "824": {
+      "file": "d063a50cf1692ea188da7df6.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260602/fad381ab09b6cb6b3a854a5eec88fffb_5009831068526479267.png",
+      "normalized": true
+    },
+    "825": {
+      "file": "bec5b6d8071a388031588eb5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260604/3ae656c53f1e77944b96126e8b62a4c2_6301858115361137541.png",
+      "normalized": true
+    },
+    "826": {
+      "file": "c8698150ba75bf89bd30168b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260605/08d49896c0d23d5ddce7d5740aee4cc1_1965621532575505252.png",
+      "normalized": true
+    },
+    "827": {
+      "file": "19db02ce346934ba2bd45847.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260605/14ef6e1229699bc382aa7da9265c487f_7739116051254086721.png",
+      "normalized": true
+    },
+    "828": {
+      "file": "239c21f069f8f282f8fc908d.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260615/fe24f3f4a006b643db66d94ab6699292_2800363300536316503.png",
+      "normalized": true
+    },
+    "829": {
+      "file": "49956facafcc07f9646221d1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260623/cafd911f5f78ef4ce6c129b9b2d61ac5_2951929801282132907.png",
+      "normalized": true
+    },
+    "830": {
+      "file": "a494dbeadd40d0b6fa8c4a83.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261009/2446e7e7eca735a183ecee5b1207d969_1208059173427126120.png",
+      "normalized": true
+    },
+    "831": {
+      "file": "8f745b7fe682a41fe513cdd2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260707/589ba4b65bf2c554863a8b012ea5f180_3004371925445343510.png",
+      "normalized": true
+    },
+    "833": {
+      "file": "571fed0037c7186f4a2378e7.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/365c30cd1b0d7d4f4af90aba63fefa5e_6592700272999708900.png",
+      "normalized": true
+    },
+    "834": {
+      "file": "f92583b08531721062e38071.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/5c72d9393b6de8e91d3cbf84161b4c3c_5278958845801984735.png",
+      "normalized": true
+    },
+    "835": {
+      "file": "85a01eee1177eca0bb2ab256.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/2f708760538e7413196ad97d7ea4dfa6_4825053546159730410.png",
+      "normalized": true
+    },
+    "836": {
+      "file": "2537c6144dd4f832f82ba543.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/2fbd39df82a6afa79a38836772736f86_1790857250104283435.png",
+      "normalized": true
+    },
+    "837": {
+      "file": "2537c6144dd4f832f82ba543.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/2fbd39df82a6afa79a38836772736f86_5762399395984901745.png",
+      "normalized": true
+    },
+    "838": {
+      "file": "de193fe623054965e065fe09.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/5e520b16d77546d76aea67eaa0c3388f_1471623226801732340.png",
+      "normalized": true
+    },
+    "839": {
+      "file": "8f6ed1f7af217ae3b1660780.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/73e57987a37c8c2019586cf4a91b6ce1_6958650717751680188.png",
+      "normalized": true
+    },
+    "840": {
+      "file": "586760f55bc9cee6930d0912.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260727/0a6cc91fbb281bc3cfdb5a4056e3e380_505123378942154495.png",
+      "normalized": true
+    },
+    "841": {
+      "file": "ef03e22c79eb13abeac78417.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260727/563bbb47e28b2f1b2c830ecaedfdbb4e_1309019257581106058.png",
+      "normalized": true
+    },
+    "842": {
+      "file": "3b78b182043b846e08507f50.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260723/5f46c46dc41c1b41489bb3f7d8905cf6_942068408590495605.png",
+      "normalized": true
+    },
+    "843": {
+      "file": "2b4f12ff1ce15dd89604a049.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260720/2d17f3254b5dce20f6444c4102609b09_8334091396674859478.png",
+      "normalized": true
+    },
+    "844": {
+      "file": "0f4bfca76053d3e815c4547e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260814/a6f3b91e4eb715099da399893be9418d_9172248551459290497.png",
+      "normalized": true
+    },
+    "845": {
+      "file": "0c998934ce003841ca6b483d.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260720/09d50d8c93ccce68328b8624db1088cc_6426739865812406021.png",
+      "normalized": true
+    },
+    "846": {
+      "file": "6f2a3470fbf91b5cba481244.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260720/919281b88356412d0edad2469be5207f_6666117078933330932.png",
+      "normalized": true
+    },
+    "847": {
+      "file": "8898f58e41c2bad66bd9fd20.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/dbf0e39aa22a388c9daaa604b50368ab_3543081674233631473.png",
+      "normalized": true
+    },
+    "848": {
+      "file": "4f55517e082e26e9fe89858a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/6050d84f108c842a7366b61386041279_5426843534718790108.png",
+      "normalized": true
+    },
+    "849": {
+      "file": "5f198bd841a68807be5ec935.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260812/7782971c187d8c4e34a92f53c246aebd_2015187657208671623.png",
+      "normalized": true
+    },
+    "850": {
+      "file": "66a1758cd9a0cb0651021aa2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/d7d49e8822ee62d07a1c45c3973ef50b_5589694804142697844.png",
+      "normalized": true
+    },
+    "851": {
+      "file": "e1d59c4d9771ac46fdf7c752.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/064802298253abe039ceba11e706910d_2876818952783229900.png",
+      "normalized": true
+    },
+    "852": {
+      "file": "fc01203d03c73a619fbb5cc8.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/7c3802f584babb4c31a5b8640d096d87_5917272145238310682.png",
+      "normalized": true
+    },
+    "853": {
+      "file": "57dc61262e0fc569361b4afe.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/9350720ca3a9cab6bc4d2db795b1da8b_9073300420143268752.png",
+      "normalized": true
+    },
+    "854": {
+      "file": "61512288dd715032a52338d1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/7aee4c963501c6019497cf817691e6f6_3728953926747619182.png",
+      "normalized": true
+    },
+    "855": {
+      "file": "6bb8e23d4237f43e5388010f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/43298ac5dab5ea7544d2286727d65f08_3238594735926818090.png",
+      "normalized": true
+    },
+    "856": {
+      "file": "2115cbe31da9479ad75533d2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/947a990a104a5550e8be34b51dbe0b3b_7988471393115893963.png",
+      "normalized": true
+    },
+    "857": {
+      "file": "9bb57f032f9da6aa9cf2ce67.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/e4209050e07c075a268c73583b6f25f6_6502124867071784782.png",
+      "normalized": true
+    },
+    "858": {
+      "file": "38ea44a1e5c52e0771e708cc.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/616df5764571a1ee6314aac78bb0f354_1104731753991504626.png",
+      "normalized": true
+    },
+    "859": {
+      "file": "7d459ec9efa6719f501e43a3.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/6ed98e8b2b3383ec4cb2310c40eea314_5482117856647296440.png",
+      "normalized": true
+    },
+    "860": {
+      "file": "63e0b1f7fe4e44889de06580.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/114090dfc248e36deeef57742378248b_7057974915279764736.png",
+      "normalized": true
+    },
+    "861": {
+      "file": "1d1e881915911078dd454f05.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/c84de834f02f0c962dc122967d07a632_5521107190749974922.png",
+      "normalized": true
+    },
+    "862": {
+      "file": "46165e646b1998f3628ef6cc.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/91ef87b77be1941ee6462961cd6ca4ec_4031115304369012130.png",
+      "normalized": true
+    },
+    "863": {
+      "file": "3ebac890b431e788ea3097ca.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/bca3dcd567d145c124d345ce5ad79fc5_3779688466099055350.png",
+      "normalized": true
+    },
+    "864": {
+      "file": "4feffc8103a261375d6546c2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260928/b3fd9083691f7c50615e642203450b47_891745923743356870.png",
+      "normalized": true
+    },
+    "865": {
+      "file": "72770047069c1e5fcf726faa.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260928/07e3f6a4c41186b7022c221f38f318bc_118590266070376137.png",
+      "normalized": true
+    },
+    "866": {
+      "file": "e21acf4e2383c67e050ef414.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/e26c17e9754c6ca8c32d53ffabd60016_2290529013405475746.png",
+      "normalized": true
+    },
+    "867": {
+      "file": "f39b0a9868b41249b4ba9087.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/ce14d1bc62148b0f088b4e0bc57ce009_1350211075428131716.png",
+      "normalized": true
+    },
+    "868": {
+      "file": "8a65ea1363494646ffe7ffe5.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/a1b5365d46eaaea1d462a5acfac07c01_2297630065217058389.png",
+      "normalized": true
+    },
+    "869": {
+      "file": "b2b0c825480463dfb0730622.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/efb48d243d60aa3e38c4853a21912190_8642766256540216025.png",
+      "normalized": true
+    },
+    "870": {
+      "file": "78991a4ba55f87b31d8baf34.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/419b8e58430bff47dcd08bfaac372755_2282122775559853249.png",
+      "normalized": true
+    },
+    "871": {
+      "file": "9347a53712c5d3b4dfc18e7f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/00c229c482bc4fe8cdfd560aa732b41d_6962556254634787989.png",
+      "normalized": true
+    },
+    "872": {
+      "file": "75a5beafc1169a37fe90ed3f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/3a9f69112c5dce24a0f0fcbb284270d9_3900569470663106719.png",
+      "normalized": true
+    },
+    "873": {
+      "file": "ec4b08fed6d2ad67e9b177c1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/9e686cd8df3566a776e086a9478a7d97_7217783169332803986.png",
+      "normalized": true
+    },
+    "874": {
+      "file": "301e10d9b90f8d91f97b6b0e.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260720/ab988be75555ebbd2dcc3a0976b73e3d_5524783723643122275.png",
+      "normalized": true
+    },
+    "875": {
+      "file": "cab6ea8822f402f013c296e0.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261009/82e1d793627ddd8622b962d829c6e973_6263141313004603306.png",
+      "normalized": true
+    },
+    "876": {
+      "file": "fbb646e01fb28fcebd099891.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261009/5b587b6de4a9712423b8a380d181548e_2709295341623505672.png",
+      "normalized": true
+    },
+    "877": {
+      "file": "8511cec6bc9b98c7c468cec3.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261009/a76294c65f5533ce5d4a2583bbedacc5_1787068533380944845.png",
+      "normalized": true
+    },
+    "878": {
+      "file": "46689b2c524975113a3051d2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261009/f1f36323687c3e557ca0b245a4419fe1_6404133815609789574.png",
+      "normalized": true
+    },
+    "879": {
+      "file": "96f4acb7c00e93a12477f2e1.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261010/f6bbb4252032fa4b24b40abbd7f53d84_6866563626621286507.png",
+      "normalized": true
+    },
+    "880": {
+      "file": "802673e0b1cd07aa6005b74b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261010/4c35a6c05ebf64e3a8ad3009ffe36757_5033677315681958731.png",
+      "normalized": true
+    },
+    "881": {
+      "file": "a93830279ecc0f733bd9ce1a.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261012/af37cca84f7cbca870c177bab3c3ae69_2860533211725010814.png",
+      "normalized": true
+    },
+    "882": {
+      "file": "84534810781d8ac7291b1785.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261016/1b272ea1f6b676be335d91fb01410705_3625992154764833495.png",
+      "normalized": true
+    },
+    "883": {
+      "file": "1cabfc635cca5706a207f0d8.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261016/cca47d16366a22505742fec06d056260_8366363939168691604.png",
+      "normalized": true
+    },
+    "884": {
+      "file": "491d210eabcb0e4053abb41b.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261019/760539c645486d2cae59d30f3d0df1d6_1595790574793819793.png",
+      "normalized": true
+    },
+    "885": {
+      "file": "e95fc9000e3503461f559472.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261026/9569f23c8045a5ce977243e5b8f65ac4_1180806809731863199.png",
+      "normalized": true
+    },
+    "886": {
+      "file": "be01140b17331c1dd754a517.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261026/2e5659a9cae16ced6a3e8091754af7f9_6712829901063606769.png",
+      "normalized": true
+    }
+  }
+}

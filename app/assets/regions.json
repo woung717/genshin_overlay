@@ -1,0 +1,72 @@
+[
+  {
+    "map_id": 2,
+    "area_id": 16,
+    "name": "스네즈나야"
+  },
+  {
+    "map_id": 2,
+    "area_id": 1,
+    "name": "몬드성"
+  },
+  {
+    "map_id": 2,
+    "area_id": 2,
+    "name": "리월항"
+  },
+  {
+    "map_id": 2,
+    "area_id": 3,
+    "name": "이나즈마성"
+  },
+  {
+    "map_id": 2,
+    "area_id": 4,
+    "name": "수메르"
+  },
+  {
+    "map_id": 2,
+    "area_id": 8,
+    "name": "폰타인"
+  },
+  {
+    "map_id": 2,
+    "area_id": 11,
+    "name": "나타"
+  },
+  {
+    "map_id": 2,
+    "area_id": 13,
+    "name": "노드크라이"
+  },
+  {
+    "map_id": 7,
+    "area_id": 5,
+    "name": "연하궁"
+  },
+  {
+    "map_id": 9,
+    "area_id": 6,
+    "name": "층암거연·지하 광갱"
+  },
+  {
+    "map_id": 34,
+    "area_id": 9,
+    "name": "지난날의 바다"
+  },
+  {
+    "map_id": 36,
+    "area_id": 12,
+    "name": "태고의 신성한 산"
+  },
+  {
+    "map_id": 37,
+    "area_id": 14,
+    "name": "공간의 신전"
+  },
+  {
+    "map_id": 40,
+    "area_id": 15,
+    "name": "서리달"
+  }
+]

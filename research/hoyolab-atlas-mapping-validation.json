@@ -1,0 +1,92 @@
+[
+  {
+    "map_id": 2,
+    "query_parent_label_id": "13",
+    "retcode": 0,
+    "remote_count": 3600,
+    "label_id_counts": {
+      "269": 416,
+      "46": 176,
+      "45": 392,
+      "44": 1131,
+      "17": 1485
+    },
+    "local_id_matches": 3599,
+    "missing_local_ids": 1,
+    "label_matches": 3599,
+    "area_matches": 3599,
+    "scale": 0.5,
+    "offset_x": 12103.5,
+    "offset_y": 8205.5,
+    "within_0_051_pixel": 3599,
+    "max_error_pixels": 0.0500000000001819,
+    "median_error_pixels": 0.03940296550717903
+  },
+  {
+    "map_id": 7,
+    "query_parent_label_id": "13",
+    "retcode": 0,
+    "remote_count": 108,
+    "label_id_counts": {
+      "44": 32,
+      "17": 57,
+      "45": 13,
+      "46": 6
+    },
+    "local_id_matches": 108,
+    "missing_local_ids": 0,
+    "label_matches": 108,
+    "area_matches": 108,
+    "scale": 0.5,
+    "offset_x": 19612.5,
+    "offset_y": 5241.5,
+    "within_0_051_pixel": 108,
+    "max_error_pixels": 0.0500000000001819,
+    "median_error_pixels": 0.049999999999272404
+  },
+  {
+    "map_id": 9,
+    "query_parent_label_id": "13",
+    "retcode": 0,
+    "remote_count": 90,
+    "label_id_counts": {
+      "17": 53,
+      "44": 20,
+      "46": 6,
+      "45": 11
+    },
+    "local_id_matches": 90,
+    "missing_local_ids": 0,
+    "label_matches": 90,
+    "area_matches": 90,
+    "scale": 0.5,
+    "offset_x": 22000.0,
+    "offset_y": 5330.0,
+    "within_0_051_pixel": 90,
+    "max_error_pixels": 0.0500000000001819,
+    "median_error_pixels": 0.0416717529296875
+  },
+  {
+    "map_id": 34,
+    "query_parent_label_id": "13",
+    "retcode": 0,
+    "remote_count": 48,
+    "label_id_counts": {
+      "44": 21,
+      "269": 5,
+      "46": 6,
+      "45": 7,
+      "17": 9
+    },
+    "local_id_matches": 48,
+    "missing_local_ids": 0,
+    "label_matches": 48,
+    "area_matches": 48,
+    "scale": 0.5,
+    "offset_x": 24368.0,
+    "offset_y": 5422.0,
+    "within_0_051_pixel": 48,
+    "max_error_pixels": 0.0500000000001819,
+    "median_error_pixels": 0.04276986408740413
+  }
+]
