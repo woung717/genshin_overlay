@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { openDb } from '../electron/db';
 import { Persist } from '../electron/persist';
-import { HoYoSync, randomNonce } from '../electron/hoyolab';
+import { HoYoSync, parseReusableSnapshot, randomNonce } from '../electron/hoyolab';
 
 const TMP = mkdtempSync(path.join(os.tmpdir(), 'genshin-overlay-sync-'));
 
@@ -236,5 +236,41 @@ describe('sync: browser map focus', () => {
     const h = setup();
     h.sync.clearBridge();
     expect(h.sync.focusRemote(2, 0, 0)).toBeNull();
+  });
+});
+
+describe('parseReusableSnapshot: diff 스냅샷 재사용 검증', () => {
+  const NOW = 1_700_000_000_000;
+  const good = { mapId: 2, account: 'acct', collected: [101, 102], at: NOW - 1000 };
+
+  it('같은 계정의 신선한 스냅샷은 재사용한다', () => {
+    expect(parseReusableSnapshot(good, 'acct', NOW)).toEqual({
+      mapId: 2, account: 'acct', collected: [101, 102], at: NOW - 1000,
+    });
+  });
+
+  it('계정이 다르거나 형식이 어긋나면 거절한다(fail closed)', () => {
+    expect(parseReusableSnapshot(good, 'other', NOW)).toBeNull();
+    expect(parseReusableSnapshot(null, 'acct', NOW)).toBeNull();
+    expect(parseReusableSnapshot({ ...good, mapId: 0 }, 'acct', NOW)).toBeNull();
+    expect(parseReusableSnapshot({ ...good, mapId: '2' }, 'acct', NOW)).toBeNull();
+    expect(parseReusableSnapshot({ ...good, collected: [101, 0] }, 'acct', NOW)).toBeNull();
+    expect(parseReusableSnapshot({ ...good, collected: '101' }, 'acct', NOW)).toBeNull();
+    expect(parseReusableSnapshot({ ...good, at: 'x' }, 'acct', NOW)).toBeNull();
+    expect(parseReusableSnapshot({ ...good, at: undefined }, 'acct', NOW)).toBeNull();
+  });
+
+  it('120초를 넘은(또는 미래로 크게 치우친) 스냅샷은 거절한다', () => {
+    expect(parseReusableSnapshot({ ...good, at: NOW - 120_001 }, 'acct', NOW)).toBeNull();
+    expect(parseReusableSnapshot({ ...good, at: NOW - 119_999 }, 'acct', NOW)).not.toBeNull();
+    expect(parseReusableSnapshot({ ...good, at: NOW + 6000 }, 'acct', NOW)).toBeNull();
+    // 클록 오차 허용 범위(5초) 안의 미래 값은 받는다.
+    expect(parseReusableSnapshot({ ...good, at: NOW + 4000 }, 'acct', NOW)).not.toBeNull();
+  });
+
+  it('빈 collected 목록은 유효하다(변경 없음 확인 직후의 정상 상태)', () => {
+    expect(parseReusableSnapshot({ ...good, collected: [] }, 'acct', NOW)).toEqual({
+      mapId: 2, account: 'acct', collected: [], at: NOW - 1000,
+    });
   });
 });

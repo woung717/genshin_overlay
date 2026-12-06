@@ -214,21 +214,42 @@ function SyncSection(): React.ReactElement {
   const map = useApp((s) => s.map);
   const setSync = useApp((s) => s.setSync);
   const [busy, setBusy] = useState(false);
+  const [busyAt, setBusyAt] = useState(0);
+  const [busySeconds, setBusySeconds] = useState(0);
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
   const [follow, setFollow] = useState(false);
+  const [pending, setPending] = useState<null | { direction: 'pull' | 'push'; diff: Record<string, unknown> }>(null);
   const linked = Boolean(profile?.kind === 'sync' && sync.account_known && sync.account && profile.account_id === sync.account);
 
   useEffect(() => {
     void bridge.invoke<{ browserFollow?: boolean }>('state:get').then((state) => setFollow(Boolean(state?.browserFollow))).catch(() => undefined);
   }, []);
 
+  // 대기 중에는 경과 시간을 세서 보여준다 — 통신이 진행 중인지 사용자가 알 수 있게.
+  useEffect(() => {
+    if (!busy) return;
+    setBusySeconds(0);
+    const t = setInterval(() => setBusySeconds(Math.max(0, Math.round((Date.now() - busyAt) / 1000))), 500);
+    return () => clearInterval(t);
+  }, [busy, busyAt]);
+
+  // 확인 상자는 영원히 열어두지 않는다. 60초 안에 누르지 않으면 안전하게 취소한다.
+  useEffect(() => {
+    if (!pending) return;
+    const t = setTimeout(() => {
+      setPending(null);
+      setMessage('확인 대기 시간이 지나 덮어쓰기를 취소했습니다. 다시 시도해 주세요.');
+    }, 60000);
+    return () => clearTimeout(t);
+  }, [pending]);
+
   const refreshState = async (): Promise<void> => {
     const state = await bridge.invoke<{ sync?: unknown }>('state:get');
     if (state?.sync) setSync(state.sync as never);
   };
   const run = async (channel: string, payload?: unknown): Promise<Record<string, unknown> | null> => {
-    setBusy(true); setFailed(false); setMessage('처리 중…');
+    setBusy(true); setFailed(false); setBusyAt(Date.now()); setMessage('브라우저 확장 응답 대기 중…');
     try {
       const result = await bridge.invoke<Record<string, unknown>>(channel, payload);
       if (result?.error) { setFailed(true); setMessage(String(result.error)); return null; }
@@ -255,25 +276,38 @@ function SyncSection(): React.ReactElement {
       setMessage(`원격 수집 상태를 읽었습니다${mapId}${count}.`);
     }
   };
+  // 확인은 window.confirm(네이티브 모달)을 쓰지 않는다. Windows에서 전체화면 게임 뒤에
+  // 모달이 가려지면 창 전체가 멈춘 것처럼 보인다. 대신 인라인 확인 상자를 띄운다.
   const pull = async (): Promise<void> => {
     const diff = await run('sync:diff');
     if (!diff) return;
     const changed = Number(diff.changed ?? 0);
     if (!changed) { setMessage('HoYoLAB과 앱의 수집 기록이 이미 같습니다.'); return; }
-    const ok = window.confirm(`HoYoLAB → 앱 덮어쓰기\n\n대상 계정: ${String(diff.account)}\n지도: ${String(diff.mapId)}\n변경: ${changed}개 (앱에 표시 ${String(diff.mark)} / 앱에서 해제 ${String(diff.unmark)})\n\n진행 전 현재 프로필을 JSON으로 자동 백업합니다.`);
-    if (!ok) { setMessage('덮어쓰기를 취소했습니다.'); return; }
-    const result = await run('sync:apply_remote');
-    if (result) setMessage(`HoYoLAB 기록을 앱에 반영했습니다: ${String(result.changed ?? 0)}개 변경. 백업: ${String(result.backup ?? '')}`);
+    setPending({ direction: 'pull', diff });
   };
   const push = async (): Promise<void> => {
     const diff = await run('sync:diff');
     if (!diff) return;
     const changed = Number(diff.changed ?? 0);
     if (!changed) { setMessage('HoYoLAB과 앱의 수집 기록이 이미 같습니다.'); return; }
-    const ok = window.confirm(`앱 → HoYoLAB 덮어쓰기\n\n대상 계정: ${String(diff.account)}\n지도: ${String(diff.mapId)}\n변경: ${changed}개 (HoYoLAB에 표시 ${String(diff.mark)} / HoYoLAB에서 해제 ${String(diff.unmark)})\n\n진행 전 현재 프로필을 JSON으로 자동 백업합니다.`);
-    if (!ok) { setMessage('덮어쓰기를 취소했습니다.'); return; }
-    const result = await run('sync:push_all');
-    if (result) setMessage(`원격 반영 작업을 큐에 넣었습니다: ${String(result.queued ?? 0)}개. 연결이 유지되면 자동 전송·재조회합니다.`);
+    setPending({ direction: 'push', diff });
+  };
+  const confirmPending = async (): Promise<void> => {
+    if (!pending) return;
+    const { direction, diff } = pending;
+    setPending(null);
+    // diff 스냅샷을 함께 보내 확인 상자에 보여준 상태를 그대로 적용한다(두 번째 원격 읽기 생략).
+    const result = direction === 'pull'
+      ? await run('sync:apply_remote', { diff })
+      : await run('sync:push_all', { diff });
+    if (!result) return;
+    setMessage(direction === 'pull'
+      ? `HoYoLAB 기록을 앱에 반영했습니다: ${String(result.changed ?? 0)}개 변경. 백업: ${String(result.backup ?? '')}`
+      : `원격 반영 작업을 큐에 넣었습니다: ${String(result.queued ?? 0)}개. 연결이 유지되면 자동 전송·재조회합니다.`);
+  };
+  const cancelPending = (): void => {
+    setPending(null);
+    setMessage('덮어쓰기를 취소했습니다.');
   };
   const toggleFollow = async (enabled: boolean): Promise<void> => {
     setBusy(true); setFailed(false);
@@ -343,10 +377,26 @@ function SyncSection(): React.ReactElement {
       <button disabled={busy || linked} onClick={() => void connect()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>HoYoLAB 계정 연결</button>
       <button disabled={busy} onClick={() => void refresh()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>{ko.settings.syncRefresh}</button>
       <button disabled={busy} onClick={() => void focusNow()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>현재 게임 위치로 지도 이동</button>
-      <button disabled={busy || !linked} onClick={() => void pull()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>HoYoLAB → 앱</button>
-      <button disabled={busy || !linked} onClick={() => void push()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>앱 → HoYoLAB</button>
+      <button disabled={busy || !linked || pending !== null} onClick={() => void pull()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>HoYoLAB → 앱</button>
+      <button disabled={busy || !linked || pending !== null} onClick={() => void push()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>앱 → HoYoLAB</button>
       <button disabled={busy || !linked || sync.pending_writes === 0} title={sync.pending_writes === 0 ? '대기 중인 변경이 없습니다.' : '대기 중인 변경을 HoYoLAB에 전송합니다.'} onClick={() => void flush()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>{ko.settings.syncFlush}</button>
     </div>
+    {pending && (
+      <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 6, border: '1px solid rgba(255,207,154,0.5)', background: '#2b2313' }}>
+        <div style={{ color: '#ffcf9a', fontWeight: 600 }}>
+          {pending.direction === 'pull' ? 'HoYoLAB → 앱 덮어쓰기' : '앱 → HoYoLAB 덮어쓰기'}
+        </div>
+        <div style={{ marginTop: 4, color: '#e7f2ee' }}>
+          대상 계정: {String(pending.diff.account)} · 지도: {String(pending.diff.mapId)} ·
+          변경 {Number(pending.diff.changed ?? 0)}개 (표시 {Number(pending.diff.mark ?? 0)} / 해제 {Number(pending.diff.unmark ?? 0)})
+        </div>
+        <div style={{ marginTop: 4, color: '#9fb0a9' }}>진행 전 현재 프로필을 JSON으로 자동 백업합니다. 60초 안에 확인하지 않으면 자동 취소됩니다.</div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+          <button onClick={() => void confirmPending()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#7a3b1d', color: '#f2e7e7', border: '1px solid rgba(255,207,154,0.6)' }}>덮어쓰기 실행</button>
+          <button onClick={cancelPending} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>취소</button>
+        </div>
+      </div>
+    )}
     <details style={{ marginTop: 8, color: '#9fb0a9' }}>
       <summary style={{ cursor: 'pointer' }}>브라우저 확장 (Chrome / Edge) — 선택 설치</summary>
       <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
@@ -359,7 +409,7 @@ function SyncSection(): React.ReactElement {
       </p>
     </details>
     <p style={{ color: '#9fb0a9' }}>연결은 현재 로컬 프로필에만 적용되며, 기록 덮어쓰기는 버튼을 누를 때만 실행됩니다. 백업은 앱 사용자 폴더의 backups 폴더에 저장됩니다.</p>
-    <span role="status" style={{ color: failed ? '#ff8f8f' : '#7deec0' }}>{message}</span>
+    <span role="status" style={{ color: failed ? '#ff8f8f' : '#7deec0' }}>{message}{busy ? (busySeconds > 0 ? ` (${busySeconds}초 경과)` : '') : ''}</span>
   </section>;
 }
 

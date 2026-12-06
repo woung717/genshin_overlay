@@ -25,7 +25,7 @@ import { WindowThumbnails } from './window-thumbnails';
 import { runCaptureFeedbackSelftest } from './capture-feedback-selftest';
 import { emptyCaptureDiagnostics, captureFeedback, type CaptureDiagnostics } from './capture-status';
 import { runProfileSelftest } from './profile-selftest';
-import { HoYoSync } from './hoyolab';
+import { HoYoSync, parseReusableSnapshot, type RemoteSnapshotReuse } from './hoyolab';
 import { DEFAULT_EXTENSION_ID } from './extension-id';
 import { HOYOLAB_ATLAS_OFFSETS as HOYOLAB_OFFSET, focusPointFromPose, shouldFocus, pickStaleFocus, type FocusPoint, type LastFocusPoint } from './browser-focus';
 import { GameWindowService } from './game-window';
@@ -2339,7 +2339,9 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
   'sync:connect': async () => {
     if (fixtureGuard.denyRemote('sync:connect IPC')) return { error: 'fixture 모드에서 원격 계정 연결 금지' };
     const r = await sync.fetchAccount();
-    if (!r) return { error: '브라우저 확장 응답이 없습니다. Chrome/Edge에서 지도 탭과 확장 연결을 확인해 주세요.' };
+    if (!r) return { error: sync.status.state === 'disconnected'
+      ? '브라우저 확장이 연결되어 있지 않습니다. 설정 창의 브라우저 확장(Native Host 등록) 후 Chrome/Edge에서 지도 탭을 열어 주세요.'
+      : '브라우저 확장 응답이 없습니다. Chrome/Edge에서 지도 탭과 확장 연결을 확인해 주세요.' };
     if (!r.ok) return { error: r.error ?? '계정 확인 실패' };
     if (!r.account) return { error: 'HoYoLAB 로그인 계정을 확인하지 못했습니다. 지도 페이지에서 로그인한 뒤 다시 시도해 주세요.' };
     try { persist.linkProfile(r.account); } catch (error) { return { error: String(error) }; }
@@ -2377,13 +2379,18 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     const snapshot = await remoteCollectedSnapshot();
     if (!snapshot.ok) return { error: snapshot.error };
     if (snapshot.account !== account) return { error: '브라우저 계정이 현재 프로필과 다릅니다. 계정을 다시 확인해 주세요.' };
-    return { ok: true, mapId: snapshot.mapId, account, ...remoteDiff(snapshot.mapId, snapshot.collected) };
+    // collected+at을 함께 돌려주면 덮어쓰기 단계에서 이 스냅샷을 재사용해
+    // 확인 후 원격을 다시 읽는 대기(최대 수십 초)를 건너뛸 수 있다.
+    return { ok: true, mapId: snapshot.mapId, account, ...remoteDiff(snapshot.mapId, snapshot.collected), collected: snapshot.collected, at: Date.now() };
   },
-  'sync:apply_remote': async () => {
+  'sync:apply_remote': async (payload) => {
     if (fixtureGuard.denyRemote('sync:apply_remote IPC')) return { error: 'fixture 모드에서 원격 덮어쓰기 금지' };
     const account = await ensureWritableAccount();
     if (!account) return { error: '현재 프로필이 브라우저 계정에 연결되어 있지 않습니다. 먼저 계정을 연결해 주세요.' };
-    const snapshot = await remoteCollectedSnapshot();
+    // 설정 창 확인 상자에서 보여준 diff 스냅샷을 재사용한다. 계정이 바뀌었거나
+    // 스냅샷이 오래(120초)됐으면 검증이 실패해 새로 읽는다(fail closed).
+    const reuse = parseReusableSnapshot((payload as { diff?: unknown } | null)?.diff, account, Date.now());
+    const snapshot = await remoteCollectedSnapshot(reuse);
     if (!snapshot.ok) return { error: snapshot.error };
     if (snapshot.account !== account) return { error: '브라우저 계정이 현재 프로필과 다릅니다. 계정을 다시 확인해 주세요.' };
     let backup: string;
@@ -2391,11 +2398,12 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     const changed = applyRemoteSnapshot(snapshot.mapId, account, snapshot.collected);
     return { ok: true, changed, backup };
   },
-  'sync:push_all': async () => {
+  'sync:push_all': async (payload) => {
     if (fixtureGuard.denyRemote('sync:push_all IPC')) return { error: 'fixture 모드에서 원격 덮어쓰기 금지' };
     const account = await ensureWritableAccount();
     if (!account) return { error: '현재 프로필이 브라우저 계정에 연결되어 있지 않습니다. 먼저 계정을 연결해 주세요.' };
-    const snapshot = await remoteCollectedSnapshot();
+    const reuse = parseReusableSnapshot((payload as { diff?: unknown } | null)?.diff, account, Date.now());
+    const snapshot = await remoteCollectedSnapshot(reuse);
     if (!snapshot.ok) return { error: snapshot.error };
     if (snapshot.account !== account) return { error: '브라우저 계정이 현재 프로필과 다릅니다.' };
     let backup: string;
@@ -2808,8 +2816,14 @@ function syncTargetMapId(): number | null {
   return currentMapId ?? manualMapId ?? sync.pageMapId;
 }
 
-/** 현재 지도의 원격 marked 스냅샷만 읽는다(좌표 생략). 완전한 응답만 반환한다. */
-async function remoteCollectedSnapshot(): Promise<{ ok: true; mapId: number; account: string; collected: number[] } | { ok: false; error: string }> {
+/** 현재 지도의 원격 marked 스냅샷만 읽는다(좌표 생략). 완전한 응답만 반환한다.
+ *  reuse: 확인 대화상자에 보여준 직전 sync:diff 스냅샷 — 같은 것을 적용하기 위해
+ *  두 번째 원격 읽기(최대 수십 초)를 건너뛴다. 검증은 parseReusableSnapshot이 한다. */
+async function remoteCollectedSnapshot(reuse: RemoteSnapshotReuse | null = null): Promise<{ ok: true; mapId: number; account: string; collected: number[] } | { ok: false; error: string }> {
+  if (reuse) {
+    log(db, 'info', 'sync', `원격 상태 재사용 map=${reuse.mapId} collected=${reuse.collected.length} (${Math.round((Date.now() - reuse.at) / 1000)}초 전 스냅샷)`);
+    return { ok: true, mapId: reuse.mapId, account: reuse.account, collected: reuse.collected };
+  }
   // 게임/수동 지도가 없으면 HoYoLAB 탭의 현재 지도와 계정을 먼저 새로 확인한다.
   // 탭에서 지도를 바꾼 경우에도 이전 지도 ID로 조회하지 않는다.
   if (currentMapId == null && manualMapId == null) {
@@ -2819,11 +2833,20 @@ async function remoteCollectedSnapshot(): Promise<{ ok: true; mapId: number; acc
   if (mapId == null) {
     return { ok: false, error: 'HoYoLAB 지도 탭을 찾지 못했습니다. 지도 페이지를 연 뒤 새로고침하고 다시 시도해 주세요.' };
   }
+  const startedAt = Date.now();
+  log(db, 'info', 'sync', `원격 상태 읽기 요청 map=${mapId} (브라우저 확장 경유)`);
   const r = await sync.refreshRemote(mapId, null, null, 'manual_refresh', false);
-  if (!r) return { ok: false, error: '브라우저 확장 응답이 없습니다. Genshin Overlay 앱과 확장 연결을 확인해 주세요.' };
+  if (!r) {
+    // null은 '확장 미연결'과 '응답 시간 초과' 둘 다 될 수 있다. 상태로 구분해 안내한다.
+    const disconnected = sync.status.state === 'disconnected';
+    return { ok: false, error: disconnected
+      ? '브라우저 확장이 연결되어 있지 않습니다. 설정 창의 브라우저 확장(Native Host 등록) 후 Chrome/Edge에서 HoYoLAB 지도 탭을 열어 주세요.'
+      : '브라우저 확장 응답이 없습니다. Genshin Overlay 앱과 확장 연결을 확인해 주세요.' };
+  }
   if (!r.ok) return { ok: false, error: r.error ?? 'HoYoLAB 조회 실패' };
   if (!r.account) return { ok: false, error: 'HoYoLAB 로그인 계정을 확인하지 못했습니다. 지도 페이지에서 로그인해 주세요.' };
   if (!r.complete) return { ok: false, error: '원격 수집 목록이 완전한 스냅샷으로 확인되지 않아 덮어쓰지 않았습니다.' };
+  log(db, 'info', 'sync', `원격 상태 읽기 완료 map=${mapId} collected=${(r.collected ?? []).length} elapsed=${Date.now() - startedAt}ms`);
   return { ok: true, mapId, account: r.account, collected: r.collected ?? [] };
 }
 

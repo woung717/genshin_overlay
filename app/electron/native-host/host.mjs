@@ -11,7 +11,10 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 
 const CONFIG_FILE = process.env.GENSHIN_OVERLAY_NM_CONFIG || join(homedir(), '.genshin-overlay', 'native-host-config.json');
-const MAX_RAW = 1024 * 1024;
+// Chrome native messaging은 브라우저→호스트 방향 프레임을 최대 4GB까지 허용한다(1MB 제한은
+// 반대 방향). 지도 전체 마커 응답이 1MB를 넘어 조용히 폐기되면 앱은 응답 없이 25초를
+// 기다리므로, 수집 목록까지 포함해도 남는 4MB로 올린다.
+const MAX_RAW = 4 * 1024 * 1024;
 
 const ARGV = process.argv.slice(2);
 const originArg = ARGV.filter((a) => a.startsWith('chrome-extension://'))[0] ?? null;

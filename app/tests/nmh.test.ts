@@ -156,6 +156,25 @@ describe('native messaging host', () => {
     try { host.kill(); } catch { /* noop */ }
     stub.close();
   }, 30000);
+
+  it('1MB를 넘는 마커 응답 프레임도 폐기하지 않고 앱에 전달한다', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'nmh-'));
+    const stub = await startStubApp(null);
+    const host = spawnHost(dir, 'chrome-extension://abcdefg/w', `ws://127.0.0.1:${stub.port}`);
+    await wait(700);
+    // 지도 전체 마커(수천 개)가 담긴 query_response는 1MB를 넘을 수 있다.
+    // 옛 1MB 제한에서는 조용히 폐기돼 앱이 25초 응답 없이 기다렸다.
+    const markers = Array.from({ length: 9000 }, (_, i) => ({
+      point_id: i + 1, label_id: 2, x: i * 1.5, y: -i * 0.5, floor_id: null, area_id: 16,
+    }));
+    host.stdin?.write(nmFrame({ v: 1, type: 'hoyolab.query_response', query_id: 'qbig', ok: true, markers, collected: [], complete: true }));
+    await wait(1200);
+    const big = stub.received.find((m) => (m as { query_id?: string }).query_id === 'qbig') as { markers?: unknown[] } | undefined;
+    expect(big).toBeDefined();
+    expect(big?.markers).toHaveLength(9000);
+    try { host.kill(); } catch { /* noop */ }
+    stub.close();
+  }, 30000);
 });
 
 describe('native messaging host config', () => {

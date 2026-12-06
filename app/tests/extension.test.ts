@@ -380,6 +380,27 @@ describe('MAIN world page adapter', () => {
     expect(response.collected).toEqual([101]);
   });
 
+  it('include_markers=false 조회는 공개 포인트 목록을 내려받지 않고 수집 목록만 돌려준다', async () => {
+    const ctx = pageContext({});
+    run(bundle('page_adapter'), ctx.context);
+    dispatch(ctx, {
+      v: 1, type: 'hoyolab.query', query_id: 'q-light', map_id: 2, include_markers: false,
+      genshin_overlay_bridge_token: ctx.token,
+    });
+    await tick();
+    const response = ctx.posted.at(-1) as {
+      type: string; markers: unknown[]; markers_truncated: boolean; collected: number[]; complete: boolean; account: string;
+    };
+    expect(response).toMatchObject({ type: 'hoyolab.query_response', ok: true, complete: true, account: '12345' });
+    expect(response.markers).toEqual([]);
+    expect(response.markers_truncated).toBe(false);
+    expect(response.collected).toEqual([101]);
+    // 원격 상태 읽기·덮어쓰기 비교 경로는 지도 전체 포인트 목록(수천 건)을 받지 않는다.
+    const urls = ctx.fetch.mock.calls.map((call) => String(call[0]));
+    expect(urls.some((url) => url.includes('/v3/map/point/list'))).toBe(false);
+    expect(urls.some((url) => url.includes('/v1/map/label/tree'))).toBe(false);
+  });
+
   it('페이지 초기화 직후 계정이 비면 짧게 재시도해 로그인 계정을 찾는다', async () => {
     const ctx = pageContext({ accountSequence: [null, { user_info: { uid: 777, nickname: '재시도' } }] });
     run(bundle('page_adapter'), ctx.context);

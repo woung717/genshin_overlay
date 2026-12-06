@@ -520,7 +520,11 @@
     const includeMarkers = msg.include_markers !== false;
 
     try {
-      const [cached, accountInfo] = await Promise.all([ensureCache(mapId), getAccountReliable()]);
+      // 좌표(markers)를 쓰는 조회만 공개 포인트 목록(지도 전체 수천 건)을 내려받는다.
+      // 계정·수집 확인과 병렬로 미리 받아 두고, include_markers=false면 아예 요청하지
+      // 않는다. 수집 목록·계정 확인만으로 끝나야 느린 회선에서 첫 읽기가 25초 대기로 보이지 않는다.
+      const cachedPromise: Promise<PointCache> | null = includeMarkers ? ensureCache(mapId) : null;
+      const accountInfo = await getAccountReliable();
       let account = accountInfo;
       let markedIds: number[] | null = null;
       let collectionComplete = false;
@@ -535,30 +539,36 @@
         }
       }
 
-      let filtered = cached.points.filter((point) => {
-        if (bbox && !(bbox.x0 <= point.x_pos && point.x_pos <= bbox.x1 && bbox.y0 <= point.y_pos && point.y_pos <= bbox.y1)) return false;
-        if (labelIds && !labelIds.includes(point.label_id)) return false;
-        if (floorId !== null && (point.point_group?.floor_id ?? null) !== floorId) return false;
-        return true;
-      });
-      const truncated = filtered.length > MAX_MARKERS;
-      if (truncated) filtered = []; // 앱은 불완전한 좌표 목록을 캐시에 반영하지 않는다.
-
-      post({
-        type: 'hoyolab.query_response',
-        query_id: queryId,
-        ok: true,
-        markers: !includeMarkers ? [] : filtered.map((point) => ({
+      const cached = cachedPromise ? await cachedPromise : null;
+      let markers: Array<{ point_id: number; label_id: number; x: number; y: number; floor_id: number | null; area_id: number }> = [];
+      let truncated = false;
+      if (cached) {
+        let filtered = cached.points.filter((point) => {
+          if (bbox && !(bbox.x0 <= point.x_pos && point.x_pos <= bbox.x1 && bbox.y0 <= point.y_pos && point.y_pos <= bbox.y1)) return false;
+          if (labelIds && !labelIds.includes(point.label_id)) return false;
+          if (floorId !== null && (point.point_group?.floor_id ?? null) !== floorId) return false;
+          return true;
+        });
+        truncated = filtered.length > MAX_MARKERS;
+        if (truncated) filtered = []; // 앱은 불완전한 좌표 목록을 캐시에 반영하지 않는다.
+        markers = filtered.map((point) => ({
           point_id: point.id,
           label_id: point.label_id,
           x: point.x_pos,
           y: point.y_pos,
           floor_id: normalizeFloorId(point.point_group?.floor_id),
           area_id: Number.isSafeInteger(point.area_id) ? point.area_id : 0,
-        })),
+        }));
+      }
+
+      post({
+        type: 'hoyolab.query_response',
+        query_id: queryId,
+        ok: true,
+        markers,
         markers_truncated: truncated,
         collected: markedIds ?? [],
-        complete: cached.complete && collectionComplete,
+        complete: collectionComplete,
         account: account?.account ?? null,
         account_name: account?.account_name ?? null,
         page_map_id: currentPageMapId(),
