@@ -48,6 +48,9 @@ jobs:
       - name: Verify Windows overlay helper
         run: npm run test:overlay-helper
 
+      - name: Verify Windows modifier helper
+        run: npm run test:modifiers
+
       - name: Pack browser extension
         run: npm run ext:pack
 

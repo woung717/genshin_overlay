@@ -28,7 +28,11 @@ export function overlayWindowOptions(bounds:{x:number;y:number;width:number;heig
     frame: false,
     transparent: true,
     hasShadow: false,
-    backgroundColor: '#00000000',
+    // Windows는 완전 투명(alpha 0) 레이어드 창 픽셀을 DWM 히트테스트에서 통과시킨다.
+    // setIgnoreMouseEvents(false)만으로는 마커/패널 위 클릭이 게임으로 새므로,
+    // 육안으로 구분되지 않는 alpha 1 바탕을 깔아 창 전체를 히트테스트 대상으로 만든다.
+    // 클릭 수신 여부는 여전히 setIgnoreMouseEvents가 결정한다(비무장 시 전체 통과).
+    backgroundColor: platform === 'win32' ? '#01000000' : '#00000000',
     fullscreenable: false, resizable: false, movable: false, minimizable: false, maximizable: false,
     focusable: false, skipTaskbar: true,
     webPreferences: {

@@ -1,16 +1,36 @@
-// 실제 Windows 창에 오버레이 활성화 헬퍼를 적용해 본다.
-// spawnSync로 메인 스레드를 막으면 SetWindowLongPtr의 WM_STYLECHANGING 처리와
-// 교착이 생기므로, 이 테스트는 비동기 경로가 제한 시간 안에 끝나는지 확인한다.
-const { app, BrowserWindow } = require('electron');
+// 실제 Windows 창에 오버레이 활성화/클릭 통과 헬퍼를 적용해 본다.
+// 1) async 헬퍼가 제한 시간 안에 끝나는지
+// 2) setIgnoreMouseEvents가 WS_EX_TRANSPARENT를 실제로 켜고 끄는지
+// 3) transparent 창의 빈 픽셀도 WindowFromPoint 히트테스트에 잡히는지(alpha 1 배경)
+const { app, BrowserWindow, screen } = require('electron');
+const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const { protectOverlayActivation, overlayWindowOptions } = require('../dist/main/overlay-window.js');
+const { windowsHwnd } = require('../dist/main/overlay-windows.js');
 
 const root = path.resolve(__dirname, '..');
-const limitMs = 20000;
+const helper = path.join(root, 'native', 'overlay-windows.exe');
+const limitMs = 30000;
+const WS_EX_TRANSPARENT = 0x20;
+const WS_EX_TOOLWINDOW = 0x80;
+const WS_EX_NOACTIVATE = 0x08000000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const timer = setTimeout(() => {
   console.error(`overlay helper test: TIMEOUT after ${limitMs}ms`);
   app.exit(2);
 }, limitMs);
+
+function queryStyle(hwnd) {
+  return Number(execFileSync(helper, ['-Hwnd', hwnd.toString(), '-QueryStyle'], { encoding: 'utf8', windowsHide: true }).trim());
+}
+
+function hitTest(x, y) {
+  return Number(execFileSync(helper, ['-HitTest', String(x), String(y)], { encoding: 'utf8', windowsHide: true }).trim());
+}
+
+function assert(ok, message, details) {
+  if (!ok) throw new Error(`${message} ${JSON.stringify(details)}`);
+}
 
 app.whenReady().then(async () => {
   if (process.platform !== 'win32') {
@@ -20,15 +40,66 @@ app.whenReady().then(async () => {
     return;
   }
 
-  const window = new BrowserWindow(overlayWindowOptions(
-    { x: 0, y: 0, width: 200, height: 100 },
-    path.join(root, 'dist', 'main', 'preload.js'),
+  const bounds = { x: 80, y: 80, width: 360, height: 240 };
+  const window = new BrowserWindow(overlayWindowOptions(bounds, path.join(root, 'dist', 'main', 'preload.js')));
+  window.setAlwaysOnTop(true, 'screen-saver');
+  await window.loadURL('data:text/html,' + encodeURIComponent(
+    '<html><body style="margin:0;background:transparent">' +
+    '<div id="marker" style="position:absolute;left:40px;top:40px;width:80px;height:60px;background:#e5efeb"></div>' +
+    '<script>window.__clicks=0;document.addEventListener("mousedown",function(){window.__clicks++})</script>' +
+    '</body></html>',
   ));
+  window.showInactive();
+  await sleep(350);
+
+  const hwnd = windowsHwnd(window.getNativeWindowHandle());
+  assert(hwnd !== null, 'HWND를 읽지 못했습니다.', {});
+
   const startedAt = Date.now();
   const result = await protectOverlayActivation(window, path.join(root, 'native'));
   const elapsedMs = Date.now() - startedAt;
+
+  const protectedStyle = queryStyle(hwnd);
+  assert((protectedStyle & WS_EX_NOACTIVATE) !== 0, 'WS_EX_NOACTIVATE가 없습니다.', { protectedStyle });
+  assert((protectedStyle & WS_EX_TOOLWINDOW) !== 0, 'WS_EX_TOOLWINDOW가 없습니다.', { protectedStyle });
+
+  const dipCenter = { x: bounds.x + Math.round(bounds.width / 2), y: bounds.y + Math.round(bounds.height / 2) };
+  const dipMarker = { x: bounds.x + 80, y: bounds.y + 70 };
+  const center = screen.dipToScreenPoint(dipCenter);
+  const marker = screen.dipToScreenPoint(dipMarker);
+
+  window.setIgnoreMouseEvents(true, { forward: false });
+  await sleep(80);
+  const ignoredStyle = queryStyle(hwnd);
+  const ignoredHit = hitTest(center.x, center.y);
+  assert((ignoredStyle & WS_EX_TRANSPARENT) !== 0, '클릭 통과 비트가 켜지지 않았습니다.', { ignoredStyle });
+  assert(ignoredHit !== hwnd, '클릭 통과 중인데 창이 히트테스트에 잡힙니다.', { ignoredHit: ignoredHit.toString(), hwnd: hwnd.toString() });
+
+  window.setIgnoreMouseEvents(false, { forward: false });
+  await sleep(80);
+  const armedStyle = queryStyle(hwnd);
+  const armedCenterHit = hitTest(center.x, center.y);
+  const armedMarkerHit = hitTest(marker.x, marker.y);
+  assert((armedStyle & WS_EX_TRANSPARENT) === 0, '클릭 수신으로 전환해도 통과 비트가 남아 있습니다.', { armedStyle });
+  assert(armedCenterHit === hwnd, '빈 픽셀이 OS 히트테스트에서 창을 반환하지 않습니다.', { armedCenterHit: armedCenterHit.toString(), hwnd: hwnd.toString() });
+  assert(armedMarkerHit === hwnd, '마커 픽셀이 OS 히트테스트에서 창을 반환하지 않습니다.', { armedMarkerHit: armedMarkerHit.toString(), hwnd: hwnd.toString() });
+
+  // 실제 OS 클릭이 오버레이 DOM까지 도달하고, 창을 활성화하지 않는지 확인한다.
+  execFileSync(helper, ['-Click', String(marker.x), String(marker.y)], { encoding: 'utf8', windowsHide: true });
+  await sleep(250);
+  const clicks = Number(await window.webContents.executeJavaScript('window.__clicks || 0'));
+  assert(clicks === 1, 'OS 클릭이 오버레이 DOM에 도달하지 않았습니다.', { clicks });
+  assert(!window.isFocused(), '오버레이 클릭이 창을 활성화했습니다.', { focused: window.isFocused() });
+
   clearTimeout(timer);
-  console.log(`overlay helper test: ${JSON.stringify({ ...result, elapsedMs })}`);
+  console.log(`overlay helper test: ${JSON.stringify({
+    ...result,
+    elapsedMs,
+    style: {protectedStyle, ignoredStyle, armedStyle},
+    hit: {ignoredHit, armedCenterHit, armedMarkerHit},
+    clicks,
+    focused: window.isFocused(),
+  })}`);
   window.destroy();
   app.exit(result.ok ? 0 : 1);
 }).catch((err) => {

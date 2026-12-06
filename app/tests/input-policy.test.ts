@@ -52,6 +52,15 @@ describe('input policy', () => {
     expect(isOverlayChord(8)).toBe(false); // Command
     expect(isOverlayChord(11)).toBe(false); // Ctrl+Shift plus Command
   });
+
+  it('설정한 클릭 조합키만 정확히 일치할 때 수신한다', () => {
+    expect(decide({state: 1, chordMask: 1})).toBe(true); // Ctrl 단독 설정
+    expect(decide({state: 3, chordMask: 1})).toBe(false); // 여분 Shift 불일치
+    expect(decide({state: 2, chordMask: 2})).toBe(true); // Shift 단독 설정
+    expect(decide({state: 2, chordMask: 1})).toBe(false);
+    expect(decide({state: 9, chordMask: 9})).toBe(true); // Ctrl+Meta
+    expect(decide({state: 1, chordMask: 9})).toBe(false);
+  });
 });
 
 it('uses Ctrl+Shift and passes through ordinary, Alt and Alt+Shift clicks',()=>{

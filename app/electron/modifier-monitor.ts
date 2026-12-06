@@ -4,29 +4,64 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
+export interface ModifierMonitorCommand {
+  file: string;
+  args: string[];
+  /** precompiled: native/modifiers-windows.exe, powershell: legacy modifiers.ps1 */
+  kind: 'native' | 'powershell' | 'macos';
+}
+
+/** Windows는 미리 컴파일한 exe를 우선 사용하고, 소스 실행 환경만 PS 폴백을 쓴다. */
+export function modifierMonitorCommand(
+  nativeDir: string,
+  platform: NodeJS.Platform = process.platform,
+  exists: (candidate: string) => boolean = existsSync,
+): ModifierMonitorCommand | null {
+  if (platform === 'darwin') {
+    const bin = path.join(nativeDir, 'modifiers-macos');
+    return exists(bin) ? { file: bin, args: [], kind: 'macos' } : null;
+  }
+  if (platform !== 'win32') return null;
+  const exe = path.join(nativeDir, 'modifiers-windows.exe');
+  if (exists(exe)) return { file: exe, args: [], kind: 'native' };
+  const script = path.join(nativeDir, 'modifiers.ps1');
+  if (!exists(script)) return null;
+  const src = readFileSync(script, 'utf8');
+  return {
+    file: 'powershell.exe',
+    args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', src],
+    kind: 'powershell',
+  };
+}
+
+/** 모니터 stdout의 한 줄을 상태 비트로 해석한다(그 외 출력은 무시). */
+export function parseModifierLine(line: string): number | null {
+  const trimmed = line.trim();
+  if (!/^\d{1,2}$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isInteger(value) && value >= 0 && value <= 63 ? value : null;
+}
+
 export function monitorModifiers(nativeDir: string, onState: (s: number) => void, onError: (msg: string) => void): () => void {
   let child: import('node:child_process').ChildProcess | undefined;
   let stopped = false;
-  if (process.platform === 'darwin') {
-    const bin = path.join(nativeDir, 'modifiers-macos');
-    if (!existsSync(bin)) {
-      onError('수식 키 도구(macOS)가 없습니다. npm run prestart(build:native)를 실행했는지 확인하세요.');
-      return () => {};
-    }
-    child = spawn(bin, [], { stdio: ['ignore', 'pipe', 'pipe'] });
-  } else if (process.platform === 'win32') {
-    const src = readFileSync(path.join(nativeDir, 'modifiers.ps1'), 'utf8');
-    child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', src], {
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-  } else {
-    onError(`수식 키 모니터는 macOS/Windows 전용입니다. (현재: ${process.platform})`);
+  const command = modifierMonitorCommand(nativeDir);
+  if (!command) {
+    onError(process.platform === 'win32'
+      ? '수식 키 도구(modifiers-windows.exe 또는 modifiers.ps1)가 없습니다. 앱을 다시 설치해 주세요.'
+      : `수식 키 모니터는 macOS/Windows 전용입니다. (현재: ${process.platform})`);
+    return () => {};
+  }
+  try {
+    child = spawn(command.file, command.args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  } catch (err) {
+    onError(`수식 키 도구 실행 실패: ${err instanceof Error ? err.message : String(err)}`);
     return () => {};
   }
   const lines = createInterface({ input: child.stdout! });
   lines.on('line', (line) => {
-    if (/^\d{1,2}$/.test(line) && Number(line) <= 63) onState(Number(line));
+    const state = parseModifierLine(line);
+    if (state !== null) onState(state);
   });
   let detail = '';
   child.stderr?.on('data', (d) => {

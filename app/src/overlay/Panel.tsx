@@ -26,6 +26,7 @@ export default function Panel() {
   const panel = useApp((s) => s.panel);
   const sync = useApp((s) => s.sync);
   const counts = useApp((s) => s.counts);
+  const clickChord = useApp((s) => s.clickChord);
   const groups=React.useMemo(()=>regionGroups(labels),[labels]);
   const tab: Tab = panelTab;
 
@@ -140,7 +141,7 @@ export default function Panel() {
           <div style={{ padding: '8px 10px', borderTop: '1px solid rgba(255,255,255,0.08)', fontSize: 12, color: '#93a49d' }}>
             {counts ? (ko.panel.counts as string).replace('{collected}', String(counts.collected)).replace('{total}', String(counts.total)) : ''}
             <div style={{ marginTop: 2 }}>{ko.panel.collectedBlockedFilter}</div>
-            <div style={{ marginTop: 2 }}>{ko.panel.inputHint}</div>
+            <div style={{ marginTop: 2 }}>{ko.panel.inputHint.replace('{chord}', clickChord)}</div>
           </div>
         </div>
       )}

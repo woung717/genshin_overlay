@@ -15,7 +15,7 @@ export interface WirableBridge {
     onCapture?: (cb:(v:unknown)=>void)=>()=>void;
     onCounts?: (cb: (v: unknown) => void) => () => void;
     onProfile?: (cb: (v: unknown) => void) => () => void;
-    onState: (cb: (s: { armed: boolean; healthy: boolean; receiving: boolean }) => void) => () => void;
+    onState: (cb: (s: { armed: boolean; healthy: boolean; receiving: boolean; chord?: string; chordMask?: number }) => void) => () => void;
     onCollapse: (cb: (v: boolean) => void) => () => void;
     onSettings: (cb: (v: unknown) => void) => () => void;
     onMarkers: (cb: (v: unknown) => void) => () => void;
@@ -102,8 +102,14 @@ export function wireStore(b: WirableBridge, onSnapshotApplied?: () => void): () 
   if(b.input.onCapture)on('capture',b.input.onCapture,v=>{const d=v as AppState['capture'];if((d.revision??0)>=(useApp.getState().capture.revision??0))apply({capture:d});});
   if (b.input.onCounts) on('counts',b.input.onCounts,v=>apply({counts:v as AppState['counts']}));
   on('state', b.input.onState, (s) => {
-    const st = s as { armed: boolean; healthy: boolean; receiving: boolean };
-    apply({ armed: Boolean(st.armed) });
+    const st = s as { armed: boolean; healthy: boolean; receiving: boolean; chord?: string; chordMask?: number };
+    const patch: Partial<AppState> = { armed: Boolean(st.armed) };
+    if (typeof st.chord === 'string' && st.chord) {
+      patch.clickChord = st.chord;
+      fieldRev.set('input', ++rev);
+    }
+    if (typeof st.chordMask === 'number' && Number.isInteger(st.chordMask)) patch.chordMask = st.chordMask;
+    apply(patch);
   });
   // revision 키 정책: 'map' 필드 하나가 map.open(개폐)+located/zoom/floor/map_id(위치)를 함께 커버한다.
   // engine:map 과 engine:location 이벤트 둘 다 'map' rev를 올려 snapshot이 어떤 최신 상태도 덮지 않게 한다.
@@ -179,6 +185,14 @@ export function wireStore(b: WirableBridge, onSnapshotApplied?: () => void): () 
       if (state.filters !== undefined) setIfCurrent('filters', state.filters, (v) => apply({ filters: v as Record<string, boolean> }));
       if (state.collapsed !== undefined) setIfCurrent('collapsed', state.collapsed, (v) => apply({ collapsed: Boolean(v) }));
       if (state.panel !== undefined) setIfCurrent('panel', state.panel, (v) => apply({ panel: v as AppState['panel'] }));
+      const input = state.input as {clickChord?: unknown; clickChordMask?: unknown} | undefined;
+      if (input && typeof input.clickChord === 'string' && input.clickChord) {
+        setIfCurrent('input', input, (v) => {
+          const info = v as {clickChord: string; clickChordMask?: number};
+          const mask = typeof info.clickChordMask === 'number' && Number.isInteger(info.clickChordMask) ? info.clickChordMask : useApp.getState().chordMask;
+          apply({clickChord: info.clickChord, chordMask: mask});
+        });
+      }
       if (state.counts !== undefined) setIfCurrent('counts', state.counts, (v) => apply({ counts: v as AppState['counts'] }));
     }
     if (Array.isArray(markers)) setIfCurrent('markers', markers, (v) => {

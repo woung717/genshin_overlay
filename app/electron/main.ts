@@ -9,7 +9,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
 import { spawnEngineProcess, stopEngine, findVenvPython } from './engine-launcher';
-import { shouldReceiveMouse, isOverlayChord, isMinimapChord, shouldHideForGamePress } from './input-policy';
+import { shouldReceiveMouse, isMinimapChord, shouldHideForGamePress } from './input-policy';
+import { DEFAULT_CLICK_CHORD, DEFAULT_CLICK_CHORD_TEXT, clickChordFromSetting, clickChordLabel, matchesClickChord, parseClickChord } from './click-chord';
 import { FixtureGuard } from './guard';
 import { windowGeometry } from './window-geometry';
 import { GestureTracker, type ClaimDecision, type GestureBeginContext, type ResolvedClaim } from './gesture';
@@ -259,8 +260,8 @@ let lastFocusPoint: LastFocusPoint | null = null;
 const gestureTracker = new GestureTracker();
 /** pending 해석(DOM-first 순서 역전)이 route 정책대로 적용될 수 있게 확인 후 mutation을 실제로 적용한다. */
 gestureTracker.resolver = applyResolvedClaim;
-/** 미니맵은 Command 전용, 큰 지도·패널은 Ctrl+Shift 정책을 claim 시점에 적용한다. */
-gestureTracker.chordCheck = (state) => minimapInputMode() ? isMinimapChord(state) : isOverlayChord(state);
+/** 미니맵은 Command 전용, 큰 지도·패널은 설정된 조합키 정책을 claim 시점에 적용한다. */
+gestureTracker.chordCheck = (state) => minimapInputMode() ? isMinimapChord(state) : matchesClickChord(state, overlayChordMask);
 /** markers:input 라우팅 로그(selftest 관측 포함) */
 const inputRouteLog: Array<ClaimDecision & { at: number; markerKey: string; domEvent: string }> = [];
 /** selftest에서 네이티브 커서 위치를 대체한다(실제 커서 이동 없이 수신 전환 검증용). */
@@ -293,7 +294,11 @@ let registeredMarkerKeys = new Set<string>();
 function clearOverlayInputTargets(): void { inputTargets = []; registeredMarkerKeys.clear(); }
 let modifierState = 0;
 let lastModifierAt = 0;
+/** 오버레이 클릭 수신 조합키(기본 Ctrl+Shift). 설정 창에서 변경할 수 있다. */
+let overlayChordMask = DEFAULT_CLICK_CHORD;
 let receiving = false;
+let lastInputBroadcast = '';
+let lastHeartbeatWarningAt = 0;
 let minimumLocationCapturedAt=0;
 const markerZoomSizer=new MarkerZoomSizer();
 let markerZoomScale=1;
@@ -307,6 +312,12 @@ async function main(): Promise<void> {
   gameWindowReady = fixtureMode;
   db = openDb(userDataDir, APP_ROOT);
   persist = new Persist(db);
+  const savedChord = clickChordFromSetting(persist.getSetting('input.click_chord', DEFAULT_CLICK_CHORD_TEXT));
+  overlayChordMask = savedChord.mask;
+  if (savedChord.repaired) {
+    persist.setSetting('input.click_chord', clickChordLabel(overlayChordMask));
+    log(db, 'warn', 'input', `저장된 클릭 조합키가 올바르지 않아 기본값(${DEFAULT_CLICK_CHORD_TEXT})으로 복구했습니다.`);
+  }
   sync = new HoYoSync(persist, db);
   sync.onStatusChange = (status) => broadcast('sync:status', status);
 
@@ -1627,6 +1638,38 @@ function createTray(): void {
 
 // ==================== 입력 정책 ====================
 
+/** 입력 진단 스냅샷(설정 창/로그 공용). */
+function inputSnapshot(): {
+  clickChord: string;
+  clickChordMask: number;
+  state: number;
+  healthy: boolean;
+  receiving: boolean;
+  protection: {ok: boolean; error?: string};
+} {
+  return {
+    clickChord: clickChordLabel(overlayChordMask),
+    clickChordMask: overlayChordMask,
+    state: modifierState & 15,
+    healthy: overlayActivationProtection.ok && Date.now() - lastModifierAt < 350,
+    receiving,
+    protection: {...overlayActivationProtection},
+  };
+}
+
+/** armed/healthy/receiving/조합키가 바뀔 때만 렌더러에 알린다(8ms tick마다 IPC 금지). */
+function broadcastInputState(force = false): void {
+  const snap = inputSnapshot();
+  const armed = overlayVisible && snap.healthy && (minimapInputMode()
+    ? isMinimapChord(modifierState)
+    : matchesClickChord(modifierState, overlayChordMask));
+  const payload = {armed, chord: snap.clickChord, chordMask: snap.clickChordMask, healthy: snap.healthy, receiving: snap.receiving, state: snap.state, protectionOk: snap.protection.ok};
+  const signature = JSON.stringify(payload);
+  if (!force && signature === lastInputBroadcast) return;
+  lastInputBroadcast = signature;
+  broadcast('overlay:state', payload);
+}
+
 function startInputPolicy(): void {
   const selftestInputOnly = process.argv.includes('--selftest-input');
   const selftest = process.argv.includes('--selftest');
@@ -1639,15 +1682,24 @@ function startInputPolicy(): void {
           // The physical helper is disabled in fixtures. Synthetic gesture
           // samples remain separate from this hardware presentation hint.
           const hide=shouldHideForGamePress(modifierState,state,startRequested && gameWindowReady && mapOpen && mapLocated,receiving);
+          const previousModifiers = modifierState & 15;
           onNativeState(state,Date.now());
+          if ((state & 15) !== previousModifiers) {
+            log(db, 'info', 'input', `수식 키 ${previousModifiers} → ${state & 15} (받기=${matchesClickChord(state, overlayChordMask) ? '조합 일치' : '불일치'}, 설정=${clickChordLabel(overlayChordMask)})`);
+          }
           if(hide){
             minimumLocationCapturedAt=Date.now();
             clearLocation('지도 조작 시작 · 마커 숨김');
             engineHandleRef?.client.invalidateView();
           }
         },
-        (m: string) => { log(db, 'warn', 'input', m); lastModifierAt = 0; },
+        (m: string) => {
+          log(db, 'warn', 'input', `수식 키 모니터: ${m}`);
+          lastModifierAt = 0;
+          broadcastInputState(true);
+        },
       );
+      log(db, 'info', 'input', `수식 키 모니터 시작 (${process.platform === 'win32' ? 'modifiers-windows.exe/PS 폴백' : 'modifiers-macos'})`);
     } catch (e) {
       log(db, 'error', 'input', `수식 키 모니터 로드 실패: ${String(e)}`);
     }
@@ -1683,8 +1735,8 @@ function gestureBeginContext(state: number, at: number): GestureBeginContext {
   const visible = browserLikeWindow() && overlayVisible;
   const healthy = visible && overlayActivationProtection.ok && at - lastModifierAt < 350;
   // down sample 자체에 chord가 포함되어야 소유권 생김:
-  // 큰 지도는 Ctrl+Shift, 미니맵은 Command(+게임 커서용 Alt) 전용.
-  const chord = minimapInputMode() ? isMinimapChord(state) : isOverlayChord(state);
+  // 큰 지도는 설정된 조합키, 미니맵은 Command(+게임 커서용 Alt) 전용.
+  const chord = minimapInputMode() ? isMinimapChord(state) : matchesClickChord(state, overlayChordMask);
   const overTarget = computeOverTarget();
   const owned = receiving && chord && healthy && overTarget && visible;
   return { owned, overTarget, visible, healthy };
@@ -1693,6 +1745,11 @@ function gestureBeginContext(state: number, at: number): GestureBeginContext {
 function updateInput(): void {
   if (shuttingDown || !browserLikeWindow() || overlayTestUntil>Date.now()) return;
   const healthy = overlayActivationProtection.ok && Date.now() - lastModifierAt < 350;
+  // 모니터가 죽었거나 Windows가 출력을 막은 경우를 로그로 남긴다(5초에 한 번).
+  if (!fixtureMode && Date.now() - lastModifierAt >= 2000 && Date.now() - lastHeartbeatWarningAt >= 5000) {
+    lastHeartbeatWarningAt = Date.now();
+    log(db, 'warn', 'input', `수식 키 모니터 heartbeat 없음 (보호=${overlayActivationProtection.ok ? '정상' : '실패'}) — Ctrl+Shift 클릭이 통과될 수 있습니다.`);
+  }
   // fakeCursor(selftest)는 이미 overlay-local 좌표로 관리 — 화면 커서를 대체한다.
   const local = fakeCursor ?? (fixtureMode ? {x:-100000,y:-100000} : null);
   const cursor = local ?? screen.getCursorScreenPoint();
@@ -1702,19 +1759,20 @@ function updateInput(): void {
   lastCursorLocal = { x, y };
   const overTarget = computeOverTarget();
   const minimap = minimapInputMode();
-  const next = shouldReceiveMouse({ state: modifierState, overTarget, visible: overlayVisible, healthy, wasReceiving: receiving, minimap });
+  const next = shouldReceiveMouse({ state: modifierState, overTarget, visible: overlayVisible, healthy, wasReceiving: receiving, minimap, chordMask: overlayChordMask });
   if (next !== receiving) {
     receiving = next;
     overlay!.setIgnoreMouseEvents(!receiving, { forward: false });
+    log(db, 'info', 'input', `오버레이 클릭 수신=${receiving} chord=${modifierState & 15} 설정=${overlayChordMask} overTarget=${overTarget} healthy=${healthy} cursor=${Math.round(x)},${Math.round(y)} targets=${inputTargets.length}`);
   }
-  const armed = overlayVisible && healthy && (minimap ? isMinimapChord(modifierState) : isOverlayChord(modifierState));
+  const armed = overlayVisible && healthy && (minimap ? isMinimapChord(modifierState) : matchesClickChord(modifierState, overlayChordMask));
   // 무효화: heartbeat 공백·오버레이 비표시가 확인되는 즉시 살아 있는 제스처 전체를 무효화해
   // 기존 claim 요청을 거부한다(지도 닫힘·renderer 소실도 각각의 경로에서 무효화한다).
   // sweep: pending 기한 만료 폐기와 후행 sample 해석을 주기 처리한다(DOM-first 순서 역전).
   gestureTracker.sweep(Date.now());
   if (!healthy) gestureTracker.invalidate('helper heartbeat 공백');
   else if (!overlayVisible) gestureTracker.invalidate('오버레이 비표시');
-  broadcast('overlay:state', { armed, healthy, receiving });
+  broadcastInputState();
 }
 
 // ==================== assets/db 로딩 (오프라인 캐시) ====================
@@ -1829,6 +1887,7 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
       panel: persist.getSetting('panel', { opacity: 1.0, markerSize: 1.0, hideCollected: false }),
       // 실제 등록에 성공해 확정된 키를 권위값으로 보고한다(저장된 '의도'가 등록 실패한 케이스 제외).
       shortcuts: registeredShortcuts ?? persist.getSetting('shortcuts.global', { toggle: 'CommandOrControl+Alt+O', quit: 'CommandOrControl+Alt+Shift+O' }),
+      input: inputSnapshot(),
       counts: countsMapId != null ? { total: persist.markerCountByMap(countsMapId), collected: persist.getCollected(countsMapId).size } : null,
       minimap: { ...minimapStatePayload(), map_open: mapOpen, map_located: mapLocated, capture: startRequested },
       markerCount: currentMarkers.length,
@@ -2128,10 +2187,11 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
   'markers:input': (payload, sender) => routeMarkerInput(payload as { kind: 'click' | 'contextmenu'; map_id: number; point_id: number; press?: { id: number; downAt: number } | null }, sender ?? null),
   'panel:input': (payload, sender) => routePanelInput(payload, sender ?? null),
   'shortcuts:set': (payload) => {
-    const p = payload as { toggle?: string; quit?: string };
+    const p = payload as { toggle?: string; quit?: string; clickChord?: string };
     return applyShortcuts({
       toggle: typeof p.toggle === 'string' && p.toggle.trim() ? p.toggle.trim() : undefined,
       quit: typeof p.quit === 'string' && p.quit.trim() ? p.quit.trim() : undefined,
+      clickChord: typeof p.clickChord === 'string' && p.clickChord.trim() ? p.clickChord.trim() : undefined,
     });
   },
   'labels:list': () => {
@@ -2978,7 +3038,7 @@ async function startInputSelftest(): Promise<void> {
   };
 
   const snapReceiving = (note: string): void => {
-    receivingTimeline.push({ at: Date.now(), note, receiving, armed: overlayVisible && Date.now() - lastModifierAt < 350 && isOverlayChord(modifierState) });
+    receivingTimeline.push({ at: Date.now(), note, receiving, armed: overlayVisible && Date.now() - lastModifierAt < 350 && matchesClickChord(modifierState, overlayChordMask) });
   };
 
   // 1) A: 일반 클릭(무 chord) → mutation 0(루트는 정상 도착해도 chord 아니움으로 거부 기록)
@@ -3702,7 +3762,13 @@ const shortcutPressFor = (accelerator: string): (() => void) => (): void => {
  * swap/한쪽 변경은 트램폴린 역할맵 갱신으로 처리한다. 실패/throw 시 이전 등록과 저장값을
  * 그대로 유지한다(이번 호출에 새로 등록한 잔여키만 plan이 되돌린다).
  */
-function applyShortcuts(next?: { toggle?: string; quit?: string }): { ok: boolean; shortcuts?: { toggle: string; quit: string }; reason?: string; released?: string[] } {
+function applyShortcuts(next?: { toggle?: string; quit?: string; clickChord?: string }): { ok: boolean; shortcuts?: { toggle: string; quit: string }; clickChord?: string; reason?: string; released?: string[] } {
+  // 조합키를 먼저 검증한다. 잘못된 값이면 단축키 등록도 건드리지 않는다(부분 적용 금지).
+  const requestedChord = typeof next?.clickChord === 'string' && next.clickChord.trim() ? parseClickChord(next.clickChord) : null;
+  if (requestedChord && !requestedChord.ok) {
+    return { ok: false, ...(registeredShortcuts ? { shortcuts: { ...registeredShortcuts } } : {}), clickChord: clickChordLabel(overlayChordMask), reason: requestedChord.reason };
+  }
+  const nextChordMask = requestedChord ? requestedChord.mask : overlayChordMask;
   const previous = registeredShortcuts;
   const saved = persist.getSetting<{ toggle?: string; quit?: string }>('shortcuts.global', {});
   const wanted = {
@@ -3745,7 +3811,15 @@ function applyShortcuts(next?: { toggle?: string; quit?: string }): { ok: boolea
     persist.setSetting('shortcuts.global', { ...applied });
     broadcast('shortcuts:update', { ...applied });
   }
-  return { ok: true, shortcuts: { ...applied }, released: plan.released };
+  if (nextChordMask !== overlayChordMask) {
+    overlayChordMask = nextChordMask;
+    persist.setSetting('input.click_chord', clickChordLabel(overlayChordMask));
+    gestureTracker.invalidate('클릭 조합키 변경');
+    updateInput();
+    broadcastInputState(true);
+    log(db, 'info', 'input', `클릭 조합키 변경: ${clickChordLabel(overlayChordMask)}`);
+  }
+  return { ok: true, shortcuts: { ...applied }, clickChord: clickChordLabel(overlayChordMask), released: plan.released };
 }
 
 /** 앱 시작 시 저장된 단축키(또는 기본값)를 등록한다.(previous=null — 전부 신규 등록 경로) */

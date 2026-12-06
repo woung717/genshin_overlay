@@ -31,6 +31,7 @@ const allowedRuntimePatterns = [
   'native/modifiers-macos',
   'native/overlay-activation.node',
   'native/overlay-windows.exe',
+  'native/modifiers-windows.exe',
   'native/modifiers.ps1',
   'native/overlay-windows.ps1',
   'electron/native-host/host.mjs',

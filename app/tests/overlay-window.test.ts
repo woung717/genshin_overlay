@@ -15,7 +15,12 @@ describe('overlay window activation policy',()=>{
   expect(options.type).toBeUndefined();expect(options.acceptFirstMouse).toBeUndefined();
   expect(options.enableLargerThanScreen).toBeUndefined();
   expect(options.focusable).toBe(false);
+  // 완전 투명(alpha 0)이면 DWM이 클릭을 통과시켜 setIgnoreMouseEvents(false)가 무효가 된다.
+  expect(options.backgroundColor).toBe('#01000000');
   expect({x:options.x,y:options.y,width:options.width,height:options.height}).toEqual(bounds);
+ });
+ it('keeps the fully transparent macOS background',()=>{
+  expect(overlayWindowOptions(bounds,'/probe/preload','darwin').backgroundColor).toBe('#00000000');
  });
  it('never raises settings on incidental activation during capture or overlay interaction',()=>{
   expect(shouldRaiseSettingsOnActivation(true,true)).toBe(false);

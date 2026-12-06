@@ -102,6 +102,7 @@ describe('Windows portable packaging', () => {
     expect(workflow).toContain('node scripts/build-win-runtime.mjs');
     expect(workflow).toContain('npm run ext:pack');
     expect(workflow).toContain('npm run test:overlay-helper');
+    expect(workflow).toContain('npm run test:modifiers');
     expect(workflow).toContain('electron-builder --win zip --x64');
     expect(workflow).toContain('app/release/*.zip');
   });
@@ -122,9 +123,14 @@ describe('Windows portable packaging', () => {
   it('ships the Windows overlay helper, portal extension registrar, and an app icon', () => {
     expect(existsSync(path.join(ROOT, 'native', 'overlay-windows.ps1'))).toBe(true);
     expect(existsSync(path.join(ROOT, 'native', 'overlay-windows.cs'))).toBe(true);
+    expect(existsSync(path.join(ROOT, 'native', 'modifiers-windows.cs'))).toBe(true);
     expect(existsSync(path.join(ROOT, 'scripts', 'build-windows-helper.mjs'))).toBe(true);
     expect(pkg.scripts.build).toContain('node scripts/build-windows-helper.mjs');
     expect(pkg.build.files).toContain('native/overlay-windows.exe');
+    expect(pkg.build.files).toContain('native/modifiers-windows.exe');
+    const helperBuild = read('scripts/build-windows-helper.mjs');
+    expect(helperBuild).toContain('modifiers-windows.cs');
+    expect(helperBuild).toContain('overlay-windows.cs');
     expect(existsSync(path.join(ROOT, 'electron', 'portable-extension.ts'))).toBe(true);
     expect(existsSync(path.join(ROOT, 'build', 'icon.png'))).toBe(true);
     expect(existsSync(path.join(ROOT, 'build', 'icon.ico'))).toBe(true);

@@ -99,6 +99,9 @@ export interface AppState {
   panelTab: 'markers' | 'settings';
   counts: { total: number; collected: number } | null;
   armed: boolean;
+  /** 오버레이 클릭 수신 조합키 표시 이름(예: Ctrl+Shift)과 상태 비트. */
+  clickChord: string;
+  chordMask: number;
 
   setEngine: (e: AppState['engine']) => void;
   setMap: (m: AppState['map']) => void;
@@ -112,6 +115,7 @@ export interface AppState {
   setPanel: (p: AppState['panel']) => void;
   setPanelTab: (t: AppState['panelTab']) => void;
   setArmed: (v: boolean) => void;
+  setClickChord: (label: string, mask: number) => void;
 }
 
 export const useApp = create<AppState>((set) => ({
@@ -130,6 +134,8 @@ export const useApp = create<AppState>((set) => ({
   panelTab: 'markers' as 'markers' | 'settings',
   counts: null,
   armed: false,
+  clickChord: 'Ctrl+Shift',
+  chordMask: 3,
 
   setEngine: (e) => set({ engine: e }),
   setMap: (m) => set({ map: m }),
@@ -143,4 +149,5 @@ export const useApp = create<AppState>((set) => ({
   setPanel: (p) => set({ panel: p }),
   setPanelTab: (t) => set({ panelTab: t }),
   setArmed: (v) => set({ armed: v }),
+  setClickChord: (clickChord, chordMask) => set({ clickChord, chordMask }),
 }));

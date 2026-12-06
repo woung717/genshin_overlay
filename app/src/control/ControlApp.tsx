@@ -14,6 +14,7 @@ import CaptureControls from './CaptureControls';
 import { useReleaseMode } from './release';
 import { wireStoreElectron } from '../overlay/storeSync';
 import { childrenOf, parentChecked, type LabelRowLike } from '../overlay/panelFilter';
+import {CHORD_ALT, CHORD_CTRL, CHORD_META, CHORD_SHIFT, clickChordLabel, parseClickChord} from '../../electron/click-chord';
 
 export default function ControlApp(): React.ReactElement {
   const [state, setState] = useState<Record<string, unknown> | null>(null);
@@ -22,6 +23,7 @@ export default function ControlApp(): React.ReactElement {
   const engine = useApp((s) => s.engine);
   const setEngine = useApp((s) => s.setEngine);
   const setSync = useApp((s) => s.setSync);
+  const clickChord = useApp((s) => s.clickChord);
 
   // storeSync 배선: 시작 snapshot(state:get)과 이벤트(filters/panel/collapsed 포함)를 여기에도 둔다.
   useEffect(() => wireStoreElectron(), []);
@@ -44,7 +46,7 @@ export default function ControlApp(): React.ReactElement {
       <h1 style={{ fontSize: 18, margin: 0 }}>Genshin Overlay</h1>
       <button onClick={() => void bridge.invoke('app:quit')} style={{float:'right'}}>앱 종료</button>
       <p style={{ fontSize: 12, color: '#9fb0a9' }}>
-        {ko.panel.inputHint} 검색·단축키·가져오기 같은 키보드 입력은 이 창에서만 한다.
+        {ko.panel.inputHint.replace('{chord}', clickChord)} 검색·단축키·가져오기 같은 키보드 입력은 이 창에서만 한다.
       </p>
 
       <CaptureControls release={release} />
@@ -416,48 +418,127 @@ function LabelSearchSection(): React.ReactElement {
   );
 }
 
+interface InputStatus {
+  clickChord?: string;
+  clickChordMask?: number;
+  healthy?: boolean;
+  receiving?: boolean;
+  state?: number;
+  protection?: {ok?: boolean; error?: string};
+}
+
+const MODIFIER_CHOICES = [
+  {bit: CHORD_CTRL, label: 'Ctrl'},
+  {bit: CHORD_SHIFT, label: 'Shift'},
+  {bit: CHORD_ALT, label: 'Alt'},
+  {bit: CHORD_META, label: 'Meta'},
+] as const;
+
 function ShortcutsSection(): React.ReactElement {
-  const [state, setState] = useState<{ toggle: string; quit: string } | null>(null);
+  const mac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
+  const platform: NodeJS.Platform = mac ? 'darwin' : 'win32';
+  const [state, setState] = useState<{ toggle: string; quit: string; clickChord: string } | null>(null);
   const [toggle, setToggle] = useState('');
   const [quit, setQuit] = useState('');
+  const [mask, setMask] = useState(CHORD_CTRL | CHORD_SHIFT);
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
+  const [inputStatus, setInputStatus] = useState<InputStatus | null>(null);
 
   useEffect(() => {
-    void bridge.invoke<{ shortcuts?: { toggle: string; quit: string } }>('state:get').then((s) => {
+    let cancelled = false;
+    void bridge.invoke<{ shortcuts?: { toggle: string; quit: string }; input?: InputStatus }>('state:get').then((s) => {
+      if (cancelled) return;
       const sc = s?.shortcuts ?? null;
-      if (sc?.toggle) { setState(sc); setToggle(sc.toggle); setQuit(sc.quit ?? ''); }
+      const chord = s?.input?.clickChord ?? 'Ctrl+Shift';
+      const parsed = parseClickChord(chord);
+      setInputStatus(s?.input ?? null);
+      if (sc?.toggle) {
+        setState({ toggle: sc.toggle, quit: sc.quit ?? '', clickChord: chord });
+        setToggle(sc.toggle);
+        setQuit(sc.quit ?? '');
+        setMask(parsed.ok ? parsed.mask : (CHORD_CTRL | CHORD_SHIFT));
+      }
     }).catch(() => undefined);
+    const timer = setInterval(() => {
+      void bridge.invoke<{ input?: InputStatus }>('state:get').then((s) => {
+        if (!cancelled) setInputStatus(s?.input ?? null);
+      }).catch(() => undefined);
+    }, 1000);
+    return () => { cancelled = true; clearInterval(timer); };
   }, []);
 
   const apply = async (): Promise<void> => {
-    const res = await bridge.invoke<{ ok: boolean; shortcuts?: { toggle: string; quit: string }; reason?: string }>('shortcuts:set', { toggle: toggle.trim(), quit: quit.trim() });
+    const chord = clickChordLabel(mask, platform);
+    const parsed = parseClickChord(chord);
+    if (!parsed.ok) {
+      setFailed(true);
+      setMessage(parsed.reason);
+      return;
+    }
+    const res = await bridge.invoke<{ ok: boolean; shortcuts?: { toggle: string; quit: string }; clickChord?: string; reason?: string }>(
+      'shortcuts:set',
+      { toggle: toggle.trim(), quit: quit.trim(), clickChord: chord },
+    );
     if (!res.ok) {
-      // 원자적 교체 실패: 이전 키가 유지된다. 실패 사유를 표시하고 입력을 실제 적용 상태로 되돌린다.
+      // 원자적 교체 실패: 이전 키/조합키가 유지된다. 실패 사유를 표시한다.
       setFailed(true);
       setMessage(res.reason ?? '적용 실패');
-      if (state) { setToggle(state.toggle); setQuit(state.quit); }
       return;
     }
     setFailed(false);
     setMessage(ko.settings.shortcutApplyDone);
     // 성공 리턴값이 곧 권위값 — 등록에 성공해 확정된 키만 표시(가짜 active 기록 금지).
-    if (res.shortcuts) setState(res.shortcuts);
+    if (res.shortcuts) {
+      const appliedChord = res.clickChord ?? chord;
+      const applied = parseClickChord(appliedChord);
+      setState({ ...res.shortcuts, clickChord: appliedChord });
+      if (applied.ok) setMask(applied.mask);
+    }
   };
 
+  const toggleBit = (bit: number, on: boolean): void => {
+    setMask((current) => on ? current | bit : current & ~bit);
+  };
+  const protection = inputStatus?.protection;
+  const helperLabel = inputStatus?.healthy ? '정상' : '끊김/대기';
+  const receivingLabel = inputStatus?.receiving ? '켜짐 (조합키 유지)' : '통과';
+  const protectionLabel = protection?.ok ? '정상' : (protection?.error ? '실패' : '대기');
+
   return (
-    <div style={{ fontSize: 12, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
-      <span>{ko.settings.shortcutToggle}</span>
-      <input value={toggle} onChange={(e) => setToggle(e.target.value)} placeholder="CommandOrControl+Alt+O"
-        style={{ width: 220, padding: 6, borderRadius: 6, border: '1px solid rgba(255,255,255,0.15)', background: '#171c24', color: '#e7f2ee' }} />
-      <span>{ko.settings.shortcutQuit}</span>
-      <input value={quit} onChange={(e) => setQuit(e.target.value)} placeholder="CommandOrControl+Alt+Shift+O"
-        style={{ width: 220, padding: 6, borderRadius: 6, border: '1px solid rgba(255,255,255,0.15)', background: '#171c24', color: '#e7f2ee' }} />
-      <button onClick={() => void apply()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>
-        {ko.settings.shortcutApply}
-      </button>
+    <div style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span>{ko.settings.shortcutToggle}</span>
+        <input value={toggle} onChange={(e) => setToggle(e.target.value)} placeholder="CommandOrControl+Alt+O"
+          style={{ width: 220, padding: 6, borderRadius: 6, border: '1px solid rgba(255,255,255,0.15)', background: '#171c24', color: '#e7f2ee' }} />
+        <span>{ko.settings.shortcutQuit}</span>
+        <input value={quit} onChange={(e) => setQuit(e.target.value)} placeholder="CommandOrControl+Alt+Shift+O"
+          style={{ width: 220, padding: 6, borderRadius: 6, border: '1px solid rgba(255,255,255,0.15)', background: '#171c24', color: '#e7f2ee' }} />
+      </div>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span>{ko.settings.clickChord}</span>
+        {MODIFIER_CHOICES.map((choice) => (
+          <label key={choice.bit} style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+            <input
+              type="checkbox"
+              checked={(mask & choice.bit) !== 0}
+              onChange={(e) => toggleBit(choice.bit, e.target.checked)}
+            />
+            {choice.bit === CHORD_META ? (mac ? 'Cmd' : 'Win') : choice.label}
+          </label>
+        ))}
+        <span style={{ color: '#9fb0a9' }}>선택: {clickChordLabel(mask, platform)}</span>
+        <button onClick={() => void apply()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>
+          {ko.settings.shortcutApply}
+        </button>
+      </div>
+      <div style={{ color: '#9fb0a9' }}>{ko.settings.clickChordNote}</div>
       {message && <span style={{ color: failed ? '#ff8f8f' : '#7deec0' }}>{message}</span>}
-      {state && <span style={{ color: '#9fb0a9' }}>(현재 적용: {state.toggle} / {state.quit})</span>}
+      {state && <span style={{ color: '#9fb0a9' }}>(현재 적용: {state.toggle} / {state.quit} / 클릭 {state.clickChord})</span>}
+      {inputStatus && <span style={{ color: inputStatus.healthy && protection?.ok ? '#9fb0a9' : '#ffb27a' }}>
+        {ko.settings.inputDiagnostics}: {ko.settings.inputChord}={inputStatus.clickChord ?? '-'} · {ko.settings.inputHelper}={helperLabel} · {ko.settings.inputReceiving}={receivingLabel} · {ko.settings.inputProtection}={protectionLabel}
+      </span>}
+      {protection?.error && <span style={{ color: '#ff8f8f' }}>{protection.error}</span>}
     </div>
   );
 }

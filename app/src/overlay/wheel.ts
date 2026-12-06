@@ -1,13 +1,26 @@
 // Electron 창의 통과 정책과 별개로 잔여 wheel/관성 이벤트도 조합키를 재확인한다.
-export function canScrollOverlay(armed:boolean,event:{ctrlKey:boolean;shiftKey:boolean;altKey:boolean;metaKey:boolean}):boolean {
-  return armed && event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey;
+import {CHORD_ALT, CHORD_CTRL, CHORD_META, CHORD_SHIFT, DEFAULT_CLICK_CHORD} from '../../electron/click-chord';
+
+const MODIFIER_MASK = CHORD_CTRL | CHORD_SHIFT | CHORD_ALT | CHORD_META;
+
+function eventModifierMask(event:{ctrlKey:boolean;shiftKey:boolean;altKey:boolean;metaKey:boolean}):number {
+  return (event.ctrlKey?CHORD_CTRL:0)|(event.shiftKey?CHORD_SHIFT:0)|(event.altKey?CHORD_ALT:0)|(event.metaKey?CHORD_META:0);
 }
 
-export function installOverlayWheelGate(root:Document,isArmed:()=>boolean):()=>void {
+/** 현재 조합키와 정확히 일치하고 native armed일 때만 패널 스크롤을 허용한다. */
+export function canScrollOverlay(
+  armed:boolean,
+  event:{ctrlKey:boolean;shiftKey:boolean;altKey:boolean;metaKey:boolean},
+  chordMask:number=DEFAULT_CLICK_CHORD,
+):boolean {
+  return armed && chordMask > 0 && (chordMask & ~MODIFIER_MASK) === 0 && eventModifierMask(event) === chordMask;
+}
+
+export function installOverlayWheelGate(root:Document,isArmed:()=>boolean,chordMask:()=>number=()=>DEFAULT_CLICK_CHORD):()=>void {
   const wheel=(event:WheelEvent)=>{
-    // Ctrl+wheel의 Chromium 확대 및 슬라이더 값 변경도 막고 목록 스크롤만 수행한다.
+    // 조합키 휠의 Chromium 확대 및 슬라이더 값 변경도 막고 목록 스크롤만 수행한다.
     event.preventDefault();
-    if(!canScrollOverlay(isArmed(),event)||!(event.target instanceof Element))return;
+    if(!canScrollOverlay(isArmed(),event,chordMask())||!(event.target instanceof Element))return;
     const panel=event.target.closest<HTMLElement>('[data-panel-root="1"]');
     if(!panel)return;
     let node:HTMLElement|null=event.target instanceof HTMLElement?event.target:event.target.parentElement;

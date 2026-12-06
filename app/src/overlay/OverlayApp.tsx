@@ -28,7 +28,7 @@ export default function OverlayApp() {
   const minimapPending = useApp((s) => s.minimap.pending);
   const mapOpen = useApp((s) => s.map.open);
 
-  useEffect(()=>installOverlayWheelGate(document,()=>useApp.getState().armed),[]);
+  useEffect(()=>installOverlayWheelGate(document,()=>useApp.getState().armed,()=>useApp.getState().chordMask),[]);
 
   // main 프로세스 → store 배선(구독 + 초기 snapshot). snapshot 적용이 완료되면 ready.
   useEffect(() => wireStoreElectron(() => setReady(true)), []);

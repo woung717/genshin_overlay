@@ -22,6 +22,26 @@ internal static class Program
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(POINT point);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+
+    private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
+    private const uint MOUSEEVENTF_LEFTUP = 0x0004;
+
     private const int GWL_EXSTYLE = -20;
     private const long WS_EX_NOACTIVATE = 0x08000000;
     private const long WS_EX_TOOLWINDOW = 0x00000080;
@@ -36,6 +56,9 @@ internal static class Program
     {
         ulong hwndValue = 0;
         bool topmost = false;
+        bool queryStyle = false;
+        int hitX = int.MinValue, hitY = int.MinValue;
+        int clickX = int.MinValue, clickY = int.MinValue;
         for (int i = 0; i < args.Length; i++)
         {
             if (string.Equals(args[i], "-Hwnd", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
@@ -46,10 +69,56 @@ internal static class Program
                     return 2;
                 }
             }
+            else if (string.Equals(args[i], "-QueryStyle", StringComparison.OrdinalIgnoreCase))
+            {
+                queryStyle = true;
+            }
+            else if (string.Equals(args[i], "-HitTest", StringComparison.OrdinalIgnoreCase) && i + 2 < args.Length)
+            {
+                if (!int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out hitX)
+                    || !int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out hitY))
+                {
+                    Console.Error.WriteLine("overlay-windows: invalid -HitTest");
+                    return 2;
+                }
+            }
+            else if (string.Equals(args[i], "-Click", StringComparison.OrdinalIgnoreCase) && i + 2 < args.Length)
+            {
+                if (!int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out clickX)
+                    || !int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out clickY))
+                {
+                    Console.Error.WriteLine("overlay-windows: invalid -Click");
+                    return 2;
+                }
+            }
             else if (string.Equals(args[i], "-Topmost", StringComparison.OrdinalIgnoreCase))
             {
                 topmost = true;
             }
+        }
+
+        // 진단/CI: 실제 OS 클릭이 이 좌표로 전달되는지 확인한다.
+        if (clickX != int.MinValue && clickY != int.MinValue)
+        {
+            if (!SetCursorPos(clickX, clickY))
+            {
+                Console.Error.WriteLine("overlay-windows: SetCursorPos failed");
+                return 1;
+            }
+            System.Threading.Thread.Sleep(40);
+            mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
+            System.Threading.Thread.Sleep(40);
+            mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
+            Console.WriteLine("ok");
+            return 0;
+        }
+
+        // 진단/CI: 실제 OS 히트테스트가 이 창을 반환하는지 확인한다.
+        if (hitX != int.MinValue && hitY != int.MinValue)
+        {
+            IntPtr hit = WindowFromPoint(new POINT { X = hitX, Y = hitY });
+            Console.WriteLine(hit.ToInt64().ToString(CultureInfo.InvariantCulture));
+            return 0;
         }
 
         if (hwndValue == 0)
@@ -59,6 +128,12 @@ internal static class Program
         }
 
         IntPtr window = new IntPtr(unchecked((long)hwndValue));
+
+        if (queryStyle)
+        {
+            Console.WriteLine(GetWindowLongPtr(window, GWL_EXSTYLE).ToInt64().ToString(CultureInfo.InvariantCulture));
+            return 0;
+        }
 
         try
         {

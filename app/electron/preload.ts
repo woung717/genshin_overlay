@@ -23,8 +23,8 @@ const INPUT_API = {
   setTargets: (payload: { rects: Array<{ x: number; y: number; width: number; height: number }>; markerKeys: string[]; occlusions?: Array<{ x: number; y: number; width: number; height: number }> }) =>
     ipcRenderer.send('overlay:input_targets', payload),
   setReady: () => ipcRenderer.send('overlay:ready'),
-  onState: (cb: (s: { armed: boolean; healthy: boolean; receiving: boolean }) => void) => {
-    const l = (_e: unknown, s: { armed: boolean; healthy: boolean; receiving: boolean }) => cb(s);
+  onState: (cb: (s: { armed: boolean; healthy: boolean; receiving: boolean; chord?: string; chordMask?: number }) => void) => {
+    const l = (_e: unknown, s: { armed: boolean; healthy: boolean; receiving: boolean; chord?: string; chordMask?: number }) => cb(s);
     ipcRenderer.on('overlay:state', l);
     return () => ipcRenderer.removeListener('overlay:state', l);
   },
