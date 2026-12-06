@@ -103,7 +103,7 @@ export function wireStore(b: WirableBridge, onSnapshotApplied?: () => void): () 
   if (b.input.onCounts) on('counts',b.input.onCounts,v=>apply({counts:v as AppState['counts']}));
   on('state', b.input.onState, (s) => {
     const st = s as { armed: boolean; healthy: boolean; receiving: boolean; chord?: string; chordMask?: number };
-    const patch: Partial<AppState> = { armed: Boolean(st.armed) };
+    const patch: Partial<AppState> = { armed: Boolean(st.armed), receiving: Boolean(st.receiving) };
     if (typeof st.chord === 'string' && st.chord) {
       patch.clickChord = st.chord;
       fieldRev.set('input', ++rev);

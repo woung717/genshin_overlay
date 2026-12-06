@@ -27,6 +27,7 @@ export default function OverlayApp() {
   const minimapEnabled = useApp((s) => s.minimap.enabled);
   const minimapPending = useApp((s) => s.minimap.pending);
   const mapOpen = useApp((s) => s.map.open);
+  const windows = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
   useEffect(()=>installOverlayWheelGate(document,()=>useApp.getState().armed,()=>useApp.getState().chordMask),[]);
 
@@ -224,25 +225,33 @@ export default function OverlayApp() {
   if (!ready) return <div ref={rootRef} />;
 
   return (
-    // fixed + inset 0: 브라우저 기본 body margin(8px)이 있는 환경에서도 컨테이너 원점이
-    // 오버레이 창(뷰포트) 원점과 일치해야 마커 store 좌표(DIP) = DOM/Pixi 렌더 좌표가 된다.
-    <div ref={rootRef} data-overlay-root="1" style={{ position: 'fixed', inset: 0, overflow: 'hidden', userSelect: 'none',opacity:.88 }}>
-      {captureTestUntil>Date.now() ? <div data-overlay-test="1" style={{position:'absolute',top:50,left:40,padding:'20px 28px',background:'#122a25',border:'3px solid #7deec0',color:'#fff',fontSize:25,pointerEvents:'none'}}>Genshin Overlay 표시 테스트 ✓<div style={{fontSize:15,marginTop:8}}>5초 후 자동으로 사라집니다 · 클릭은 게임으로 통과합니다</div></div> : <><MarkerCanvas />{!minimapActive && <Panel />}</>}
-      {mapOpen && minimapEnabled && minimapPending && (
-        <div data-minimap-pending="1" style={{position:'absolute',top:72,left:'50%',transform:'translateX(-50%)',padding:'8px 14px',borderRadius:8,background:'rgba(18,32,28,0.92)',border:'1px solid rgba(125,238,192,0.55)',color:'#e7f2ee',fontSize:13,fontFamily:'system-ui',pointerEvents:'none',whiteSpace:'nowrap'}}>
-          미니맵 기준 인식 중 · 지도를 움직이지 마세요
-        </div>
+    <>
+      {windows && armed && (
+        // Windows의 투명 레이어드 창은 alpha 0 픽셀을 OS 히트테스트에서 통과시킨다.
+        // 조합키를 누르는 동안 1/255 근투명 바탕을 미리 깔아, 마커 위로 이동한 뒤
+        // 클릭이 게임으로 새지 않게 한다(육안으로는 구분되지 않음).
+        <div data-overlay-hit-backdrop="1" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.004)', pointerEvents: 'none' }} />
       )}
-      {engineState === 'failed' && (
-        <div style={{
-          position: 'absolute', left: 12, top: 14, padding: '8px 12px',
-          background: 'rgba(30,16,16,0.92)', color: '#ffcf9a', borderRadius: 8,
-          fontSize: 12, fontFamily: 'system-ui', pointerEvents: 'none',
-        }}>
-          {ko.status.engineFailed}: {engineDetail}
-        </div>
-      )}
-      {!armed && (<div style={{ position: 'absolute', width: 0, height: 0 }} data-armed-flag="0" />)}
-    </div>
+      {/* fixed + inset 0: 브라우저 기본 body margin(8px)이 있는 환경에서도 컨테이너 원점이
+          오버레이 창(뷰포트) 원점과 일치해야 마커 store 좌표(DIP) = DOM/Pixi 렌더 좌표가 된다. */}
+      <div ref={rootRef} data-overlay-root="1" style={{ position: 'fixed', inset: 0, overflow: 'hidden', userSelect: 'none', opacity: .88 }}>
+        {captureTestUntil>Date.now() ? <div data-overlay-test="1" style={{position:'absolute',top:50,left:40,padding:'20px 28px',background:'#122a25',border:'3px solid #7deec0',color:'#fff',fontSize:25,pointerEvents:'none'}}>Genshin Overlay 표시 테스트 ✓<div style={{fontSize:15,marginTop:8}}>5초 후 자동으로 사라집니다 · 클릭은 게임으로 통과합니다</div></div> : <><MarkerCanvas />{!minimapActive && <Panel />}</>}
+        {mapOpen && minimapEnabled && minimapPending && (
+          <div data-minimap-pending="1" style={{position:'absolute',top:72,left:'50%',transform:'translateX(-50%)',padding:'8px 14px',borderRadius:8,background:'rgba(18,32,28,0.92)',border:'1px solid rgba(125,238,192,0.55)',color:'#e7f2ee',fontSize:13,fontFamily:'system-ui',pointerEvents:'none',whiteSpace:'nowrap'}}>
+            미니맵 기준 인식 중 · 지도를 움직이지 마세요
+          </div>
+        )}
+        {engineState === 'failed' && (
+          <div style={{
+            position: 'absolute', left: 12, top: 14, padding: '8px 12px',
+            background: 'rgba(30,16,16,0.92)', color: '#ffcf9a', borderRadius: 8,
+            fontSize: 12, fontFamily: 'system-ui', pointerEvents: 'none',
+          }}>
+            {ko.status.engineFailed}: {engineDetail}
+          </div>
+        )}
+        {!armed && (<div style={{ position: 'absolute', width: 0, height: 0 }} data-armed-flag="0" />)}
+      </div>
+    </>
   );
 }

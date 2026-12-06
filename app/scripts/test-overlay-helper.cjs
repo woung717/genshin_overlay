@@ -44,7 +44,10 @@ app.whenReady().then(async () => {
   const window = new BrowserWindow(overlayWindowOptions(bounds, path.join(root, 'dist', 'main', 'preload.js')));
   window.setAlwaysOnTop(true, 'screen-saver');
   await window.loadURL('data:text/html,' + encodeURIComponent(
-    '<html><body style="margin:0;background:transparent">' +
+    '<html><head><style>html,body{margin:0;background:transparent}</style></head><body>' +
+    // Windows DWM은 alpha 0 픽셀을 클릭 통과시킨다. 실제 오버레이도 receiving 동안
+    // 이와 같은 1/255 근투명 바탕을 깔아 OS 히트테스트 대상이 되게 한다.
+    '<div id="backdrop" style="position:fixed;inset:0;background:rgba(0,0,0,0.004);pointer-events:none"></div>' +
     '<div id="marker" style="position:absolute;left:40px;top:40px;width:80px;height:60px;background:#e5efeb"></div>' +
     '<script>window.__clicks=0;document.addEventListener("mousedown",function(){window.__clicks++})</script>' +
     '</body></html>',

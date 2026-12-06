@@ -102,6 +102,8 @@ export interface AppState {
   /** 오버레이 클릭 수신 조합키 표시 이름(예: Ctrl+Shift)과 상태 비트. */
   clickChord: string;
   chordMask: number;
+  /** Windows DWM 히트테스트용 근투명 바탕을 켤지 여부. */
+  receiving: boolean;
 
   setEngine: (e: AppState['engine']) => void;
   setMap: (m: AppState['map']) => void;
@@ -116,6 +118,7 @@ export interface AppState {
   setPanelTab: (t: AppState['panelTab']) => void;
   setArmed: (v: boolean) => void;
   setClickChord: (label: string, mask: number) => void;
+  setReceiving: (v: boolean) => void;
 }
 
 export const useApp = create<AppState>((set) => ({
@@ -136,6 +139,7 @@ export const useApp = create<AppState>((set) => ({
   armed: false,
   clickChord: 'Ctrl+Shift',
   chordMask: 3,
+  receiving: false,
 
   setEngine: (e) => set({ engine: e }),
   setMap: (m) => set({ map: m }),
@@ -150,4 +154,5 @@ export const useApp = create<AppState>((set) => ({
   setPanelTab: (t) => set({ panelTab: t }),
   setArmed: (v) => set({ armed: v }),
   setClickChord: (clickChord, chordMask) => set({ clickChord, chordMask }),
+  setReceiving: (v) => set({ receiving: v }),
 }));
