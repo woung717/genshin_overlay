@@ -62,6 +62,15 @@ describe('Windows portable packaging', () => {
     expect(prepare).toContain('pack-extension.mjs');
   });
 
+  it('extracts the embeddable Python with zipfile instead of PowerShell Expand-Archive', () => {
+    const script = read('scripts/build-win-runtime.mjs');
+    expect(script).toContain("'-m', 'zipfile', '-e'");
+    expect(script).not.toContain('Expand-Archive');
+    // 압축 해제가 조용히 실패한 뒤 pip만 설치되는 것을 막는다.
+    expect(script).toContain('embeddable Python 압축 해제 실패');
+    expect(script).toContain('PTH_NAME} 없음');
+  });
+
   it('runtime requirements stay free of pytest and macOS-only pyobjc', () => {
     const requirements = read('engine/requirements-runtime.txt');
     for (const name of ['numpy', 'opencv-python', 'mss', 'websockets']) {
