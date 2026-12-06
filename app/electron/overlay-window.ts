@@ -1,10 +1,10 @@
 import type {BrowserWindow,BrowserWindowConstructorOptions} from 'electron';
 import path from 'node:path';
-import {protectWindowsOverlay} from './overlay-windows';
+import {protectWindowsOverlayAsync} from './overlay-windows';
 
 /** Electron's panel style alone does not set the WindowServer activation tag. */
-export function protectOverlayActivation(window:Pick<BrowserWindow,'getNativeWindowHandle'>,nativeDir:string,platform:NodeJS.Platform=process.platform):{ok:boolean;error?:string} {
-  if(platform==='win32')return protectWindowsOverlay(window.getNativeWindowHandle(),nativeDir);
+export async function protectOverlayActivation(window:Pick<BrowserWindow,'getNativeWindowHandle'>,nativeDir:string,platform:NodeJS.Platform=process.platform):Promise<{ok:boolean;error?:string}> {
+  if(platform==='win32')return protectWindowsOverlayAsync(window.getNativeWindowHandle(),nativeDir);
   if(platform!=='darwin')return {ok:true};
   try {
     const native=require(path.join(nativeDir,'overlay-activation.node')) as {protect:(handle:Buffer)=>boolean};

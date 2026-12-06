@@ -297,7 +297,7 @@ let receiving = false;
 let minimumLocationCapturedAt=0;
 const markerZoomSizer=new MarkerZoomSizer();
 let markerZoomScale=1;
-let overlayActivationProtection:{ok:boolean;error?:string}={ok:process.platform!=='darwin'};
+let overlayActivationProtection:{ok:boolean;error?:string}={ok:false};
 let inputTimer: NodeJS.Timeout | undefined;
 let stopModifiers: () => void = () => {};
 
@@ -1479,8 +1479,14 @@ function bboxForPose(pose: MarkerPose, minimapReachDip = 0) {
 
 function createOverlay(): void {
   overlay = new BrowserWindow(overlayWindowOptions(gameContent,path.join(APP_ROOT,'dist','main','preload.js')));
-  overlayActivationProtection=protectOverlayActivation(overlay,path.join(APP_ROOT,'native'));
-  if(!overlayActivationProtection.ok)log(db,'error','input',overlayActivationProtection.error!);
+  // Windows 헬퍼는 대상 창의 메시지 루프가 살아 있어야 SetWindowLongPtr이 끝난다.
+  // 메인 스레드를 막지 않도록 비동기로 적용하고, 완료 전까지 입력은 보수적으로 막는다.
+  overlayActivationProtection={ok:false};
+  void protectOverlayActivation(overlay,path.join(APP_ROOT,'native')).then(result=>{
+    overlayActivationProtection=result;
+    if(result.ok)log(db,'info','input','오버레이 활성화 보호 적용');
+    else log(db,'error','input',result.error!);
+  });
   overlay.setAlwaysOnTop(true, 'screen-saver');
   // Windows excludes the overlay from supported desktop-capture paths. macOS
   // captures the selected CGWindow itself, never the composited screen.

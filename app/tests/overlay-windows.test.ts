@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import {windowsHwnd,windowsOverlayArgs,windowsOverlayExeArgs,windowsOverlayCommand,protectWindowsOverlay,WINDOWS_OVERLAY_EXE_TIMEOUT_MS,WINDOWS_OVERLAY_POWERSHELL_TIMEOUT_MS} from '../electron/overlay-windows';
+import {windowsHwnd,windowsOverlayArgs,windowsOverlayExeArgs,windowsOverlayCommand,protectWindowsOverlay,protectWindowsOverlayAsync,WINDOWS_OVERLAY_EXE_TIMEOUT_MS,WINDOWS_OVERLAY_POWERSHELL_TIMEOUT_MS} from '../electron/overlay-windows';
 
 function handle64(value: bigint): Buffer {
   const buffer = Buffer.alloc(8);
@@ -190,5 +190,32 @@ describe('protectWindowsOverlay', () => {
     });
     expect(result.ok).toBe(false);
     expect(result.error!.length).toBeLessThanOrEqual(300);
+  });
+});
+
+describe('protectWindowsOverlayAsync', () => {
+  const nativeDir = '/probe/native';
+  const exe = path.join(nativeDir, 'overlay-windows.exe');
+
+  it('awaits a nonblocking helper run', async () => {
+    let resolveRun!: (value: {status: number}) => void;
+    const pending = new Promise<{status: number}>((resolve) => { resolveRun = resolve; });
+    let seenFile = '';
+    const resultPromise = protectWindowsOverlayAsync(handle64(0x1234n), nativeDir, {
+      exists: (candidate) => candidate === exe,
+      run: (file) => { seenFile = file; return pending; },
+    });
+    expect(seenFile).toBe(exe);
+    resolveRun({status: 0});
+    await expect(resultPromise).resolves.toEqual({ok: true});
+  });
+
+  it('maps a helper timeout without blocking the event loop', async () => {
+    const result = await protectWindowsOverlayAsync(handle64(0x1234n), nativeDir, {
+      exists: (candidate) => candidate === exe,
+      run: async () => ({status: null, error: {message: 'overlay-windows.exe ETIMEDOUT', code: 'ETIMEDOUT'}}),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('15초 제한 초과');
   });
 });

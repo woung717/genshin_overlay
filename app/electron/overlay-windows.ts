@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {existsSync} from 'node:fs';
-import {spawnSync} from 'node:child_process';
+import {execFile, spawnSync} from 'node:child_process';
 
 /**
  * Electron returns the native window handle as a pointer-sized little-endian
@@ -35,9 +35,9 @@ export function windowsOverlayExeArgs(hwnd: bigint, topmost = false): string[] {
   return args;
 }
 
-// exe는 즉시 끝나야 한다. PowerShell 폴백은 첫 Add-Type 컴파일이 느릴 수 있어
-// 8초로는 ETIMEDOUT이 나므로 넉넉히 잡는다. (릴리스에는 exe가 우선 포함된다.)
-export const WINDOWS_OVERLAY_EXE_TIMEOUT_MS = 8000;
+// exe는 보통 즉시 끝나지만 첫 실행/백신 스캔을 고려해 여유를 둔다.
+// PowerShell 폴백은 Add-Type 컴파일 때문에 더 넉넉히 잡는다.
+export const WINDOWS_OVERLAY_EXE_TIMEOUT_MS = 15000;
 export const WINDOWS_OVERLAY_POWERSHELL_TIMEOUT_MS = 30000;
 
 export interface WindowsOverlayCommand {
@@ -64,9 +64,21 @@ export function windowsOverlayCommand(
   return null;
 }
 
+interface WindowsOverlayRunResult {
+  status: number | null;
+  error?: {message?: string; code?: string};
+  stdout?: unknown;
+  stderr?: unknown;
+}
+
 export interface WindowsOverlayDeps {
   exists?(path: string): boolean;
-  run?(file: string, args: string[], timeoutMs: number): {status: number | null; error?: {message?: string; code?: string}; stdout?: unknown; stderr?: unknown};
+  run?(file: string, args: string[], timeoutMs: number): WindowsOverlayRunResult;
+}
+
+export interface WindowsOverlayAsyncDeps {
+  exists?(path: string): boolean;
+  run?(file: string, args: string[], timeoutMs: number): WindowsOverlayRunResult | Promise<WindowsOverlayRunResult>;
 }
 
 function errorText(value: unknown): string {
@@ -80,11 +92,26 @@ function shortError(message: string): string {
   return trimmed.length > 300 ? `${trimmed.slice(0, 299)}…` : trimmed;
 }
 
+function overlayResult(result: WindowsOverlayRunResult, timeoutMs: number): {ok: boolean; error?: string} {
+  if (result.error) {
+    const errorCode = result.error.code;
+    const details = errorCode === 'ETIMEDOUT'
+      ? ` (${Math.round(timeoutMs / 1000)}초 제한 초과)`
+      : '';
+    return {ok: false, error: shortError(`Windows 오버레이 도구 실행 실패: ${result.error.message ?? '알 수 없는 오류'}${details}`)};
+  }
+  if (result.status !== 0) {
+    const detail = errorText(result.stderr) || `종료 코드 ${result.status ?? '없음'}`;
+    return {ok: false, error: shortError(`Windows 오버레이 입력 도구가 실패했습니다: ${detail}`)};
+  }
+  return {ok: true};
+}
+
 /**
- * Applies WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW to the overlay HWND through the
- * precompiled C# helper (PowerShell fallback for source runs). WS_EX_TRANSPARENT
- * is deliberately not set: Electron's setIgnoreMouseEvents owns click-through,
- * and forcing the bit there would make the overlay never receive Ctrl+Shift clicks.
+ * 동기 실행은 테스트/포커스 프로브용이다. 앱에서는 반드시 Async 버전을 써야 한다.
+ * SetWindowLongPtr은 대상 창 스레드로 WM_STYLECHANGING/CHANGED를 보내는데,
+ * Electron 메인 스레드가 spawnSync로 막혀 있으면 메시지를 처리하지 못해 서로
+ * 기다리는 교착(ETIMEDOUT)이 발생한다.
  */
 export function protectWindowsOverlay(handle: Buffer | Uint8Array, nativeDir: string, deps: WindowsOverlayDeps = {}): {ok: boolean; error?: string} {
   const hwnd = windowsHwnd(handle);
@@ -100,19 +127,66 @@ export function protectWindowsOverlay(handle: Buffer | Uint8Array, nativeDir: st
     const result = deps.run
       ? deps.run(command.file, command.args, command.timeoutMs)
       : spawnSync(command.file, command.args, {windowsHide: true, encoding: 'utf8', timeout: command.timeoutMs});
+    return overlayResult(result, command.timeoutMs);
+  } catch (err) {
+    return {ok: false, error: shortError(`Windows 오버레이 입력 도구 실행 실패: ${err instanceof Error ? err.message : String(err)}`)};
+  }
+}
 
-    if (result.error) {
-      const errorCode = 'code' in result.error ? result.error.code : undefined;
-      const details = errorCode === 'ETIMEDOUT'
-        ? ` (${Math.round(command.timeoutMs / 1000)}초 제한 초과)`
-        : '';
-      return {ok: false, error: shortError(`Windows 오버레이 도구 실행 실패: ${result.error.message ?? '알 수 없는 오류'}${details}`)};
-    }
-    if (result.status !== 0) {
-      const detail = errorText(result.stderr) || `종료 코드 ${result.status ?? '없음'}`;
-      return {ok: false, error: shortError(`Windows 오버레이 입력 도구가 실패했습니다: ${detail}`)};
-    }
-    return {ok: true};
+function execOverlayAsync(command: WindowsOverlayCommand): Promise<WindowsOverlayRunResult> {
+  return new Promise((resolve) => {
+    execFile(
+      command.file,
+      command.args,
+      {windowsHide: true, encoding: 'utf8', timeout: command.timeoutMs, maxBuffer: 64 * 1024},
+      (error, stdout, stderr) => {
+        if (!error) {
+          resolve({status: 0, stdout, stderr});
+          return;
+        }
+        const failure = error as NodeJS.ErrnoException & {killed?: boolean; signal?: NodeJS.Signals};
+        if (typeof failure.code === 'number') {
+          resolve({status: failure.code, stdout, stderr});
+          return;
+        }
+        resolve({
+          status: null,
+          error: {
+            message: failure.message,
+            code: failure.killed ? 'ETIMEDOUT' : (typeof failure.code === 'string' ? failure.code : undefined),
+          },
+          stdout,
+          stderr,
+        });
+      },
+    );
+  });
+}
+
+/**
+ * Applies WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW to the overlay HWND through the
+ * precompiled C# helper (PowerShell fallback for source runs). WS_EX_TRANSPARENT
+ * is deliberately not set: Electron's setIgnoreMouseEvents owns click-through,
+ * and forcing the bit there would make the overlay never receive Ctrl+Shift clicks.
+ *
+ * 비동기 실행이 필수다. 동기 실행이면 대상 창의 메시지 루프가 막혀 헬퍼가
+ * SetWindowLongPtr에서 영원히 대기한다.
+ */
+export async function protectWindowsOverlayAsync(handle: Buffer | Uint8Array, nativeDir: string, deps: WindowsOverlayAsyncDeps = {}): Promise<{ok: boolean; error?: string}> {
+  const hwnd = windowsHwnd(handle);
+  if (hwnd === null) return {ok: false, error: 'Windows 오버레이 HWND를 확인할 수 없습니다.'};
+
+  const exists = deps.exists ?? ((candidate: string) => existsSync(candidate));
+  const command = windowsOverlayCommand(nativeDir, hwnd, false, exists);
+  if (!command) {
+    return {ok: false, error: 'Windows 오버레이 입력 도구가 없습니다. app/native/overlay-windows.exe(또는 overlay-windows.ps1) 파일과 함께 다시 설치해 주세요.'};
+  }
+
+  try {
+    const result = deps.run
+      ? await deps.run(command.file, command.args, command.timeoutMs)
+      : await execOverlayAsync(command);
+    return overlayResult(result, command.timeoutMs);
   } catch (err) {
     return {ok: false, error: shortError(`Windows 오버레이 입력 도구 실행 실패: ${err instanceof Error ? err.message : String(err)}`)};
   }

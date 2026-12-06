@@ -101,6 +101,7 @@ describe('Windows portable packaging', () => {
     const workflow = read(path.join('..', '.github', 'workflows', 'windows-portable.yml'));
     expect(workflow).toContain('node scripts/build-win-runtime.mjs');
     expect(workflow).toContain('npm run ext:pack');
+    expect(workflow).toContain('npm run test:overlay-helper');
     expect(workflow).toContain('electron-builder --win zip --x64');
     expect(workflow).toContain('app/release/*.zip');
   });

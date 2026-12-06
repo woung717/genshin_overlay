@@ -23,16 +23,16 @@ describe('overlay window activation policy',()=>{
   expect(shouldRaiseSettingsOnActivation(false,true)).toBe(false);
   expect(shouldRaiseSettingsOnActivation(false,false)).toBe(true);
  });
- it('fails closed on Windows when the PowerShell helper is missing',()=>{
-  const zeroHandle=protectOverlayActivation({getNativeWindowHandle:()=>Buffer.alloc(8)},'/definitely-missing-native-dir','win32');
+ it('fails closed on Windows when the overlay helper is missing',async()=>{
+  const zeroHandle=await protectOverlayActivation({getNativeWindowHandle:()=>Buffer.alloc(8)},'/definitely-missing-native-dir','win32');
   expect(zeroHandle.ok).toBe(false);
   const handle=Buffer.alloc(8);handle.writeBigUInt64LE(0x1234n);
-  const missing=protectOverlayActivation({getNativeWindowHandle:()=>handle},'/definitely-missing-native-dir','win32');
+  const missing=await protectOverlayActivation({getNativeWindowHandle:()=>handle},'/definitely-missing-native-dir','win32');
   expect(missing.ok).toBe(false);
   expect(missing.error).toContain('overlay-windows.ps1');
  });
- it('treats platforms without an activation helper as protected',()=>{
-  const result=protectOverlayActivation({getNativeWindowHandle:()=>Buffer.alloc(8)},'/definitely-missing-native-dir','linux');
+ it('treats platforms without an activation helper as protected',async()=>{
+  const result=await protectOverlayActivation({getNativeWindowHandle:()=>Buffer.alloc(8)},'/definitely-missing-native-dir','linux');
   expect(result).toEqual({ok:true});
  });
 });

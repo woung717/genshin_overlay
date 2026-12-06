@@ -9,7 +9,7 @@ app.whenReady().then(async()=>{
  const options=overlayWindowOptions(bounds,path.join(__dirname,'preload.cjs'));
  const w=new BrowserWindow(options);w.setAlwaysOnTop(true,'screen-saver');
  if(process.env.PROBE_MODE==='native'){
-  const protection=protectOverlayActivation(w,path.resolve(__dirname,'../../native'));
+  const protection=await protectOverlayActivation(w,path.resolve(__dirname,'../../native'));
   if(!protection.ok)throw Error(protection.error);
  }
  // Match the application's lifecycle, including click-through toggles and bounds updates.
