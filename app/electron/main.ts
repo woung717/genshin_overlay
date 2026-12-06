@@ -11,7 +11,7 @@ import { execFile } from 'node:child_process';
 import { WebSocketServer, WebSocket } from 'ws';
 import { spawnEngineProcess, stopEngine, findVenvPython } from './engine-launcher';
 import { shouldReceiveMouse, shouldHideForGamePress } from './input-policy';
-import { DEFAULT_CLICK_CHORD, DEFAULT_CLICK_CHORD_TEXT, clickChordFromSetting, clickChordLabel, matchesClickChord, parseClickChord } from './click-chord';
+import { DEFAULT_CLICK_CHORD, DEFAULT_CLICK_CHORD_TEXT, clickChordFromSetting, clickChordLabel, isAltOnlyChord, matchesClickChord, parseClickChord } from './click-chord';
 import { FixtureGuard } from './guard';
 import { windowGeometry } from './window-geometry';
 import { GestureTracker, type ClaimDecision, type GestureBeginContext, type ResolvedClaim } from './gesture';
@@ -263,9 +263,13 @@ const gestureTracker = new GestureTracker();
 /** pending 해석(DOM-first 순서 역전)이 route 정책대로 적용될 수 있게 확인 후 mutation을 실제로 적용한다. */
 gestureTracker.resolver = applyResolvedClaim;
 /** 미니맵·큰 지도·패널 모두 설정된 조합키(기본 Ctrl+Shift)를 claim 시점에 적용한다.
+ *  미니맵 모드에서는 게임 마우스 커서용 Alt 단독도 조합키로 인정한다(월드 뷰 미니맵은
+ *  Alt+클릭에 게임 반응이 없어 마커를 바로 토글할 수 있게).
  *  클릭 모드에서는 조합키 검사를 건너뛴다(관리자 권한 게임 포커스 중 수식 키 감지가
  *  UIPI로 차단되는 환경의 폴백). */
-gestureTracker.chordCheck = (state) => clickMode ? true : matchesClickChord(state, overlayChordMask);
+gestureTracker.chordCheck = (state) => clickMode ? true
+  : minimapInputMode() ? (isAltOnlyChord(state) || matchesClickChord(state, overlayChordMask))
+  : matchesClickChord(state, overlayChordMask);
 /** markers:input 라우팅 로그(selftest 관측 포함) */
 const inputRouteLog: Array<ClaimDecision & { at: number; markerKey: string; domEvent: string }> = [];
 /** selftest에서 네이티브 커서 위치를 대체한다(실제 커서 이동 없이 수신 전환 검증용). */
@@ -1724,7 +1728,10 @@ function inputSnapshot(): {
 /** armed/healthy/receiving/조합키가 바뀔 때만 렌더러에 알린다(8ms tick마다 IPC 금지). */
 function broadcastInputState(force = false): void {
   const snap = inputSnapshot();
-  const armed = overlayVisible && (clickMode || (snap.healthy && matchesClickChord(modifierState, overlayChordMask)));
+  const armed = overlayVisible && (clickMode || (snap.healthy && (
+    matchesClickChord(modifierState, overlayChordMask)
+    || (minimapInputMode() && isAltOnlyChord(modifierState))
+  )));
   const payload = {
     armed,
     chord: snap.clickChord,
@@ -1846,9 +1853,11 @@ function computeOverTarget(): boolean {
 function gestureBeginContext(state: number, at: number): GestureBeginContext {
   const visible = browserLikeWindow() && overlayVisible;
   const healthy = visible && overlayActivationProtection.ok && at - lastModifierAt < 350;
-  // down sample 자체에 조합키가 포함되어야 소유권 생김. 클릭 모드에서는 조합키 없이도
-  // 수신 중(receiving)이면 소유권을 준다(수신 여부는 updateInput이 결정).
-  const chord = clickMode ? receiving : matchesClickChord(state, overlayChordMask);
+  // down sample 자체에 조합키가 포함되어야 소유권 생김. 미니맵은 Alt 단독도 조합키로
+  // 인정하고, 클릭 모드에서는 수신 중(receiving)이면 조합키 없이도 소유권을 준다.
+  const chord = clickMode
+    ? receiving
+    : (minimapInputMode() && isAltOnlyChord(state)) || matchesClickChord(state, overlayChordMask);
   const overTarget = computeOverTarget();
   const owned = receiving && chord && healthy && overTarget && visible;
   return { owned, overTarget, visible, healthy };
@@ -1870,17 +1879,21 @@ function updateInput(): void {
   const y = local ? cursor.y : cursor.y - bounds.y;
   lastCursorLocal = { x, y };
   const overTarget = computeOverTarget();
+  const minimap = minimapInputMode();
   // 클릭 모드: 조합키·모니터 심박과 무관하게 조작 대상 위에서만 수신한다.
   // 빈 공간 클릭은 여전히 게임으로 통과하며, 마커 위 드래그는 renderer가 무시한다.
+  // 미니맵 모드는 설정 조합키 외에 Alt 단독(게임 마우스 커서)도 수신 허용한다.
   const next = clickMode
     ? (overlayVisible && overTarget)
-    : shouldReceiveMouse({ state: modifierState, overTarget, visible: overlayVisible, healthy, wasReceiving: receiving, chordMask: overlayChordMask });
+    : shouldReceiveMouse({ state: modifierState, overTarget, visible: overlayVisible, healthy, wasReceiving: receiving, chordMask: overlayChordMask, minimap });
   if (next !== receiving) {
     receiving = next;
     overlay!.setIgnoreMouseEvents(!receiving, { forward: false });
     log(db, 'info', 'input', `오버레이 클릭 수신=${receiving} chord=${modifierState & 15} 설정=${overlayChordMask} clickMode=${clickMode} overTarget=${overTarget} healthy=${healthy} cursor=${Math.round(x)},${Math.round(y)} targets=${inputTargets.length}`);
   }
-  const armed = overlayVisible && (clickMode || (healthy && matchesClickChord(modifierState, overlayChordMask)));
+  // armed는 '지금 클릭하면 오버레이가 받는다'는 신호. 미니맵 Alt 단독도 포함해
+  // Windows 근투명 바탕이 Alt를 누르는 순간 미리 깔리게 한다.
+  const armed = overlayVisible && (clickMode || (healthy && (matchesClickChord(modifierState, overlayChordMask) || (minimap && isAltOnlyChord(modifierState)))));
   // 무효화: heartbeat 공백·오버레이 비표시가 확인되는 즉시 살아 있는 제스처 전체를 무효화해
   // 기존 claim 요청을 거부한다(지도 닫힘·renderer 소실도 각각의 경로에서 무효화한다).
   // 클릭 모드 직접 수용 경로는 트래커를 쓰지 않으므로 영향을 받지 않는다.

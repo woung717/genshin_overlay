@@ -71,6 +71,13 @@ export function clickChordLabel(mask: number, platform: NodeJS.Platform = proces
     .join('+');
 }
 
+/** 미니맵 전용 단축 상태: Alt 단독.
+ *  미니맵은 게임 마우스 커서를 띄우는 Alt를 눌러야 클릭 위치를 볼 수 있고, 월드 뷰의
+ *  미니맵 영역은 Alt+클릭에 게임 반응이 없어 조합키 없이 Alt만으로 토글하게 한다. */
+export function isAltOnlyChord(state: number): boolean {
+  return (state & 15) === CHORD_ALT;
+}
+
 /** 다른 수식 키가 섞이지 않은 조합인지(모니터 상태 비트 기준).
  *
  *  Alt는 게임 내 마우스 커서를 띄우는 키라 미니맵 마커를 클릭할 때 필수로 함께

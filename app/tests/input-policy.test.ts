@@ -2,6 +2,7 @@
 // drag lifecycle·Alt 투과·토큰 유실 복구를 상세히 검증한다.
 import { describe, expect, it } from 'vitest';
 import { shouldReceiveMouse, isOverlayChord, shouldHideForGamePress } from '../electron/input-policy';
+import { CHORD_ALT, CHORD_CTRL } from '../electron/click-chord';
 
 const decide = (o: Partial<Parameters<typeof shouldReceiveMouse>[0]> = {}) =>
   shouldReceiveMouse({
@@ -62,6 +63,16 @@ describe('input policy', () => {
     expect(decide({ state: 2, chordMask: 1 })).toBe(false);
     expect(decide({ state: 9, chordMask: 9 })).toBe(true); // Ctrl+Meta
     expect(decide({ state: 1, chordMask: 9 })).toBe(false);
+  });
+
+  it('미니맵 모드에서는 Alt 단독(게임 마우스 커서)도 수신한다', () => {
+    expect(decide({ state: CHORD_ALT, minimap: true })).toBe(true);
+    expect(decide({ state: CHORD_ALT, minimap: false })).toBe(false); // 큰 지도는 Alt 단독 통과
+    expect(decide({ state: CHORD_ALT | CHORD_CTRL, minimap: true })).toBe(false); // Alt+Ctrl은 불일치
+    expect(decide({ state: CHORD_ALT, minimap: true, overTarget: false })).toBe(false); // 빈 공간 통과
+    expect(decide({ state: CHORD_ALT, minimap: true, healthy: false })).toBe(false);
+    // 조합키(Ctrl+Shift)는 미니맵에서도 계속 유효하다.
+    expect(decide({ state: 3, minimap: true })).toBe(true);
   });
 });
 

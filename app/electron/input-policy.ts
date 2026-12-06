@@ -1,7 +1,7 @@
 // overlay-smoke의 입력 정책을 그대로 이식한다.
 // - 마우스 버튼 16(좌) / 32(우)가 살짝만 눌려도 라우팅을 바꾸지 않는다(게임 드래그 보호).
 // - 토큰 유실 시 즉시 통과로 복구한다.
-import {DEFAULT_CLICK_CHORD, matchesClickChord} from './click-chord';
+import {DEFAULT_CLICK_CHORD, isAltOnlyChord, matchesClickChord} from './click-chord';
 
 export const OVERLAY_CHORD = DEFAULT_CLICK_CHORD; // 기본 Control + Shift, no Alt/Command
 
@@ -23,6 +23,7 @@ export function shouldReceiveMouse({
   healthy,
   wasReceiving,
   chordMask = OVERLAY_CHORD,
+  minimap = false,
 }: {
   state: number;
   overTarget: boolean;
@@ -30,9 +31,12 @@ export function shouldReceiveMouse({
   healthy: boolean;
   wasReceiving: boolean;
   chordMask?: number;
+  /** 미니맵 입력 모드: 설정 조합키 외에 Alt 단독도 수신 허용(게임 마우스 커서용). */
+  minimap?: boolean;
 }): boolean {
   if (!visible || !healthy) return false;
   // 드래그 도중에는 라우팅을 바꾸지 않는다. 실패(토큰 유실) 시에도 즉시 통과로 복구한다.
   if (state & 48) return wasReceiving;
-  return isOverlayChord(state, chordMask) && overTarget;
+  const chord = isOverlayChord(state, chordMask) || (minimap && isAltOnlyChord(state));
+  return chord && overTarget;
 }

@@ -8,6 +8,7 @@ import {
   clickChordFromSetting,
   clickChordLabel,
   clickChordTokens,
+  isAltOnlyChord,
   matchesClickChord,
   parseClickChord,
 } from '../electron/click-chord';
@@ -64,5 +65,14 @@ describe('click chord', () => {
   it('repairs an invalid stored setting to the default', () => {
     expect(clickChordFromSetting('Alt')).toEqual({mask: DEFAULT_CLICK_CHORD, repaired: true});
     expect(clickChordFromSetting('Ctrl')).toEqual({mask: CHORD_CTRL, repaired: false});
+  });
+
+  it('detects the Alt-only state used for the minimap game cursor', () => {
+    expect(isAltOnlyChord(CHORD_ALT)).toBe(true);
+    expect(isAltOnlyChord(CHORD_ALT | 16)).toBe(true); // 물리 버튼 비트는 무시
+    expect(isAltOnlyChord(CHORD_ALT | CHORD_CTRL)).toBe(false);
+    expect(isAltOnlyChord(CHORD_ALT | CHORD_SHIFT)).toBe(false);
+    expect(isAltOnlyChord(CHORD_ALT | CHORD_META)).toBe(false);
+    expect(isAltOnlyChord(0)).toBe(false);
   });
 });

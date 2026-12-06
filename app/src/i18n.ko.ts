@@ -32,7 +32,7 @@ export const ko = {
     shortcutApply: '적용',
     shortcutApplyDone: '단축키와 클릭 조합키가 저장되고 즉시 적용됐다.',
     clickChord: '오버레이 클릭 조합',
-    clickChordNote: '마커·패널을 조작할 때 누르는 수식 키입니다. 미니맵에서 게임 마우스 커서를 띄우는 Alt를 함께 눌러도 인식됩니다. Alt 단독 조합은 게임 UI 클릭과 충돌해 사용할 수 없습니다.',
+    clickChordNote: '마커·패널을 조작할 때 누르는 수식 키입니다. 미니맵에서는 게임 마우스 커서를 띄우는 Alt만 눌러도 클릭이 인식되고, 큰 지도에서는 Alt를 함께 눌러도 조합키로 인식됩니다. Alt 단독 조합은 큰 지도·패널용으로는 설정할 수 없습니다(게임 UI 클릭 보호).',
     inputDiagnostics: '입력 상태',
     inputChord: '조합키',
     inputHelper: '수식 키 도우미',
