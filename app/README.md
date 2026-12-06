@@ -102,7 +102,7 @@ Chrome은 `chrome://extensions`, Edge는 `edge://extensions`에서 그 폴더를
 
 ## 새 환경 준비
 
-Node.js/npm이 필요합니다. macOS 개발 실행에는 Swift 컴파일러가 추가로 필요하지만 Windows에는 필요하지 않습니다(Windows는 PowerShell 헬퍼 `native/modifiers.ps1`, `native/overlay-windows.ps1`을 사용). Python은 개발 실행 시 저장소 루트 `.venv`를 사용합니다. 기존 `.venv`가 있다면 다시 만들 필요가 없습니다.
+Node.js/npm이 필요합니다. macOS 개발 실행에는 Swift 컴파일러가 추가로 필요합니다. Windows는 PowerShell 헬퍼(`native/modifiers.ps1`)와, 빌드 시 .NET Framework의 `csc.exe`로 미리 컴파일하는 오버레이 헬퍼(`native/overlay-windows.exe`)를 사용합니다. `csc.exe`는 Windows 10/11에 기본 포함된 .NET Framework 4.x에 들어 있습니다. Python은 개발 실행 시 저장소 루트 `.venv`를 사용합니다. 기존 `.venv`가 있다면 다시 만들 필요가 없습니다.
 
 ```sh
 # 저장소 루트 (venv가 없는 새 환경에서만)
@@ -135,7 +135,7 @@ Python 3.12 인터프리터가 필요하며, 저장소 `.venv\\Scripts\\python.e
 - `app/runtime/`은 Git에 커밋하지 않습니다(`.gitignore`). CI에서 매번 새로 만듭니다.
 - `.github/workflows/windows-portable.yml`이 `v*` 태그 푸시 또는 수동 실행 시 같은 zip을 빌드해 아티팩트로 올립니다.
 - 아직 코드 서명이 없으므로 첫 실행 시 SmartScreen 경고가 나올 수 있습니다.
-- 오버레이는 시작 시 PowerShell 헬퍼로 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`를 적용하고, 전체화면 전환 후 topmost를 다시 확인합니다.
+- 오버레이는 시작 시 미리 컴파일된 `native/overlay-windows.exe` 헬퍼로 `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`를 적용하고, 전체화면 전환 후 topmost를 다시 확인합니다. exe가 없는 개발 환경에서는 예전 PowerShell 스크립트로 폴백합니다.
 - 브라우저 확장은 자동 등록하지 않습니다. 트레이 메뉴의 **브라우저 확장 설치…** 또는 설정 창의 **브라우저 확장 (Chrome / Edge) — 선택 설치**에서 등록한 뒤, zip 안의 `extension/` 폴더를 Chrome/Edge에 unpacked로 로드하세요.
 - Windows 캡처는 `PrintWindow`(선택 창만) 우선, 드라이버가 거부하면 화면 합성 캡처로 폴백합니다. 게임은 창 모드·테두리 없는 창 모드를 권장합니다(전용 전체화면은 OS 제약).
 

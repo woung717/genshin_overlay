@@ -1,0 +1,90 @@
+// 릴리스 패키지에는 실행에 필요한 빌드 산출물만 들어가야 한다.
+// 소스(.ts/.tsx/.swift/.mm), 테스트, 개발 설정, 소스맵이 app 번들에 섞이면
+// 배포본에서 원본 코드를 그대로 읽을 수 있으므로 allowlist로 고정한다.
+import { describe, expect, it } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+const ROOT = path.resolve(__dirname, '..');
+const read = (rel: string): string => readFileSync(path.join(ROOT, rel), 'utf8');
+
+const pkg = JSON.parse(read('package.json')) as {
+  dependencies: Record<string, string>;
+  devDependencies: Record<string, string>;
+  scripts: Record<string, string>;
+  build: {
+    files: string[];
+    extraResources: Array<{ from: string; to: string }>;
+  };
+};
+
+const runtimeFiles = pkg.build.files.filter((pattern) => !pattern.startsWith('!'));
+
+const allowedRuntimePatterns = [
+  'dist/main/**',
+  'dist/renderer/**',
+  'assets/**',
+  'engine/**/*.py',
+  'engine/map_regions.json',
+  'fixtures/**',
+  'native/capture-macos',
+  'native/modifiers-macos',
+  'native/overlay-activation.node',
+  'native/overlay-windows.exe',
+  'native/modifiers.ps1',
+  'native/overlay-windows.ps1',
+  'electron/native-host/host.mjs',
+];
+
+describe('release packaging', () => {
+  it('includes only runtime build outputs instead of the whole app directory', () => {
+    expect(runtimeFiles).toEqual(allowedRuntimePatterns);
+    expect(pkg.build.files).not.toContain('**/*');
+  });
+
+  it('never ships Electron/TypeScript/native/test sources', () => {
+    for (const pattern of runtimeFiles) {
+      expect(pattern).not.toMatch(/^(src|tests|scripts|extension|benchmarks|debug)\//);
+      expect(pattern).not.toMatch(/\/\*\.(ts|tsx|swift|mm)$/);
+      expect(pattern).not.toMatch(/^electron\/(?!native-host\/host\.mjs$)/);
+    }
+    // Native Host는 런타임 의존성이므로 electron/ 안에서 이것만 허용한다.
+    expect(runtimeFiles).toContain('electron/native-host/host.mjs');
+    expect(runtimeFiles.filter((pattern) => pattern.startsWith('electron/'))).toEqual([
+      'electron/native-host/host.mjs',
+    ]);
+    expect(pkg.build.files).toContain('!**/*.ts');
+    expect(pkg.build.files).toContain('!**/*.tsx');
+    expect(pkg.build.files).toContain('!**/*.map');
+  });
+
+  it('does not package Python tests', () => {
+    expect(pkg.build.files).toContain('!engine/tests/**');
+  });
+
+  it('keeps only main-process packages in production dependencies', () => {
+    expect(pkg.dependencies.ws).toBeTruthy();
+    // 렌더러 패키지는 Vite가 번들에 포함하므로 앱 node_modules로 배포하지 않는다.
+    for (const name of ['pixi.js', 'react', 'react-dom', 'zustand']) {
+      expect(pkg.dependencies[name]).toBeUndefined();
+      expect(pkg.devDependencies[name]).toBeTruthy();
+    }
+  });
+
+  it('minifies main, renderer, and extension bundles without sourcemaps', () => {
+    expect(pkg.scripts['build:main']).toContain('node scripts/minify-main.mjs');
+    expect(existsSync(path.join(ROOT, 'scripts', 'minify-main.mjs'))).toBe(true);
+
+    const minifyMain = read('scripts/minify-main.mjs');
+    expect(minifyMain).toContain('minify: true');
+    expect(minifyMain).toContain("legalComments: 'none'");
+
+    const vite = read('vite.config.ts');
+    expect(vite).toContain("minify: 'esbuild'");
+    expect(vite).toContain('sourcemap: false');
+
+    const extension = read('scripts/build-extension.mjs');
+    expect(extension).toContain('minify: true');
+    expect(extension).toContain('sourcemap: false');
+  });
+});

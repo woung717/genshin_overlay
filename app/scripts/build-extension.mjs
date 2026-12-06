@@ -9,7 +9,15 @@ const outdir = path.join(root, 'extension', 'dist');
 rmSync(outdir, { recursive: true, force: true });
 mkdirSync(outdir, { recursive: true });
 
-const common = { bundle: true, platform: 'browser', target: ['chrome116'], logLevel: 'warning' };
+const common = {
+  bundle: true,
+  platform: 'browser',
+  target: ['chrome116'],
+  logLevel: 'warning',
+  minify: true,
+  legalComments: 'none',
+  sourcemap: false,
+};
 await build({
   ...common,
   entryPoints: [path.join(root, 'extension/src/background.ts')],

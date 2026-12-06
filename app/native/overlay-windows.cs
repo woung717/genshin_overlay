@@ -1,0 +1,101 @@
+// Windows 오버레이 HWND에 WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW를 적용하는 헬퍼.
+// 빌드 시 csc.exe로 미리 컴파일해 두고 런타임에는 exe만 실행한다.
+// (PowerShell Add-Type은 실행할 때마다 C#을 컴파일해 느린 PC에서 타임아웃이 난다.)
+using System;
+using System.Globalization;
+using System.Runtime.InteropServices;
+
+internal static class Program
+{
+    // Marshal.SetLastWin32Error는 protected라 PowerShell 5.1에서 호출할 수 없다.
+    // 같은 일을 하는 kernel32 SetLastError를 직접 부른다.
+    [DllImport("kernel32.dll")]
+    private static extern void SetLastError(uint dwErrCode);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    private const int GWL_EXSTYLE = -20;
+    private const long WS_EX_NOACTIVATE = 0x08000000;
+    private const long WS_EX_TOOLWINDOW = 0x00000080;
+    // WS_EX_TRANSPARENT는 의도적으로 설정하지 않는다. Electron의
+    // setIgnoreMouseEvents가 클릭 통과를 담당하며, 이 비트를 강제하면
+    // 오버레이를 여는 Ctrl+Shift 클릭을 받을 수 없다.
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOACTIVATE = 0x0010;
+
+    private static int Main(string[] args)
+    {
+        ulong hwndValue = 0;
+        bool topmost = false;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (string.Equals(args[i], "-Hwnd", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            {
+                if (!ulong.TryParse(args[++i], NumberStyles.None, CultureInfo.InvariantCulture, out hwndValue) || hwndValue == 0)
+                {
+                    Console.Error.WriteLine("overlay-windows: invalid -Hwnd");
+                    return 2;
+                }
+            }
+            else if (string.Equals(args[i], "-Topmost", StringComparison.OrdinalIgnoreCase))
+            {
+                topmost = true;
+            }
+        }
+
+        if (hwndValue == 0)
+        {
+            Console.Error.WriteLine("overlay-windows: missing -Hwnd");
+            return 2;
+        }
+
+        IntPtr window = new IntPtr(unchecked((long)hwndValue));
+
+        try
+        {
+            // 공유 last-error 슬롯을 비워 정상적인 0 스타일과 잘못된 HWND를 구분한다.
+            SetLastError(0);
+            long style = GetWindowLongPtr(window, GWL_EXSTYLE).ToInt64();
+            if (style == 0)
+            {
+                int code = Marshal.GetLastWin32Error();
+                if (code != 0) throw new Exception("GetWindowLongPtr failed (Win32 " + code.ToString(CultureInfo.InvariantCulture) + ")");
+            }
+
+            long updated = style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+            SetLastError(0);
+            IntPtr previous = SetWindowLongPtr(window, GWL_EXSTYLE, new IntPtr(updated));
+            if (previous == IntPtr.Zero)
+            {
+                int code = Marshal.GetLastWin32Error();
+                if (code != 0) throw new Exception("SetWindowLongPtr failed (Win32 " + code.ToString(CultureInfo.InvariantCulture) + ")");
+            }
+
+            if (topmost)
+            {
+                uint flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                if (!SetWindowPos(window, new IntPtr(-1), 0, 0, 0, 0, flags))
+                {
+                    throw new Exception("SetWindowPos failed (Win32 " + Marshal.GetLastWin32Error().ToString(CultureInfo.InvariantCulture) + ")");
+                }
+            }
+
+            Console.WriteLine("ok");
+            return 0;
+        }
+        catch (Exception err)
+        {
+            Console.Error.WriteLine("overlay-windows: " + err.Message);
+            return 1;
+        }
+    }
+}

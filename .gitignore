@@ -6,6 +6,7 @@ overlay-smoke/native/modifiers-macos
 
 app/native/modifiers-macos
 app/native/capture-macos
+app/native/overlay-windows.exe
 app/release/
 app/runtime/
 # 빌드 산출물 (CI/`npm run build`가 다시 만든다)

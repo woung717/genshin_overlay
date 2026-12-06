@@ -115,6 +115,10 @@ describe('Windows portable packaging', () => {
 
   it('ships the Windows overlay helper, portal extension registrar, and an app icon', () => {
     expect(existsSync(path.join(ROOT, 'native', 'overlay-windows.ps1'))).toBe(true);
+    expect(existsSync(path.join(ROOT, 'native', 'overlay-windows.cs'))).toBe(true);
+    expect(existsSync(path.join(ROOT, 'scripts', 'build-windows-helper.mjs'))).toBe(true);
+    expect(pkg.scripts.build).toContain('node scripts/build-windows-helper.mjs');
+    expect(pkg.build.files).toContain('native/overlay-windows.exe');
     expect(existsSync(path.join(ROOT, 'electron', 'portable-extension.ts'))).toBe(true);
     expect(existsSync(path.join(ROOT, 'build', 'icon.png'))).toBe(true);
     expect(existsSync(path.join(ROOT, 'build', 'icon.ico'))).toBe(true);
