@@ -191,9 +191,9 @@ function handleNativeMessage(raw: unknown): void {
   const validated = validateRequest(raw);
   if (!validated.ok) {
     // 요청 형식이 깨졌더라도 ID를 알 수 있으면 앱이 기다리지 않도록 오류를 돌려준다.
-    if (isRecord(raw) && (raw.type === 'hoyolab.query' || raw.type === 'hoyolab.write' || raw.type === 'hoyolab.account' || raw.type === 'hoyolab.focus') && raw.v === V) {
+    if (isRecord(raw) && (raw.type === 'hoyolab.query' || raw.type === 'hoyolab.write' || raw.type === 'hoyolab.account' || raw.type === 'hoyolab.focus' || raw.type === 'hoyolab.labels' || raw.type === 'hoyolab.labels_write') && raw.v === V) {
       const type = raw.type as RequestType;
-      const id = raw.type === 'hoyolab.write' || raw.type === 'hoyolab.focus' ? raw.request_id : raw.query_id;
+      const id = raw.type === 'hoyolab.write' || raw.type === 'hoyolab.focus' || raw.type === 'hoyolab.labels_write' ? raw.request_id : raw.query_id;
       if (typeof id === 'string' && id) postNative(errorResponse(type, id, validated.error));
     }
     return;
@@ -219,7 +219,7 @@ async function routeToPage(msg: HoyolabRequest): Promise<void> {
   const timer = setTimeout(() => {
     pending.delete(key);
     postNative(errorResponse(msg.type, id, 'HoYoLAB 페이지 응답 시간 초과'));
-  }, msg.type === 'hoyolab.write' ? WRITE_TIMEOUT_MS : RESPONSE_TIMEOUT_MS);
+  }, msg.type === 'hoyolab.write' || msg.type === 'hoyolab.labels_write' ? WRITE_TIMEOUT_MS : RESPONSE_TIMEOUT_MS);
   pending.set(key, { type: msg.type, expected, id, tabId, timer });
   try {
     await chrome.tabs.sendMessage(tabId, { _bridge: true, ...msg });
@@ -294,13 +294,19 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
 
   if (!isResponseType(raw.type)) return false;
   const response = raw as unknown as Record<string, unknown>;
-  const id = raw.type === 'hoyolab.write_response' || raw.type === 'hoyolab.focus_response' ? response.request_id : response.query_id;
+  const id = raw.type === 'hoyolab.write_response' || raw.type === 'hoyolab.focus_response' || raw.type === 'hoyolab.labels_write_response' ? response.request_id : response.query_id;
   if (typeof id !== 'string' || !id) return false;
   const type: RequestType = raw.type === 'hoyolab.query_response'
     ? 'hoyolab.query'
     : raw.type === 'hoyolab.write_response'
       ? 'hoyolab.write'
-      : raw.type === 'hoyolab.focus_response' ? 'hoyolab.focus' : 'hoyolab.account';
+      : raw.type === 'hoyolab.focus_response'
+        ? 'hoyolab.focus'
+        : raw.type === 'hoyolab.labels_response'
+          ? 'hoyolab.labels'
+          : raw.type === 'hoyolab.labels_write_response'
+            ? 'hoyolab.labels_write'
+            : 'hoyolab.account';
   const key = `${type}:${id}`;
   const item = pending.get(key);
   if (!item) {

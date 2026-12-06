@@ -12,8 +12,8 @@ export const BRIDGE_PONG = 'bridge.pong' as const;
 export const HEARTBEAT_INTERVAL_MS = 5000;
 export const HEARTBEAT_TIMEOUT_MS = 15000;
 
-export type RequestType = 'hoyolab.query' | 'hoyolab.write' | 'hoyolab.account' | 'hoyolab.focus';
-export type ResponseType = 'hoyolab.query_response' | 'hoyolab.write_response' | 'hoyolab.account_response' | 'hoyolab.focus_response';
+export type RequestType = 'hoyolab.query' | 'hoyolab.write' | 'hoyolab.account' | 'hoyolab.focus' | 'hoyolab.labels' | 'hoyolab.labels_write';
+export type ResponseType = 'hoyolab.query_response' | 'hoyolab.write_response' | 'hoyolab.account_response' | 'hoyolab.focus_response' | 'hoyolab.labels_response' | 'hoyolab.labels_write_response';
 
 export interface BBox { x0: number; y0: number; x1: number; y1: number }
 
@@ -31,21 +31,23 @@ export interface HoyolabRequest {
   include_markers?: boolean;
   reason?: string;
   ops?: Array<{ point_id: number; action: 'mark' | 'unmark' }>;
+  /** 지도 표시 항목 적용(hoyolab.labels_write): label_id별 표시 여부. */
+  filters?: Array<{ label_id: number; visible: boolean }>;
   x?: number;
   y?: number;
   nonce: string;
   [key: string]: unknown;
 }
 
-const REQUEST_TYPES = new Set<RequestType>(['hoyolab.query', 'hoyolab.write', 'hoyolab.account', 'hoyolab.focus']);
-const RESPONSE_TYPES = new Set<ResponseType>(['hoyolab.query_response', 'hoyolab.write_response', 'hoyolab.account_response', 'hoyolab.focus_response']);
+const REQUEST_TYPES = new Set<RequestType>(['hoyolab.query', 'hoyolab.write', 'hoyolab.account', 'hoyolab.focus', 'hoyolab.labels', 'hoyolab.labels_write']);
+const RESPONSE_TYPES = new Set<ResponseType>(['hoyolab.query_response', 'hoyolab.write_response', 'hoyolab.account_response', 'hoyolab.focus_response', 'hoyolab.labels_response', 'hoyolab.labels_write_response']);
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function requestId(msg: HoyolabRequest): string | null {
-  const id = msg.type === 'hoyolab.write' || msg.type === 'hoyolab.focus' ? msg.request_id : msg.query_id;
+  const id = msg.type === 'hoyolab.write' || msg.type === 'hoyolab.focus' || msg.type === 'hoyolab.labels_write' ? msg.request_id : msg.query_id;
   return typeof id === 'string' && id.length > 0 && id.length <= 128 ? id : null;
 }
 
@@ -68,6 +70,14 @@ function validOps(value: unknown): value is Array<{ point_id: number; action: 'm
     if (!isRecord(op)) return false;
     return Number.isSafeInteger(op.point_id) && Number(op.point_id) > 0
       && (op.action === 'mark' || op.action === 'unmark');
+  });
+}
+
+/** 지도 표시 항목 행(label_id + visible). 요청 2000행, 응답 4000행까지 받는다. */
+function validLabelRows(value: unknown, max: number): value is Array<{ label_id: number; visible: boolean }> {
+  return Array.isArray(value) && value.length > 0 && value.length <= max && value.every((row) => {
+    if (!isRecord(row)) return false;
+    return Number.isSafeInteger(row.label_id) && Number(row.label_id) > 0 && typeof row.visible === 'boolean';
   });
 }
 
@@ -103,6 +113,9 @@ export function validateRequest(value: unknown): { ok: true; value: HoyolabReque
     if (!Number.isSafeInteger(msg.map_id) || Number(msg.map_id) <= 0) return { ok: false, error: 'map_id 오류' };
     if (!finite(msg.x) || !finite(msg.y)) return { ok: false, error: '지도 중심 좌표 오류' };
   }
+  if (msg.type === 'hoyolab.labels_write') {
+    if (!validLabelRows(msg.filters, 2000)) return { ok: false, error: '표시 항목 형식 오류' };
+  }
   return { ok: true, value: msg };
 }
 
@@ -110,7 +123,7 @@ export function validateRequest(value: unknown): { ok: true; value: HoyolabReque
 export function validateResponse(value: unknown, expected: ResponseType, id: string): value is Record<string, unknown> {
   if (!isRecord(value)) return false;
   if (value.v !== V || value.type !== expected) return false;
-  if (expected === 'hoyolab.write_response' || expected === 'hoyolab.focus_response') {
+  if (expected === 'hoyolab.write_response' || expected === 'hoyolab.focus_response' || expected === 'hoyolab.labels_write_response') {
     if (value.request_id !== id) return false;
   } else if (value.query_id !== id) {
     return false;
@@ -152,6 +165,24 @@ export function validateResponse(value: unknown, expected: ResponseType, id: str
     if (typeof value.ok !== 'boolean') return false;
     if (value.error !== undefined && typeof value.error !== 'string') return false;
     if (value.via !== undefined && value.via !== 'map' && value.via !== 'router') return false;
+  } else if (expected === 'hoyolab.labels_response') {
+    if (typeof value.ok !== 'boolean') return false;
+    if (value.error !== undefined && typeof value.error !== 'string') return false;
+    if (value.ok) {
+      if (value.labels !== undefined) {
+        if (!validLabelRows(value.labels, 4000)) return false;
+        if (!(value.labels as Array<{ name?: unknown }>).every((row) => row.name === undefined || row.name === null || typeof row.name === 'string')) return false;
+      }
+      if (value.groups !== undefined) {
+        if (!validLabelRows(value.groups, 2000)) return false;
+        if (!(value.groups as Array<{ name?: unknown }>).every((row) => row.name === undefined || row.name === null || typeof row.name === 'string')) return false;
+      }
+    }
+  } else if (expected === 'hoyolab.labels_write_response') {
+    if (typeof value.ok !== 'boolean') return false;
+    if (value.error !== undefined && typeof value.error !== 'string') return false;
+    if (value.considered !== undefined && (!Number.isSafeInteger(value.considered) || Number(value.considered) < 0)) return false;
+    if (value.changed !== undefined && (!Number.isSafeInteger(value.changed) || Number(value.changed) < 0)) return false;
   } else if (typeof value.ok !== 'boolean') {
     return false;
   } else if (value.account !== null && value.account !== undefined && typeof value.account !== 'string') {
@@ -164,11 +195,13 @@ export function responseTypeFor(type: RequestType): ResponseType {
   if (type === 'hoyolab.query') return 'hoyolab.query_response';
   if (type === 'hoyolab.write') return 'hoyolab.write_response';
   if (type === 'hoyolab.focus') return 'hoyolab.focus_response';
+  if (type === 'hoyolab.labels') return 'hoyolab.labels_response';
+  if (type === 'hoyolab.labels_write') return 'hoyolab.labels_write_response';
   return 'hoyolab.account_response';
 }
 
 export function idKeyFor(type: RequestType): 'query_id' | 'request_id' {
-  return type === 'hoyolab.write' || type === 'hoyolab.focus' ? 'request_id' : 'query_id';
+  return type === 'hoyolab.write' || type === 'hoyolab.focus' || type === 'hoyolab.labels_write' ? 'request_id' : 'query_id';
 }
 
 /** page_adapter가 요청에 되돌려 보내는 nonce. Native Host 명령의 nonce와 별개다. */

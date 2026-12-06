@@ -2430,6 +2430,58 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     }, deadlineLogged('원격 반영'));
   },
   'sync:flush': async () => withDeadline(120000, '대기 변경 전송', async () => sync.flushPending(true), deadlineLogged('대기 변경 전송')),
+  'sync:filters_pull': async () => {
+    if (fixtureGuard.denyRemote('sync:filters_pull IPC')) return { error: 'fixture 모드에서 지도 표시 항목 읽기 금지' };
+    const startedAt = Date.now();
+    log(db, 'info', 'sync', '지도 표시 항목 읽기 요청 (브라우저 확장 경유)');
+    return withDeadline(30000, '지도 표시 항목 읽기', async () => {
+      const r = await sync.readLabelFilters();
+      if (!r) return { error: sync.status.state === 'disconnected'
+        ? '브라우저 확장이 연결되어 있지 않습니다. 설정 창의 브라우저 확장(Native Host 등록) 후 Chrome/Edge에서 지도 탭을 열어 주세요.'
+        : '브라우저 확장 응답이 없습니다. Chrome/Edge에서 지도 탭과 확장 연결을 확인해 주세요.' };
+      if (!r.ok) return { error: r.error ?? '지도 표시 항목 읽기 실패' };
+      // 페이지가 돌려준 leaf 상태를 앱 종류 필터에 그대로 반영한다. 부모(그룹) 값은
+      // 자식이 전부 켜져 있을 때만 true로 온다. 지도 탭에 없는 종류(다른 지역)는 건드리지 않는다.
+      const labels = (r.labels ?? []).filter((row) => Number.isSafeInteger(row.label_id) && row.label_id > 0 && typeof row.visible === 'boolean');
+      const groups = (r.groups ?? []).filter((row) => Number.isSafeInteger(row.label_id) && row.label_id > 0 && typeof row.visible === 'boolean');
+      if (!labels.length) return { error: '지도 페이지에서 표시 항목을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.' };
+      let onCount = 0;
+      let offCount = 0;
+      const touched: number[] = [];
+      for (const row of labels) {
+        persist.setLabelFilter(row.label_id, row.visible);
+        touched.push(row.label_id);
+        if (row.visible) onCount += 1; else offCount += 1;
+      }
+      for (const g of groups) { persist.setLabelFilter(g.label_id, g.visible); touched.push(g.label_id); }
+      // 종류 필터를 직접 바꿨으니 그 라벨의 지역별 무시 설정도 함께 지운다(filters:set과 같은 규칙).
+      clearRegionOverrides(touched);
+      broadcastFiltersState();
+      pushMarkers();
+      log(db, 'info', 'sync', `지도 표시 항목 읽기 완료 map=${r.page_map_id ?? '?'} 항목=${labels.length} 켜짐=${onCount} 꺼짐=${offCount} elapsed=${Date.now() - startedAt}ms`);
+      return { ok: true, mapId: r.page_map_id ?? null, total: labels.length, on: onCount, off: offCount };
+    }, deadlineLogged('지도 표시 항목 읽기'));
+  },
+  'sync:filters_push': async () => {
+    if (fixtureGuard.denyRemote('sync:filters_push IPC')) return { error: 'fixture 모드에서 지도 표시 항목 적용 금지' };
+    const startedAt = Date.now();
+    log(db, 'info', 'sync', '지도 표시 항목 적용 요청 (브라우저 확장 경유)');
+    return withDeadline(70000, '지도 표시 항목 적용', async () => {
+      // 앱의 종류 필터 권위값 전체를 보낸다. 저장되지 않은 종류는 기본 켜짐이다.
+      const stored = persist.getLabelFilters();
+      const names = persist.labelNames();
+      if (!names.size) return { error: '앱에 마커 종류 정보가 없습니다. 게임 지도를 한 번 열었다가 다시 시도해 주세요.' };
+      const filters: Array<{ label_id: number; visible: boolean }> = [];
+      for (const [id] of names) filters.push({ label_id: id, visible: stored.get(id) ?? true });
+      const r = await sync.writeLabelFilters(filters);
+      if (!r) return { error: sync.status.state === 'disconnected'
+        ? '브라우저 확장이 연결되어 있지 않습니다. 설정 창의 브라우저 확장(Native Host 등록) 후 Chrome/Edge에서 지도 탭을 열어 주세요.'
+        : '브라우저 확장 응답이 없습니다. Chrome/Edge에서 지도 탭과 확장 연결을 확인해 주세요.' };
+      if (!r.ok) return { error: r.error ?? '지도 표시 항목 적용 실패' };
+      log(db, 'info', 'sync', `지도 표시 항목 적용 완료 map=${r.page_map_id ?? '?'} 대상=${r.considered ?? 0} 변경=${r.changed ?? 0} elapsed=${Date.now() - startedAt}ms`);
+      return { ok: true, mapId: r.page_map_id ?? null, considered: r.considered ?? 0, changed: r.changed ?? 0 };
+    }, deadlineLogged('지도 표시 항목 적용'));
+  },
   'logs:recent': (payload) => {
     // 진단용: 설정 창에서 최근 로그를 볼 수 있게 한다. 문제 보고 시 그대로 복사해 붙여넣는다.
     const limitRaw = Number((payload as { limit?: unknown } | null)?.limit);

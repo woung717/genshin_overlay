@@ -62,9 +62,21 @@
       currentRoute?: { params?: Record<string, string>; query?: Record<string, unknown> };
       replace(location: unknown): unknown;
     };
+    /** 마커 종류 패널(filterPanel): 현재 지도의 라벨 트리와 표시 토글. */
+    filteredMarkerTypesData?: FilterLayerNode[];
+    toggleLayer?: (node: FilterLayerNode, visible?: boolean) => unknown;
   }
   interface PointCache { points: PointEntry[]; labels: Map<number, string>; complete: boolean; at: number }
   interface MarkedCache { records: MarkedRecord[]; at: number }
+  /** 사이트 마커 종류 패널의 라벨 노드. 체크 상태는 leaf의 layerVisible다. */
+  interface FilterLayerNode {
+    id?: number;
+    name?: unknown;
+    parent_id?: number;
+    point_count?: number;
+    layerVisible?: boolean;
+    children?: FilterLayerNode[];
+  }
 
   const token = new URL((document.currentScript as HTMLScriptElement | null)?.src ?? '', location.href).searchParams.get('bridge') ?? '';
   if (token.length < 8) return;
@@ -359,6 +371,107 @@
       for (const child of node.$children ?? []) queue.push(child);
     }
     return best;
+  }
+
+  /**
+   * 마커 종류 패널(사이트 코드의 filterPanel)을 찾는다. 이 컴포넌트가 현재 지도의
+   * 라벨 트리(filteredMarkerTypesData)와 표시 토글(toggleLayer)을 들고 있다.
+   * 체크 상태는 각 leaf 노드의 layerVisible이며, 그룹(부모) 상태는 자식들의 AND로
+   * 사이트가 계산한다. 여러 후보가 있으면 데이터가 실제 있는 컴포넌트를 우선한다.
+   */
+  function findFilterPanelComponent(root: VueLike | null): VueLike | null {
+    if (!root) return null;
+    const queue: VueLike[] = [root];
+    const seen = new Set<VueLike>();
+    let best: VueLike | null = null;
+    let bestScore = -Infinity;
+    let budget = 4000;
+    while (queue.length && budget-- > 0) {
+      const node = queue.shift()!;
+      if (!node || typeof node !== 'object' || seen.has(node)) continue;
+      seen.add(node);
+      if (Array.isArray(node.filteredMarkerTypesData) && typeof node.toggleLayer === 'function') {
+        const score = node.filteredMarkerTypesData.length > 0 ? 1 : 0;
+        if (score > bestScore) { best = node; bestScore = score; }
+      }
+      for (const child of node.$children ?? []) queue.push(child);
+    }
+    return best;
+  }
+
+  /** 지도 탭이 현재 보고 있는 지도의 마커 종류 표시 상태(체크)를 그대로 돌려준다. */
+  async function handleLabels(queryId: string): Promise<void> {
+    try {
+      const component = findFilterPanelComponent(findVueRoot());
+      if (!component || !Array.isArray(component.filteredMarkerTypesData)) {
+        throw new Error('마커 종류 패널을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.');
+      }
+      const labels: Array<{ label_id: number; visible: boolean; name: string | null }> = [];
+      const groups: Array<{ label_id: number; visible: boolean; name: string | null }> = [];
+      for (const group of component.filteredMarkerTypesData) {
+        if (!isRecord(group)) continue;
+        let groupVisible: boolean | null = null;
+        let leafCount = 0;
+        for (const child of Array.isArray(group.children) ? group.children : []) {
+          if (!isRecord(child)) continue;
+          const id = Number(child.id);
+          if (!Number.isSafeInteger(id) || id <= 0) continue;
+          if (typeof child.layerVisible !== 'boolean') continue;
+          if (labels.length >= 4000) break;
+          labels.push({ label_id: id, visible: child.layerVisible, name: typeof child.name === 'string' ? child.name.slice(0, 80) : null });
+          groupVisible = groupVisible === null ? child.layerVisible : groupVisible && child.layerVisible;
+          leafCount += 1;
+        }
+        const groupId = Number(group.id);
+        if (leafCount > 0 && groupVisible !== null && Number.isSafeInteger(groupId) && groupId > 0) {
+          groups.push({ label_id: groupId, visible: groupVisible, name: typeof group.name === 'string' ? group.name.slice(0, 80) : null });
+        }
+      }
+      if (!labels.length) throw new Error('지도 페이지에서 표시 항목을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.');
+      post({ type: 'hoyolab.labels_response', query_id: queryId, ok: true, labels, groups, page_map_id: currentPageMapId() });
+    } catch (error) {
+      post({ type: 'hoyolab.labels_response', query_id: queryId, ok: false, error: String(error), labels: [], groups: [], page_map_id: currentPageMapId() });
+    }
+  }
+
+  /** 앱이 보낸 종류별 표시 여부를 현재 지도 탭의 체크 상태에 적용한다.
+   * 앱이 알지 못하는 종류는 건드리지 않는다(사용자가 페이지에서 따로 설정한 값 보존). */
+  async function handleLabelsWrite(msg: Record<string, unknown>): Promise<void> {
+    const requestId = String(msg.request_id ?? '');
+    try {
+      const rows = Array.isArray(msg.filters) ? msg.filters : [];
+      const wanted = new Map<number, boolean>();
+      for (const row of rows) {
+        if (!isRecord(row)) throw new Error('표시 항목 형식 오류');
+        const id = Number(row.label_id);
+        if (!Number.isSafeInteger(id) || id <= 0 || typeof row.visible !== 'boolean') throw new Error('표시 항목 형식 오류');
+        wanted.set(id, row.visible);
+      }
+      if (!wanted.size) throw new Error('표시할 항목이 비어 있음');
+      const component = findFilterPanelComponent(findVueRoot());
+      if (!component || !Array.isArray(component.filteredMarkerTypesData) || typeof component.toggleLayer !== 'function') {
+        throw new Error('마커 종류 패널을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.');
+      }
+      let considered = 0;
+      let changed = 0;
+      for (const group of component.filteredMarkerTypesData) {
+        if (!isRecord(group)) continue;
+        for (const child of Array.isArray(group.children) ? group.children : []) {
+          if (!isRecord(child)) continue;
+          const id = Number(child.id);
+          if (!Number.isSafeInteger(id) || id <= 0) continue;
+          if (typeof child.layerVisible !== 'boolean') continue;
+          if (!wanted.has(id)) continue;
+          const desired = wanted.get(id) === true;
+          considered += 1;
+          if (child.layerVisible === desired) continue;
+          try { await component.toggleLayer(child, desired); changed += 1; } catch { /* 개별 항목 실패는 나머지를 막지 않는다 */ }
+        }
+      }
+      post({ type: 'hoyolab.labels_write_response', request_id: requestId, ok: true, considered, changed, page_map_id: currentPageMapId() });
+    } catch (error) {
+      post({ type: 'hoyolab.labels_write_response', request_id: requestId, ok: false, error: String(error), considered: 0, changed: 0, page_map_id: currentPageMapId() });
+    }
   }
 
   /**
@@ -698,7 +811,7 @@
     if (event.origin !== location.origin || event.source !== window) return;
     const msg = event.data as Record<string, unknown>;
     if (!isRecord(msg) || msg.v !== V || msg.genshin_overlay_bridge_token !== token) return;
-    if (msg.type !== 'hoyolab.query' && msg.type !== 'hoyolab.write' && msg.type !== 'hoyolab.account' && msg.type !== 'hoyolab.focus') return;
+    if (msg.type !== 'hoyolab.query' && msg.type !== 'hoyolab.write' && msg.type !== 'hoyolab.account' && msg.type !== 'hoyolab.focus' && msg.type !== 'hoyolab.labels' && msg.type !== 'hoyolab.labels_write') return;
     if (msg.type === 'hoyolab.account') {
       if (typeof msg.query_id === 'string') void handleAccount(msg.query_id);
       return;
@@ -709,6 +822,14 @@
     }
     if (msg.type === 'hoyolab.focus') {
       if (typeof msg.request_id === 'string') void handleFocus(msg);
+      return;
+    }
+    if (msg.type === 'hoyolab.labels') {
+      if (typeof msg.query_id === 'string') void handleLabels(msg.query_id);
+      return;
+    }
+    if (msg.type === 'hoyolab.labels_write') {
+      if (typeof msg.request_id === 'string') void handleLabelsWrite(msg);
       return;
     }
     if (typeof msg.request_id === 'string') void handleWrite(msg);

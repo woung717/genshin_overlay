@@ -314,3 +314,74 @@ describe('sync: 타임아웃 settle 보장 (log 실패에도 대기가 붙잡히
     } finally { vi.useRealTimers(); }
   });
 });
+
+describe('sync: 지도 표시 항목(마커 종류 필터) 읽기·적용', () => {
+  let h: ReturnType<typeof setup>;
+  beforeEach(() => { h = setup(); });
+
+  it('지도 표시 항목 읽기: labels 요청을 보내고 leaf/그룹 상태를 그대로 돌려준다', async () => {
+    const promise = h.sync.readLabelFilters();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(h.sent).toHaveLength(1);
+    const msg = h.sent[0] as { type: string; query_id: string; nonce: string };
+    expect(msg.type).toBe('hoyolab.labels');
+    expect(typeof msg.query_id).toBe('string');
+    expect(typeof msg.nonce).toBe('string');
+    h.sync.onBridgeMessage({
+      v: 1, type: 'hoyolab.labels_response', query_id: msg.query_id, ok: true,
+      labels: [{ label_id: 46, visible: true }, { label_id: 47, visible: false }],
+      groups: [{ label_id: 4, visible: false }],
+      page_map_id: 2,
+    });
+    const r = await promise;
+    expect(r?.ok).toBe(true);
+    expect(r?.labels).toHaveLength(2);
+    expect(r?.groups?.[0]).toMatchObject({ label_id: 4, visible: false });
+    // 응답에 지도 탭의 현재 지도가 함께 오면 상태를 갱신한다.
+    expect(h.sync.pageMapId).toBe(2);
+  });
+
+  it('앱 필터 → 지도: 종류별 상태를 filters로 보내고 변경 수를 돌려준다', async () => {
+    const promise = h.sync.writeLabelFilters([{ label_id: 46, visible: false }, { label_id: 47, visible: true }]);
+    await new Promise((r) => setTimeout(r, 10));
+    const msg = h.sent[0] as { type: string; request_id: string; filters: Array<{ label_id: number; visible: boolean }> };
+    expect(msg.type).toBe('hoyolab.labels_write');
+    expect(msg.filters).toEqual([{ label_id: 46, visible: false }, { label_id: 47, visible: true }]);
+    h.sync.onBridgeMessage({
+      v: 1, type: 'hoyolab.labels_write_response', request_id: msg.request_id,
+      ok: true, considered: 12, changed: 3, page_map_id: 7,
+    });
+    const r = await promise;
+    expect(r?.ok).toBe(true);
+    expect(r?.considered).toBe(12);
+    expect(r?.changed).toBe(3);
+    expect(h.sync.pageMapId).toBe(7);
+  });
+
+  it('브리지가 없으면 읽기·적용 모두 null을 돌려준다', async () => {
+    h.sync.clearBridge();
+    await expect(h.sync.readLabelFilters()).resolves.toBeNull();
+    await expect(h.sync.writeLabelFilters([{ label_id: 1, visible: true }])).resolves.toBeNull();
+  });
+
+  it('타임아웃은 settle-first로 null을 돌려준다(log 실패와 무관)', async () => {
+    vi.useFakeTimers();
+    try {
+      const promise = h.sync.readLabelFilters();
+      expect(h.sent).toHaveLength(1);
+      h.db.exec('DROP TABLE app_log');
+      await vi.advanceTimersByTimeAsync(20000);
+      await expect(promise).resolves.toBeNull();
+      const writePromise = h.sync.writeLabelFilters([{ label_id: 1, visible: true }]);
+      await vi.advanceTimersByTimeAsync(60000);
+      await expect(writePromise).resolves.toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('알 수 없는 응답 ID는 조용히 무시한다', async () => {
+    expect(() => {
+      h.sync.onBridgeMessage({ v: 1, type: 'hoyolab.labels_response', query_id: 'l-unknown', ok: true, labels: [] });
+      h.sync.onBridgeMessage({ v: 1, type: 'hoyolab.labels_write_response', request_id: 'lw-unknown', ok: false, error: 'x' });
+    }).not.toThrow();
+  });
+});

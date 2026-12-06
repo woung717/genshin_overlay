@@ -328,6 +328,20 @@ function SyncSection(): React.ReactElement {
         : '현재 게임 위치로 HoYoLAB 지도를 이동했습니다.');
     } else { setFailed(true); setMessage(String(result.reason ?? '지도 이동 실패')); }
   };
+  // 지도 표시 항목 ↔ 앱 종류 필터. 수동 버튼이며 로그인·프로필 연결이 필요 없다.
+  // HoYoLAB 지도는 한 번에 한 지역만 보므로, 지도 탭에 열린 지역 기준으로 각각 적용한다.
+  const pullFilters = async (): Promise<void> => {
+    const result = await run('sync:filters_pull');
+    if (!result) return;
+    const mapLabel = typeof result.mapId === 'number' ? `지도 ${String(result.mapId)}의 ` : '';
+    setMessage(`${mapLabel}표시 항목을 앱 마커 종류에 반영했습니다: 항목 ${String(result.total)}개 (켜짐 ${String(result.on)} · 꺼짐 ${String(result.off)}). 다른 지역은 그 지역을 지도 탭에 열고 다시 눌러 주세요.`);
+  };
+  const pushFilters = async (): Promise<void> => {
+    const result = await run('sync:filters_push');
+    if (!result) return;
+    const mapLabel = typeof result.mapId === 'number' ? `지도 ${String(result.mapId)}` : '지도 탭';
+    setMessage(`${mapLabel}의 표시 항목을 앱 마커 종류에 맞췄습니다: ${String(result.changed ?? 0)}개 변경 (대상 ${String(result.considered ?? 0)}개).`);
+  };
   const installExtension = async (): Promise<void> => {
     setBusy(true); setFailed(false); setMessage('브라우저 확장 Native Host 등록 중…');
     try {
@@ -384,6 +398,8 @@ function SyncSection(): React.ReactElement {
       <button disabled={busy || !linked || pending !== null} onClick={() => void pull()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>HoYoLAB → 앱</button>
       <button disabled={busy || !linked || pending !== null} onClick={() => void push()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>앱 → HoYoLAB</button>
       <button disabled={busy || !linked || sync.pending_writes === 0} title={sync.pending_writes === 0 ? '대기 중인 변경이 없습니다.' : '대기 중인 변경을 HoYoLAB에 전송합니다.'} onClick={() => void flush()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>{ko.settings.syncFlush}</button>
+      <button disabled={busy} onClick={() => void pullFilters()} title="HoYoLAB 지도 탭에서 '표시하기'로 체크한 마커 종류만 앱 오버레이에 표시합니다. 지도 탭에 열린 지역 기준이며, 다른 지역은 그 지역을 열고 다시 눌러 주세요." style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>지도 표시 → 앱 필터</button>
+      <button disabled={busy} onClick={() => void pushFilters()} title="앱의 마커 종류 체크 상태를 HoYoLAB 지도 탭의 '표시하기' 항목에 적용합니다. 지도 탭에 열린 지역 기준입니다." style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>앱 필터 → 지도 표시</button>
     </div>
     {pending && (
       <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 6, border: '1px solid rgba(255,207,154,0.5)', background: '#2b2313' }}>

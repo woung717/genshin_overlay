@@ -1,7 +1,7 @@
 {
   "name": "genshin-overlay-app",
   "productName": "Genshin Overlay",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "description": "원신 오버레이 (Electron + React + PixiJS + Python 엔진)",
   "main": "dist/main/main.js",

@@ -7,7 +7,7 @@
 import type { Persist } from './persist';
 import type { Db } from './db';
 import { log } from './db';
-import type { BridgeToApp, HoyolabQueryResponse, HoyolabWriteResponse, HoyolabAccountResponse, HoyolabFocusResponse, AppToBridge } from './protocol';
+import type { BridgeToApp, HoyolabQueryResponse, HoyolabWriteResponse, HoyolabAccountResponse, HoyolabFocusResponse, HoyolabLabelsResponse, HoyolabLabelsWriteResponse, AppToBridge } from './protocol';
 
 export type SyncState = 'disconnected' | 'reading' | 'ready' | 'writing' | 'error' | 'account_unknown';
 
@@ -29,6 +29,8 @@ export class HoYoSync {
   private inflightWrites = new Map<string, { resolve: (r: HoyolabWriteResponse | null) => void; timer: NodeJS.Timeout }>();
   private inflightAccounts = new Map<string, { resolve: (r: HoyolabAccountResponse | null) => void; timer: NodeJS.Timeout }>();
   private inflightFocus = new Map<string, { resolve: (r: HoyolabFocusResponse | null) => void; timer: NodeJS.Timeout }>();
+  private inflightLabels = new Map<string, { resolve: (r: HoyolabLabelsResponse | null) => void; timer: NodeJS.Timeout }>();
+  private inflightLabelsWrites = new Map<string, { resolve: (r: HoyolabLabelsWriteResponse | null) => void; timer: NodeJS.Timeout }>();
   private queuedOpRequest = new Map<string, {
     ids: number[];
     ops: Array<{ point_id: number; action: 'mark' | 'unmark' }>;
@@ -46,6 +48,8 @@ export class HoYoSync {
   private _pageMapId: number | null = null;
   private accountSeq = 0;
   private focusSeq = 0;
+  private labelsSeq = 0;
+  private labelsWriteSeq = 0;
   onStatusChange: ((status: SyncStatus) => void) | null = null;
 
   constructor(private persist: Persist, private db: Db) {}
@@ -78,7 +82,9 @@ export class HoYoSync {
     for (const w of this.inflightWrites.values()) { clearTimeout(w.timer); w.resolve(null); }
     for (const a of this.inflightAccounts.values()) { clearTimeout(a.timer); a.resolve(null); }
     for (const f of this.inflightFocus.values()) { clearTimeout(f.timer); f.resolve(null); }
-    this.inflightQueries.clear(); this.inflightWrites.clear(); this.inflightAccounts.clear(); this.inflightFocus.clear(); this.queuedOpRequest.clear();
+    for (const l of this.inflightLabels.values()) { clearTimeout(l.timer); l.resolve(null); }
+    for (const lw of this.inflightLabelsWrites.values()) { clearTimeout(lw.timer); lw.resolve(null); }
+    this.inflightQueries.clear(); this.inflightWrites.clear(); this.inflightAccounts.clear(); this.inflightFocus.clear(); this.inflightLabels.clear(); this.inflightLabelsWrites.clear(); this.queuedOpRequest.clear();
     this.persist = persist;
     this.latestRemote.clear();
     this._account = null; this._accountName = null; this._accountKnown = false;
@@ -174,6 +180,30 @@ export class HoYoSync {
           this._lastError = msg.error ?? 'HoYoLAB 지도 중심 이동 실패';
           log(this.db, 'warn', 'sync', `HoYoLAB 지도 중심 이동 실패: ${this._lastError}`);
         }
+        return;
+      }
+      case 'hoyolab.labels_response': {
+        const l = this.inflightLabels.get(msg.query_id);
+        if (!l) {
+          log(this.db, 'warn', 'sync', '알 수 없는 labels query_id 응답', msg.query_id);
+          return;
+        }
+        clearTimeout(l.timer);
+        this.inflightLabels.delete(msg.query_id);
+        if (Number.isSafeInteger(msg.page_map_id) && Number(msg.page_map_id) > 0) this._pageMapId = Number(msg.page_map_id);
+        l.resolve(msg);
+        return;
+      }
+      case 'hoyolab.labels_write_response': {
+        const lw = this.inflightLabelsWrites.get(msg.request_id);
+        if (!lw) {
+          log(this.db, 'warn', 'sync', '알 수 없는 labels_write request_id 응답', msg.request_id);
+          return;
+        }
+        clearTimeout(lw.timer);
+        this.inflightLabelsWrites.delete(msg.request_id);
+        if (Number.isSafeInteger(msg.page_map_id) && Number(msg.page_map_id) > 0) this._pageMapId = Number(msg.page_map_id);
+        lw.resolve(msg);
         return;
       }
       case 'hoyolab.account_response': {
@@ -336,6 +366,40 @@ export class HoYoSync {
       this.bridgeMessage?.(msg);
     });
     return result;
+  }
+
+  /** 지도 탭의 마커 종류 표시 상태를 읽는다. 계정·로그인 불필요(페이지 UI 상태). */
+  async readLabelFilters(): Promise<HoyolabLabelsResponse | null> {
+    if (!this.bridgeMessage) return null;
+    const query_id = `l${++this.labelsSeq}`;
+    const msg: AppToBridge = { v: 1, type: 'hoyolab.labels', query_id, nonce: randomNonce() };
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.inflightLabels.delete(query_id);
+        // settle 최우선: 아래 기록이 실패해도 호출자가 영원히 기다리지 않는다.
+        resolve(null);
+        this.safeLog('warn', 'sync', `지도 표시 항목 읽기 응답 시간 초과 (${query_id})`);
+      }, 20000);
+      this.inflightLabels.set(query_id, { resolve, timer });
+      this.bridgeMessage?.(msg);
+    });
+  }
+
+  /** 앱의 종류 필터를 지도 탭의 표시 항목에 적용한다. 페이지 UI 상태 쓰기(서버 쓰기 아님). */
+  async writeLabelFilters(filters: Array<{ label_id: number; visible: boolean }>): Promise<HoyolabLabelsWriteResponse | null> {
+    if (!this.bridgeMessage) return null;
+    const request_id = `lw${++this.labelsWriteSeq}`;
+    const msg: AppToBridge = { v: 1, type: 'hoyolab.labels_write', request_id, filters, nonce: randomNonce() };
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.inflightLabelsWrites.delete(request_id);
+        // settle 최우선: 아래 기록이 실패해도 호출자가 영원히 기다리지 않는다.
+        resolve(null);
+        this.safeLog('warn', 'sync', `지도 표시 항목 적용 응답 시간 초과 (${request_id})`);
+      }, 60000);
+      this.inflightLabelsWrites.set(request_id, { resolve, timer });
+      this.bridgeMessage?.(msg);
+    });
   }
 
   latestRemoteFor(mapId: number): { account: string | null; points: number[]; complete: boolean; at: number } | null {

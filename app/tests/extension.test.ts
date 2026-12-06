@@ -237,6 +237,30 @@ describe('MV3 service worker', () => {
     expect(port.posted.at(-1)).toMatchObject({ type: 'hoyolab.focus_response', request_id: 'f1', ok: true });
   });
 
+  it('지도 표시 항목(labels) 요청도 지도 탭으로 상관시키고, 깨진 filters는 오류로 즉시 끝낸다', async () => {
+    const tab = { id: 7, active: true, discarded: false, url: 'https://act.hoyolab.com/ys/app/interactive-map/index.html' };
+    const h = fakeChrome([tab]);
+    run(bundle('background'), { chrome: h.chrome, setTimeout, clearTimeout, setInterval, clearInterval, console, URL });
+    const port = h.ports[0];
+
+    port.onMessage.emit({ v: 1, type: 'hoyolab.labels', query_id: 'l1', nonce: 'abcdefgh' });
+    await tick();
+    expect(h.sendMessage).toHaveBeenCalledWith(7, expect.objectContaining({ _bridge: true, type: 'hoyolab.labels', query_id: 'l1' }));
+    h.onMessage.emit({
+      message: { _bridge: true, v: 1, type: 'hoyolab.labels_response', query_id: 'l1', ok: true, labels: [{ label_id: 46, visible: true }], groups: [{ label_id: 4, visible: false }] },
+      sender: { tab: { id: 7, url: tab.url } },
+      response: vi.fn(),
+    });
+    await tick();
+    expect(port.posted.at(-1)).toMatchObject({ type: 'hoyolab.labels_response', query_id: 'l1', ok: true });
+
+    // 형식이 깨진 labels_write는 오류 응답으로 즉시 끝낸다(앱이 무한 대기하지 않게).
+    port.onMessage.emit({ v: 1, type: 'hoyolab.labels_write', request_id: 'lw1', filters: [{ label_id: -1, visible: true }], nonce: 'abcdefgh' });
+    await tick();
+    expect(port.posted.at(-1)).toMatchObject({ type: 'hoyolab.labels_write_response', request_id: 'lw1', ok: false });
+    expect(String((port.posted.at(-1) as { error?: string }).error)).toContain('표시 항목');
+  });
+
   it('포트가 끊기면 onStartup에서 다시 연결한다', async () => {
     const h = fakeChrome([]);
     run(bundle('background'), { chrome: h.chrome, setTimeout, clearTimeout, setInterval, clearInterval, console, URL });
@@ -652,6 +676,85 @@ describe('MAIN world page adapter', () => {
     expect(ctx.posted.at(-1)).toMatchObject({
       type: 'hoyolab.write_response', request_id: 'w1', ok: false, verified: false, account: null,
     });
+  });
+
+  it('지도 표시 항목 읽기: filterPanel 체크 상태(leaf layerVisible + 그룹 AND)를 그대로 돌려준다', async () => {
+    // 사이트 filterPanel 구조: filteredMarkerTypesData(그룹→children) + leaf의 layerVisible.
+    const panel = {
+      filteredMarkerTypesData: [
+        { id: 3, name: '전사', children: [
+          { id: 31, name: '상자', parent_id: 3, point_count: 5, layerVisible: true },
+          { id: 32, name: '신상', parent_id: 3, point_count: 2, layerVisible: false },
+        ] },
+        { id: 8, name: '월드', children: [
+          { id: 81, name: '월드 퀘스트', parent_id: 8, point_count: 7, layerVisible: true },
+        ] },
+      ],
+      toggleLayer: vi.fn(async () => undefined),
+    };
+    const ctx = pageContext({ vueRoot: { __vue__: {
+      $router: { currentRoute: { params: { mapId: '2' }, query: {} }, replace: vi.fn() },
+      $children: [panel],
+    } } });
+    run(bundle('page_adapter'), ctx.context);
+    dispatch(ctx, { v: 1, type: 'hoyolab.labels', query_id: 'l1', genshin_overlay_bridge_token: ctx.token });
+    await tick();
+    const read = ctx.posted.at(-1) as {
+      labels: Array<{ label_id: number; visible: boolean; name: string | null }>;
+      groups: Array<{ label_id: number; visible: boolean; name: string | null }>;
+    };
+    expect(read).toMatchObject({ type: 'hoyolab.labels_response', query_id: 'l1', ok: true, page_map_id: 2 });
+    expect(read.labels).toEqual([
+      { label_id: 31, visible: true, name: '상자' },
+      { label_id: 32, visible: false, name: '신상' },
+      { label_id: 81, visible: true, name: '월드 퀘스트' },
+    ]);
+    // 그룹(부모)은 자식이 전부 켜져 있을 때만 true다.
+    expect(read.groups).toEqual([
+      { label_id: 3, visible: false, name: '전사' },
+      { label_id: 8, visible: true, name: '월드' },
+    ]);
+  });
+
+  it('지도 표시 항목 적용: 다른 값만 toggleLayer로 바꾸고 앱이 모르는 종류는 건드리지 않는다', async () => {
+    const toggleLayer = vi.fn(async (node: { layerVisible?: boolean }, visible: boolean) => { node.layerVisible = visible; });
+    const panel = {
+      filteredMarkerTypesData: [
+        { id: 3, name: '전사', children: [
+          { id: 31, name: '상자', parent_id: 3, point_count: 5, layerVisible: true },
+          { id: 32, name: '신상', parent_id: 3, point_count: 2, layerVisible: false },
+          { id: 33, name: '별풍선', parent_id: 3, point_count: 9, layerVisible: true },
+        ] },
+      ],
+      toggleLayer,
+    };
+    const ctx = pageContext({ vueRoot: { __vue__: { $children: [panel] } } });
+    run(bundle('page_adapter'), ctx.context);
+    dispatch(ctx, {
+      v: 1, type: 'hoyolab.labels_write', request_id: 'lw1',
+      filters: [
+        { label_id: 31, visible: false }, // 켜짐→끔: 변경
+        { label_id: 32, visible: true },  // 끔→켬: 변경
+        { label_id: 99, visible: false }, // 지도에 없는 종류: 무시
+      ],
+      genshin_overlay_bridge_token: ctx.token,
+    });
+    await tick();
+    // 33은 앱이 보내지 않았으므로 그대로 둔다(사용자가 페이지에서 설정한 값 보존).
+    const write = ctx.posted.at(-1) as { considered: number; changed: number };
+    expect(write).toMatchObject({ type: 'hoyolab.labels_write_response', request_id: 'lw1', ok: true, considered: 2, changed: 2 });
+    expect(toggleLayer).toHaveBeenCalledTimes(2);
+    expect(toggleLayer).toHaveBeenNthCalledWith(1, expect.objectContaining({ id: 31 }), false);
+    expect(toggleLayer).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: 32 }), true);
+  });
+
+  it('표시 항목 패널을 찾지 못하면 이유를 담은 오류 응답을 즉시 돌려준다', async () => {
+    const ctx = pageContext({});
+    run(bundle('page_adapter'), ctx.context);
+    dispatch(ctx, { v: 1, type: 'hoyolab.labels', query_id: 'l-none', genshin_overlay_bridge_token: ctx.token });
+    await tick();
+    expect(ctx.posted.at(-1)).toMatchObject({ type: 'hoyolab.labels_response', query_id: 'l-none', ok: false, labels: [] });
+    expect(String((ctx.posted.at(-1) as { error?: string }).error)).toContain('마커 종류 패널');
   });
 });
 

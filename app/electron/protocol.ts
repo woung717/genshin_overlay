@@ -490,5 +490,48 @@ export interface HoyolabFocusResponse {
   error?: string;
 }
 
-export type BridgeToApp = HoyolabQueryResponse | HoyolabWriteResponse | HoyolabAccountResponse | HoyolabFocusResponse;
-export type AppToBridge = HoyolabQuery | HoyolabWriteRequest | HoyolabAccountQuery | HoyolabFocusRequest;
+/** 앱 → 브라우저: 지도 탭의 마커 종류(표시하기) 체크 상태를 읽는다. 로그인 불필요. */
+export interface HoyolabLabelsQuery {
+  v: typeof HOLDAPP_PROTOCOL;
+  type: 'hoyolab.labels';
+  query_id: string;
+  nonce: string;
+}
+
+export interface HoyolabLabelsRow { label_id: number; visible: boolean; name?: string | null }
+
+export interface HoyolabLabelsResponse {
+  v: typeof HOLDAPP_PROTOCOL;
+  type: 'hoyolab.labels_response';
+  query_id: string;
+  ok: boolean;
+  /** leaf 라벨별 체크 상태(사이트 filterPanel의 layerVisible 값). */
+  labels?: HoyolabLabelsRow[];
+  /** 부모(그룹) 라벨의 체크 상태(자식 전부 켜짐일 때만 true). */
+  groups?: HoyolabLabelsRow[];
+  page_map_id?: number | null;
+  error?: string;
+}
+
+/** 앱 → 브라우저: 앱의 종류 필터를 지도 탭의 표시 항목에 적용한다. 서버 쓰기가 아닌 페이지 UI 상태다. */
+export interface HoyolabLabelsWriteRequest {
+  v: typeof HOLDAPP_PROTOCOL;
+  type: 'hoyolab.labels_write';
+  request_id: string;
+  filters: Array<{ label_id: number; visible: boolean }>;
+  nonce: string;
+}
+
+export interface HoyolabLabelsWriteResponse {
+  v: typeof HOLDAPP_PROTOCOL;
+  type: 'hoyolab.labels_write_response';
+  request_id: string;
+  ok: boolean;
+  considered?: number; // 현재 지도 트리에서 판단한 항목 수
+  changed?: number; // 실제로 상태를 바꾼 항목 수
+  page_map_id?: number | null;
+  error?: string;
+}
+
+export type BridgeToApp = HoyolabQueryResponse | HoyolabWriteResponse | HoyolabAccountResponse | HoyolabFocusResponse | HoyolabLabelsResponse | HoyolabLabelsWriteResponse;
+export type AppToBridge = HoyolabQuery | HoyolabWriteRequest | HoyolabAccountQuery | HoyolabFocusRequest | HoyolabLabelsQuery | HoyolabLabelsWriteRequest;
