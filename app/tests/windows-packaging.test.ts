@@ -100,6 +100,16 @@ describe('Windows portable packaging', () => {
     expect(workflow).toContain('app/release/*.zip');
   });
 
+  it('publishes the portable zip as a GitHub Release for version tags', () => {
+    const workflow = read(path.join('..', '.github', 'workflows', 'windows-portable.yml'));
+    expect(workflow).toContain('permissions:');
+    expect(workflow).toContain('contents: write');
+    expect(workflow).toContain("startsWith(github.ref, 'refs/tags/v')");
+    expect(workflow).toContain('gh release create');
+    expect(workflow).toContain('gh release upload');
+    expect(workflow).toContain('--latest');
+  });
+
   it('ships the Windows overlay helper, portal extension registrar, and an app icon', () => {
     expect(existsSync(path.join(ROOT, 'native', 'overlay-windows.ps1'))).toBe(true);
     expect(existsSync(path.join(ROOT, 'electron', 'portable-extension.ts'))).toBe(true);

@@ -6,6 +6,9 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 concurrency:
   group: windows-portable-${{ github.ref }}
   cancel-in-progress: true
@@ -56,3 +59,22 @@ jobs:
           name: genshin-overlay-windows-portable
           path: app/release/*.zip
           if-no-files-found: error
+
+      # 태그 릴리스에서만 일반 사용자가 로그인 없이 받을 수 있는 Release 자산으로 올린다.
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $zip = Get-ChildItem app/release -Filter *.zip | Select-Object -First 1
+          if (-not $zip) { throw "portable zip not found" }
+          $asset = Join-Path $env:RUNNER_TEMP "Genshin-Overlay-$tag-windows-x64.zip"
+          Copy-Item $zip.FullName $asset
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $asset --clobber
+          } else {
+            gh release create $tag $asset --title $tag --generate-notes --verify-tag --latest
+          }
