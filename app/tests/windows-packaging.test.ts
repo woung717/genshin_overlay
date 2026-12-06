@@ -108,6 +108,9 @@ describe('Windows portable packaging', () => {
     expect(workflow).toContain('gh release create');
     expect(workflow).toContain('gh release upload');
     expect(workflow).toContain('--latest');
+    // job 기본 작업 디렉터리가 app/이므로 app/release가 아니라 release여야 한다.
+    expect(workflow).toContain('Get-ChildItem release -Filter *.zip');
+    expect(workflow).not.toContain('Get-ChildItem app/release');
   });
 
   it('ships the Windows overlay helper, portal extension registrar, and an app icon', () => {

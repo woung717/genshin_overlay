@@ -68,7 +68,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $zip = Get-ChildItem app/release -Filter *.zip | Select-Object -First 1
+          # 이 job의 기본 작업 디렉터리는 app/ 이다.
+          $zip = Get-ChildItem release -Filter *.zip | Select-Object -First 1
           if (-not $zip) { throw "portable zip not found" }
           $asset = Join-Path $env:RUNNER_TEMP "Genshin-Overlay-$tag-windows-x64.zip"
           Copy-Item $zip.FullName $asset
