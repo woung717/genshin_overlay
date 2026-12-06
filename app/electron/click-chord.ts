@@ -71,9 +71,16 @@ export function clickChordLabel(mask: number, platform: NodeJS.Platform = proces
     .join('+');
 }
 
-/** 다른 수식 키가 섞이지 않은 정확한 조합인지(모니터 상태 비트 기준). */
+/** 다른 수식 키가 섞이지 않은 조합인지(모니터 상태 비트 기준).
+ *
+ *  Alt는 게임 내 마우스 커서를 띄우는 키라 미니맵 마커를 클릭할 때 필수로 함께
+ *  눌리는 경우가 있다. 그래서 조합키 자체에 Alt가 없다면 Alt는 '여분 키'로 허용하고,
+ *  Alt를 조합키로 직접 선택한 경우에는 정확히 일치해야 한다(우발적 Alt 클릭 방지).
+ *  Alt 단독은 어떤 조합키와도 일치하지 않는다(게임 UI 클릭 보호). */
 export function matchesClickChord(state: number, mask: number): boolean {
-  return mask > 0 && (state & 15) === mask;
+  if (mask <= 0) return false;
+  if ((mask & CHORD_ALT) !== 0) return (state & 15) === mask;
+  return (state & ~CHORD_ALT & 15) === mask;
 }
 
 /** 설정/저장값을 안전하게 해석한다. 잘못된 값은 기본값으로 복구한다. */

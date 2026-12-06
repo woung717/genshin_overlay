@@ -34,13 +34,24 @@ describe('click chord', () => {
     expect(parseClickChord('Alt+Alt')).toMatchObject({ok: false});
   });
 
-  it('matches only the exact modifier mask', () => {
+  it('matches only the configured modifiers, tolerating the game-cursor Alt extra', () => {
     const mask = CHORD_CTRL | CHORD_SHIFT;
     expect(matchesClickChord(CHORD_CTRL | CHORD_SHIFT, mask)).toBe(true);
-    expect(matchesClickChord(CHORD_CTRL | CHORD_SHIFT | 16, mask)).toBe(true);
-    expect(matchesClickChord(CHORD_CTRL | CHORD_SHIFT | CHORD_ALT, mask)).toBe(false);
+    expect(matchesClickChord(CHORD_CTRL | CHORD_SHIFT | 16, mask)).toBe(true); // 물리 버튼 비트는 무시
+    // 게임 내 마우스 커서를 띄우는 Alt는 여분으로 눌러도 일치한다.
+    expect(matchesClickChord(CHORD_CTRL | CHORD_SHIFT | CHORD_ALT, mask)).toBe(true);
     expect(matchesClickChord(CHORD_CTRL | CHORD_SHIFT | CHORD_META, mask)).toBe(false);
     expect(matchesClickChord(CHORD_CTRL, mask)).toBe(false);
+    expect(matchesClickChord(CHORD_ALT, mask)).toBe(false); // Alt 단독은 불일치
+    expect(matchesClickChord(CHORD_ALT | CHORD_SHIFT, mask)).toBe(false);
+    expect(matchesClickChord(0, mask)).toBe(false);
+  });
+
+  it('requires an exact match when the chord itself includes Alt', () => {
+    const mask = CHORD_CTRL | CHORD_ALT;
+    expect(matchesClickChord(CHORD_CTRL | CHORD_ALT, mask)).toBe(true);
+    expect(matchesClickChord(CHORD_CTRL, mask)).toBe(false);
+    expect(matchesClickChord(CHORD_CTRL | CHORD_ALT | CHORD_SHIFT, mask)).toBe(false);
   });
 
   it('formats platform labels and canonical storage tokens', () => {

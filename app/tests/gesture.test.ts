@@ -11,20 +11,25 @@ const claimOpts = (press: { id: number; downAt: number } | null, at: number, ove
   ({ at, domEvent: 'click' as const, state: 3, markerKey: '2:1', healthy: true, press, ...overrides });
 
 describe('chord 판정', () => {
-  it('Ctrl+Shift(3)만 통과, Alt/Meta/없음/단독 키는 거부', () => {
+  it('Ctrl+Shift(3) 통과, 게임 커서용 Alt 여분도 통과, Meta/없음/Alt 단독은 거부', () => {
     expect(isMarkerChord(3)).toBe(true);
     expect(isMarkerChord(3 | BTN_LEFT)).toBe(true);
+    // 게임 내 마우스 커서(미니맵 클릭)를 띄우는 Alt는 여분으로 허용한다.
+    expect(isMarkerChord(3 | MOD_ALT)).toBe(true);
+    expect(isMarkerChord(MOD_ALT)).toBe(false); // Alt 단독은 거부(게임 UI 클릭 보호)
+    expect(isMarkerChord(MOD_ALT | MOD_META)).toBe(false);
+    expect(isMarkerChord(3 | MOD_META)).toBe(false);
     expect(isMarkerChord(0)).toBe(false);
     expect(isMarkerChord(1)).toBe(false);
     expect(isMarkerChord(2)).toBe(false);
-    expect(isMarkerChord(3 | MOD_ALT)).toBe(false);
-    expect(isMarkerChord(3 | MOD_META)).toBe(false);
     const t = new GestureTracker();
-    t.push(3, 0, OWNED); t.push(19, 10, OWNED); t.push(3, 30, OWNED);
+    t.push(19, 10, OWNED); t.push(3, 30, OWNED);
     expect(t.claimRequest(claimOpts({ id: 1, downAt: 12 }, 40)).ok).toBe(true);
-    expect(t.claimRequest(claimOpts({ id: 2, downAt: 12 }, 41, { state: 3 | MOD_ALT })).reason).toContain('chord 아니움');
-    expect(t.claimRequest(claimOpts({ id: 3, downAt: 12 }, 42, { state: 3 | MOD_META })).reason).toContain('chord 아니움');
-    expect(t.claimRequest(claimOpts({ id: 4, downAt: 12 }, 43, { state: 0 })).reason).toContain('chord 아니움');
+    // Alt 여분 클레임은 새 제스처에서 성공한다(이미 청구된 제스처는 claim-once 거부).
+    t.push(19, 60, OWNED);
+    expect(t.claimRequest(claimOpts({ id: 2, downAt: 62 }, 70, { state: 3 | MOD_ALT })).ok).toBe(true);
+    expect(t.claimRequest(claimOpts({ id: 3, downAt: 62 }, 71, { state: 3 | MOD_META })).reason).toContain('chord 아니움');
+    expect(t.claimRequest(claimOpts({ id: 4, downAt: 62 }, 72, { state: 0 })).reason).toContain('chord 아니움');
   });
 });
 

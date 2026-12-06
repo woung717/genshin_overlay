@@ -22,9 +22,10 @@ it('hides on the first game press without waiting for motion, but preserves over
 });
 
 describe('input policy', () => {
-  it('Ctrl+Shift 위에서 마커/컨트롤 영역만 수신; 빈 공간·Alt는 통과', () => {
+  it('Ctrl+Shift 위에서 마커/컨트롤 영역만 수신; 빈 공간은 통과, Alt 여분은 허용', () => {
     for (let state = 0; state < 16; state++) {
-      expect(decide({ state })).toBe(state === 3);
+      // 3=Ctrl+Shift, 7=Ctrl+Shift+Alt(게임 마우스 커서용 Alt 여분)
+      expect(decide({ state })).toBe(state === 3 || state === 7);
     }
     expect(decide({ state: 3, overTarget: false })).toBe(false); // 빈 공간 통과
   });
@@ -46,9 +47,10 @@ describe('input policy', () => {
     expect(decide({ state: 3 })).toBe(true);
   });
 
-  it('isOverlayChord는 Meta/Alt 조합 혼동을 배제한다(mac Control-click 구분)', () => {
+  it('isOverlayChord는 Meta 조합 혼동을 배제한다(mac Control-click 구분)', () => {
     expect(isOverlayChord(3)).toBe(true);
-    expect(isOverlayChord(4)).toBe(false); // Alt
+    expect(isOverlayChord(7)).toBe(true); // Ctrl+Shift + 게임 커서용 Alt
+    expect(isOverlayChord(4)).toBe(false); // Alt 단독
     expect(isOverlayChord(8)).toBe(false); // Command
     expect(isOverlayChord(11)).toBe(false); // Ctrl+Shift plus Command
   });
@@ -63,7 +65,8 @@ describe('input policy', () => {
   });
 });
 
-it('uses Ctrl+Shift and passes through ordinary, Alt and Alt+Shift clicks',()=>{
+it('uses Ctrl+Shift; ordinary, Alt-only and Alt+Shift clicks still pass through',()=>{
  expect(isOverlayChord(3)).toBe(true);
- for(const state of [0,1,2,4,6,3|4,3|8])expect(isOverlayChord(state)).toBe(false);
+ expect(isOverlayChord(3|4)).toBe(true); // 게임 커서용 Alt 여분 허용
+ for(const state of [0,1,2,4,6,3|8])expect(isOverlayChord(state)).toBe(false);
 });

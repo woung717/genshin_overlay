@@ -1,19 +1,18 @@
 // Electron 창의 통과 정책과 별개로 잔여 wheel/관성 이벤트도 조합키를 재확인한다.
-import {CHORD_ALT, CHORD_CTRL, CHORD_META, CHORD_SHIFT, DEFAULT_CLICK_CHORD} from '../../electron/click-chord';
-
-const MODIFIER_MASK = CHORD_CTRL | CHORD_SHIFT | CHORD_ALT | CHORD_META;
+import {CHORD_ALT, CHORD_CTRL, CHORD_META, CHORD_SHIFT, DEFAULT_CLICK_CHORD, matchesClickChord} from '../../electron/click-chord';
 
 function eventModifierMask(event:{ctrlKey:boolean;shiftKey:boolean;altKey:boolean;metaKey:boolean}):number {
   return (event.ctrlKey?CHORD_CTRL:0)|(event.shiftKey?CHORD_SHIFT:0)|(event.altKey?CHORD_ALT:0)|(event.metaKey?CHORD_META:0);
 }
 
-/** 현재 조합키와 정확히 일치하고 native armed일 때만 패널 스크롤을 허용한다. */
+/** 현재 조합키와 일치하고 native armed일 때만 패널 스크롤을 허용한다.
+ *  게임 마우스 커서용 Alt가 함께 눌린 휠도 허용한다(matchesClickChord 규칙). */
 export function canScrollOverlay(
   armed:boolean,
   event:{ctrlKey:boolean;shiftKey:boolean;altKey:boolean;metaKey:boolean},
   chordMask:number=DEFAULT_CLICK_CHORD,
 ):boolean {
-  return armed && chordMask > 0 && (chordMask & ~MODIFIER_MASK) === 0 && eventModifierMask(event) === chordMask;
+  return armed && matchesClickChord(eventModifierMask(event), chordMask);
 }
 
 export function installOverlayWheelGate(root:Document,isArmed:()=>boolean,chordMask:()=>number=()=>DEFAULT_CLICK_CHORD):()=>void {
