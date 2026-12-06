@@ -97,6 +97,18 @@ describe('extension identity', () => {
     expect(extensionIdFromPublicKey(manifest.key)).toBe('fdgcidppnbibgobbkichjfhljilnpkpa');
     expect(DEFAULT_EXTENSION_ID).toBe('fdgcidppnbibgobbkichjfhljilnpkpa');
   });
+
+  it('fresh npm ci가 ext:typecheck용 Chrome 타입을 설치한다', () => {
+    // @types/chrome은 extension/node_modules에만 두면 CI의 루트 npm ci에서 빠진다.
+    const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
+      devDependencies?: Record<string, string>;
+    };
+    expect(pkg.devDependencies?.['@types/chrome']).toBeTruthy();
+    const lock = JSON.parse(readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8')) as {
+      packages?: Record<string, unknown>;
+    };
+    expect(lock.packages?.['node_modules/@types/chrome']).toBeTruthy();
+  });
 });
 
 describe('native host installer', () => {
