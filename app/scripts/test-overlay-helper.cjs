@@ -62,6 +62,7 @@ app.whenReady().then(async () => {
 
   const hwnd = windowsHwnd(window.getNativeWindowHandle());
   assert(hwnd !== null, 'HWND를 읽지 못했습니다.', {});
+  const hwndNumber = Number(hwnd);
 
   const startedAt = Date.now();
   const result = await protectOverlayActivation(window, path.join(root, 'native'));
@@ -81,8 +82,8 @@ app.whenReady().then(async () => {
   const ignoredStyle = queryStyle(hwnd);
   const ignoredHit = hitTest(center.x, center.y);
   assert((ignoredStyle & WS_EX_TRANSPARENT) !== 0, '클릭 통과 비트가 켜지지 않았습니다.', { ignoredStyle });
-  assert(ignoredHit.root !== hwnd && ignoredHit.pid !== process.pid,
-    '클릭 통과 중인데 같은 프로세스 창이 히트테스트에 잡힙니다.', { ignoredHit: ignoredHit.raw, hwnd: hwnd.toString(), pid: process.pid });
+  assert(ignoredHit.root !== hwndNumber && ignoredHit.pid !== process.pid,
+    '클릭 통과 중인데 같은 프로세스 창이 히트테스트에 잡힙니다.', { ignoredHit: ignoredHit.raw, hwnd: hwndNumber, pid: process.pid });
 
   window.setIgnoreMouseEvents(false, { forward: false });
   await sleep(80);
@@ -90,8 +91,8 @@ app.whenReady().then(async () => {
   const armedCenterHit = hitTest(center.x, center.y);
   const armedMarkerHit = hitTest(marker.x, marker.y);
   assert((armedStyle & WS_EX_TRANSPARENT) === 0, '클릭 수신으로 전환해도 통과 비트가 남아 있습니다.', { armedStyle });
-  assert(armedCenterHit.root === hwnd, '빈 픽셀의 OS 히트테스트 root가 오버레이 창이 아닙니다.', { armedCenterHit: armedCenterHit.raw, hwnd: hwnd.toString() });
-  assert(armedMarkerHit.root === hwnd, '마커 픽셀의 OS 히트테스트 root가 오버레이 창이 아닙니다.', { armedMarkerHit: armedMarkerHit.raw, hwnd: hwnd.toString() });
+  assert(armedCenterHit.root === hwndNumber, '빈 픽셀의 OS 히트테스트 root가 오버레이 창이 아닙니다.', { armedCenterHit: armedCenterHit.raw, hwnd: hwndNumber });
+  assert(armedMarkerHit.root === hwndNumber, '마커 픽셀의 OS 히트테스트 root가 오버레이 창이 아닙니다.', { armedMarkerHit: armedMarkerHit.raw, hwnd: hwndNumber });
 
   // 실제 OS 클릭이 오버레이 DOM까지 도달하고, 창을 활성화하지 않는지 확인한다.
   execFileSync(helper, ['-Click', String(marker.x), String(marker.y)], { encoding: 'utf8', windowsHide: true });
