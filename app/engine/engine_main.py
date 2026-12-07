@@ -126,7 +126,10 @@ class Engine:
         self.match_count = 0
         self._panel_sig = None
         self.minimap = MinimapTracker()
-        self.minimap_calibrator = MinimapCalibrator(max_attempts=2)
+        # 자동 보정은 맵 닫힘 직후 연속 프레임에서 같은 사유로 실패하기 쉬우므로,
+        # 보정기 기본 재시도 예산(0.8초 간격, 최대 8회)으로 여유를 둔다. 실패가
+        # 줄어야 게임 미니맵 확대 상태가 바뀐 세션에서도 실측 배율이 적용된다.
+        self.minimap_calibrator = MinimapCalibrator()
         self._marker_retry_at = 0.0
         self._marker_retries = 0
         self._minimap_sig = None

@@ -105,3 +105,87 @@ def test_fails_cleanly_when_minimap_has_no_features():
     result = cal.calibrate(frame, {"x": 300, "y": 300, "radius": 180}, dx=0, dy=0)
     assert result is not None and result["ok"] is False
     assert "특징점" in result["reason"]
+
+
+class _FakeClock:
+    """테스트용 단조 시계: now를 직접 옮긴다."""
+
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+def _set_reference(cal, big, player=None):
+    cal.set_reference(
+        frame_bgr=big, affine=[2.0, 0.0, 0.0, 0.0, 2.0, 0.0], zoom=0.5, map_id=2,
+        floor_id=None, player=player, panel_rect=None, captured_at=1,
+    )
+
+
+def test_retry_budget_spends_attempts_with_spacing_not_per_frame():
+    """첫 시도는 즉시, 이후 시도는 간격을 두고, 간격 미달 호출은 예산을 쓰지 않는다."""
+    big = _map_texture()
+    clock = _FakeClock()
+    cal = MinimapCalibrator(max_attempts=3, retry_interval=0.8, clock=clock)
+    _set_reference(cal, big, player={"x": 700.0, "y": 650.0, "radius": 28.0, "score": .9})
+    frame = np.zeros_like(big)  # 특징점 없는 미니맵 → 지형 일치 실패(재시도 가능)
+    circle = {"x": 300, "y": 300, "radius": 180}
+
+    first = cal.calibrate(frame, circle, dx=0, dy=0)
+    assert first is not None and first["ok"] is False
+    assert cal.attempts == 1 and cal.has_reference
+
+    # 간격(0.8s) 미달의 연속 호출은 시도하지 않는다: 결과 None, 예산 불변.
+    clock.now += 0.1
+    assert cal.calibrate(frame, circle) is None
+    clock.now += 0.2
+    assert cal.calibrate(frame, circle) is None
+    assert cal.attempts == 1 and cal.has_reference
+
+    # 간격이 지나면 다시 시도한다.
+    clock.now += 0.55
+    second = cal.calibrate(frame, circle)
+    assert second is not None and second["ok"] is False
+    assert cal.attempts == 2 and cal.has_reference
+
+    # 예산 소진(3회) 시 마지막 실패를 돌려주고 기준을 비운다.
+    clock.now += 1.0
+    third = cal.calibrate(frame, circle)
+    assert third is not None and third["ok"] is False
+    assert cal.attempts == 3 and not cal.has_reference
+
+
+def test_permanent_failure_drops_reference_without_spending_budget():
+    """기준으로는 절대 성공 못 하는 실패(해상도 변경)는 1회에 즉시 기준을 비운다."""
+    big = _map_texture()
+    clock = _FakeClock()
+    cal = MinimapCalibrator(max_attempts=8, retry_interval=0.8, clock=clock)
+    _set_reference(cal, big)
+    small = np.zeros((600, 600, 3), np.uint8)
+    result = cal.calibrate(small, {"x": 300, "y": 300, "radius": 180})
+    assert result is not None and result["ok"] is False
+    assert "해상도" in result["reason"]
+    assert not cal.has_reference  # 재시도 예산을 쓰지 않고 바로 폐기
+    assert cal.attempts == 1
+
+
+def test_set_reference_resets_spacing_for_immediate_first_attempt():
+    """새 기준(플레이어 확보 등)은 시도 시각도 초기화해 즉시 첫 시도를 허용한다."""
+    big = _map_texture()
+    clock = _FakeClock()
+    cal = MinimapCalibrator(max_attempts=8, retry_interval=60.0, clock=clock)
+    _set_reference(cal, big)
+    frame = np.zeros_like(big)
+    circle = {"x": 300, "y": 300, "radius": 180}
+    first = cal.calibrate(frame, circle)
+    assert first is not None and first["ok"] is False
+
+    # 같은 기준으로는 간격(60s) 미달이라 다음 시도가 막혀 있고,
+    assert cal.calibrate(frame, circle) is None
+    # 새 기준을 잡으면 시도 시각이 초기화되어 즉시 다시 시도한다.
+    _set_reference(cal, big, player={"x": 700.0, "y": 650.0, "radius": 28.0, "score": .9})
+    second = cal.calibrate(frame, circle)
+    assert second is not None and second["ok"] is False
+    assert cal.attempts == 1  # attempts는 새 기준 기준으로 다시 센다.

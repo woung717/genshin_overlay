@@ -10,10 +10,19 @@
 를 얻을 수 있다. 지도 텍스처의 축척은 지상/지하층마다 다를 수 있으므로
 배율은 (지도 ID, 층)별로 저장하고, 기준은 플레이어 마커 검출값을
 우선하되 일치 검증을 통과한 경우에만 보정한다.
+
+보정은 한 번의 큰 지도 세션에서 실패해도 즉시 포기하지 않는다. 맵 닫힘
+직후의 연속 프레임은 거의 같은 화면이라 같은 사유로 반복 실패하기 쉬우므로,
+시도는 일정 간격을 두고 재시도 예산 안에서 이뤄진다. 예산을 다 쓰면 기준을
+비우고 앱은 (지도 ID, 층)에 저장된 과거 배율로 폴백한다. 게임 미니맵의
+확대 상태는 세션마다 바뀔 수 있어 과거 배율이 현재와 다를 수 있으므로,
+실패를 줄여 실측 배율이 적용될 확률을 높이는 게 절전 상태 폴백의 오차를
+줄는 길이다.
 """
 from __future__ import annotations
 
 import math
+import time
 
 import cv2
 import numpy as np
@@ -52,16 +61,27 @@ def _fail(reason: str, **extra) -> dict:
 
 
 class MinimapCalibrator:
-    """한 번의 큰 지도 세션에서 미니맵 배율/기준을 보정한다."""
+    """한 번의 큰 지도 세션에서 미니맵 배율/기준을 보정한다.
 
-    def __init__(self, *, max_attempts: int = 2) -> None:
+    재시도 예산: 실패 프레임마다 기준을 버리지 않고 retry_interval 간격으로
+    최대 max_attempts번까지 다시 시도한다. 이 기준으로는 절대 성공할 수 없는
+    실패(기준 프레임 해상도·기준 특징점 문제)는 permanent 표시로 즉시 폐기한다.
+    """
+
+    def __init__(self, *, max_attempts: int = 8, retry_interval: float = 0.8,
+                 clock=time.monotonic) -> None:
         self.reference: dict | None = None
         self.attempts = 0
         self.max_attempts = max(1, int(max_attempts))
+        self.retry_interval = max(0.0, float(retry_interval))
+        self._clock = clock
+        # 마지막 시도 시각(None이면 다음 호출을 즉시 시도한다).
+        self._last_attempt_at: float | None = None
 
     def clear(self) -> None:
         self.reference = None
         self.attempts = 0
+        self._last_attempt_at = None
 
     @property
     def has_reference(self) -> bool:
@@ -102,7 +122,9 @@ class MinimapCalibrator:
             "panel_rect": dict(panel_rect) if panel_rect else None,
             "captured_at": captured_at,
         }
+        # 새 기준은 첫 시도를 즉시 할 수 있게 시도 시각도 초기화한다.
         self.attempts = 0
+        self._last_attempt_at = None
         return True
 
     def calibrate(
@@ -113,12 +135,22 @@ class MinimapCalibrator:
         dx: float = 0.0,
         dy: float = 0.0,
     ) -> dict | None:
-        """미니맵 프레임과 보관한 큰 지도 프레임을 맞춘다. 성공하면 1회성."""
+        """미니맵 프레임과 보관한 큰 지도 프레임을 맞춘다. 성공하면 1회성.
+
+        시도 간격(retry_interval)이 지나지 않은 호출은 시도하지 않고 None을
+        돌려주며 재시도 예수도 쓰지 않는다. 예산을 다 쓰거나 permanent 실패면
+        기준을 비운다(이후 앱은 (지도 ID, 층)에 저장된 과거 배율로 폴백한다).
+        """
         ref = self.reference
         if ref is None:
             return None
         if frame_bgr is None or frame_bgr.size == 0:
             return None
+        now = self._clock()
+        if self._last_attempt_at is not None and now - self._last_attempt_at < self.retry_interval:
+            # 간격 미달: 이 프레임은 시도 자체를 건너뛴다(호출부는 None을 조용히 무시).
+            return None
+        self._last_attempt_at = now
         result = None
         try:
             result = self._calibrate(ref, frame_bgr, circle, float(dx), float(dy))
@@ -127,6 +159,10 @@ class MinimapCalibrator:
         if result is not None and result.get("ok"):
             # 한 번 성공한 배율은 앱이 즉시 적용한다. 같은 기준으로 다시 맞춰
             # 앵커가 두 번 흔들리지 않도록 기준 프레임을 바로 비운다.
+            self.reference = None
+        elif result is not None and result.get("permanent"):
+            # 이 기준으로는 성공할 수 없는 실패(해상도 변경·기준 특징점 부족 등).
+            # 재시도 예산을 낭비하지 않고 바로 기준을 비운다.
             self.reference = None
         elif self.attempts >= self.max_attempts:
             self.reference = None
@@ -137,20 +173,20 @@ class MinimapCalibrator:
         radius = int(round(float(circle.get("radius", 0))))
         cx, cy = int(round(float(circle.get("x", 0)))), int(round(float(circle.get("y", 0))))
         if radius < 32 or not (0 <= cx < frame_w and 0 <= cy < frame_h):
-            return _fail("미니맵 원이 유효하지 않음")
+            return _fail("미니맵 원이 유효하지 않음", permanent=True)
         x0, y0 = cx - radius, cy - radius
         x1, y1 = cx + radius, cy + radius
         if x0 < 0 or y0 < 0 or x1 > frame_w or y1 > frame_h:
-            return _fail("미니맵 원이 화면 밖으로 잘림")
+            return _fail("미니맵 원이 화면 밖으로 잘림", permanent=True)
         mini = frame_bgr[y0:y1, x0:x1]
         if mini.shape[0] != radius * 2 or mini.shape[1] != radius * 2:
-            return _fail("미니맵 크롭 크기 불일치")
+            return _fail("미니맵 크롭 크기 불일치", permanent=True)
 
         big = ref["frame"]
         bh, bw = big.shape[:2]
         if bh != frame_h or bw != frame_w:
             # 해상도가 바뀌면 큰 지도 affine도 다른 캡처 기준이므로 맞출 수 없다.
-            return _fail("해상도 변경으로 큰 지도 기준 사용 불가")
+            return _fail("해상도 변경으로 큰 지도 기준 사용 불가", permanent=True)
 
         player = ref.get("player")
         # 큰 지도 전체(수천 px)에서 특징점을 뽑으면 UI 글자·아이콘·바다가
@@ -208,15 +244,16 @@ class MinimapCalibrator:
         try:
             sift = cv2.SIFT_create(nfeatures=5000, contrastThreshold=0.008, edgeThreshold=12, sigma=1.6)
         except Exception as exc:  # pragma: no cover - OpenCV without SIFT
-            return _fail(f"SIFT 사용 불가: {type(exc).__name__}")
+            return _fail(f"SIFT 사용 불가: {type(exc).__name__}", permanent=True)
         k_big, d_big = sift.detectAndCompute(big_gray, big_mask)
         if d_big is None or len(k_big) < 30:
-            return _fail(f"큰 지도 특징점 부족 big={0 if d_big is None else len(k_big)}")
+            # 기준 프레임 자체에 특징점이 없으면 어떤 미니맵을 넣어도 실패한다.
+            return _fail(f"큰 지도 특징점 부족 big={0 if d_big is None else len(k_big)}", permanent=True)
         matcher = cv2.BFMatcher(cv2.NORM_L2)
 
         b = _linear_scale(ref["affine"])
         if not math.isfinite(b) or b <= 0:
-            return _fail("큰 지도 배율이 유효하지 않음")
+            return _fail("큰 지도 배율이 유효하지 않음", permanent=True)
 
         candidates: list[dict] = []
         reasons: list[str] = []
