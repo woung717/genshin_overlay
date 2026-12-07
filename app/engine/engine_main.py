@@ -105,7 +105,7 @@ class Engine:
         self.map_open = False
         self.last_location = None
         self.engine_hello_sent = False
-        self.engine_version = "0.2.0"
+        self.engine_version = "0.2.1"
         self.clients = set()
         self._fixture_iter = None
         self._capture_factory = capture_factory
@@ -132,6 +132,9 @@ class Engine:
         self._minimap_sig = None
         self._minimap_live = False
         self._minimap_resume_at = 0.0
+        # 절전 프리게이트 상태: 마지막 활성 프레임 시각과 절전 폴링 카운터.
+        self._active_at = 0.0
+        self._idle_polls = 0
 
     async def work(self, fn, *args):
         return await asyncio.get_running_loop().run_in_executor(self._worker, fn, *args)
@@ -212,6 +215,7 @@ class Engine:
         self._marker_retry_at = 0.0
         self._marker_retries = 0
         self._minimap_resume_at = 0.0
+        self._idle_polls = 0
 
     def _invalidate_view(self):
         # Keep map-open hysteresis, capture selection and local SIFT index.
@@ -395,7 +399,37 @@ class Engine:
         h, w = frame.shape[:2]
         excluded = [{"x": r["x"] * w, "y": r["y"] * h, "width": r["width"] * w, "height": r["height"] * h} for r in masks]
         isolated = self.source == "fixture" or bool(getattr(self.capture.provider, "isolated", False)) or bool(self.config.get("capture_excludes_overlay", False))
-        detection = self.detector.detect(frame, () if isolated else excluded)
+        exclusions_detect = () if isolated else excluded
+        now_mono = time.monotonic()
+        # 절전(딥 아이들): window 소스에서만. fixture는 결정적 셀프테스트 소스라 그대로 둔다.
+        deep = (self.source == "window" and not self.map_open
+                and getattr(self.detector, "has_lock", False)
+                and now_mono - self._active_at >= 2.0)
+        full_reason = "active"
+        if not deep:
+            self._idle_polls = 0
+        else:
+            self._idle_polls += 1
+            if self._idle_polls % 4 == 0:
+                full_reason = "periodic"       # 4폴링마다 안전망 전체 detect
+            elif self.detector.precheck(frame, exclusions_detect):
+                full_reason = "precheck"
+            else:
+                full_reason = None             # 저가 검사만으로 닫힘 유지
+        if full_reason is not None:
+            detection = self.detector.detect(frame, exclusions_detect)
+            if detection["map_open"] or full_reason == "precheck":
+                # 실제 열림 또는 precheck 힌트(오탐 포함) 후에는 0.25s 폴링으로 빠르게 수렴.
+                # 열림이 아니면 2초 후 다시 절전된다.
+                self._active_at = now_mono
+            if full_reason == "active" and detection["map_open"]:
+                self._active_at = now_mono
+        else:
+            # 스트릭/상태를 건드리지 않는 합성 닫힘 결과 — 이 프레임은 detect를 돌리지 않았다.
+            detection = {"map_open": False, "method": "template_anchors", "score": 0.0,
+                         "open_frames": self.detector.open_streak,
+                         "close_frames": self.detector.close_streak,
+                         "masked_regions": [], "evidence": {}}
         detected_at=time.perf_counter()
         packet={"window":window,"detection":detection,"location":None,"frame_size":[w,h],"captured_at":captured_at,
                 "timings":{"capture_ms":(capture_done-begun)*1000,"detect_ms":(detected_at-capture_done)*1000,"match_ms":0.}}
@@ -675,6 +709,19 @@ class Engine:
             return
         await self.set_status("tracking", f"map={mid} floor={msg['floor_id']} {msg['mode']} zoom={msg['zoom']:.2f} inliers={msg['inliers']}")
 
+    def _frame_interval(self) -> float:
+        """run_loop 폴링 간격. 화면 상태별로 간격을 정한다."""
+        if self.map_open:
+            # 큰 지도는 마커가 고정되는 정지 화면이라 기본 10fps로 충분하다.
+            return 1 / max(1, float(self.config.get("fps", 10)))
+        if self._minimap_live:
+            # 미니맵 이동 추적은 절전 폴링보다 빠른 10fps가 필요하다.
+            return .1
+        if (self.source == "window" and getattr(self.detector, "has_lock", False)
+                and time.monotonic() - self._active_at >= 2.0):
+            return 1.0
+        return .25
+
     async def run_loop(self):
         self.running = True
         while self.running:
@@ -686,14 +733,7 @@ class Engine:
                 await self.work(self._reset)
                 await self.set_status("failed", f"{type(e).__name__}: {e}")
             elapsed = time.monotonic() - start
-            if self.map_open:
-                interval = 1 / max(1, float(self.config.get("fps", 15)))
-            elif self._minimap_live:
-                # Walking with the minimap overlay needs a higher rate than idle polling.
-                interval = .1
-            else:
-                interval = .25
-            await asyncio.sleep(max(.001, interval - elapsed))
+            await asyncio.sleep(max(.001, self._frame_interval() - elapsed))
             self.fps = 1 / max(.001,time.monotonic()-start)
 
     async def close(self):

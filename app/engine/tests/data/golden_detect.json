@@ -1,0 +1,944 @@
+{
+  "meta": {
+    "description": "git HEAD detector의 detect 출력 골든. test_detect_differential.py가 작업 디렉터리 detector로 같은 코퍼스를 돌려 이 골든과 비교한다.",
+    "head_commit": "f1603c1c369c7f472b24740a39fd9d11c2b3fb1f",
+    "detector_source": "HEAD:app/engine/detector.py",
+    "detector_sha256": "04361a5823ea35f41f83293b5d1b17ddc10e011d812bb08d633ea6fb66ba4298",
+    "case_count": 31,
+    "generated_at": "2026-12-07T12:00:06",
+    "rounding": "score/좌표는 소수 3자리 반올림(플랫폼 부동소수 노이즈 방지)"
+  },
+  "cases": [
+    {
+      "id": "closed_01",
+      "note": "균일 닫힘 프레임 — close 스트릭 재현",
+      "map_open": false,
+      "method": "template_anchors",
+      "score": 0.0,
+      "open_frames": 0,
+      "close_frames": 1,
+      "masked_regions": [],
+      "evidence": {
+        "map_close": {
+          "score": 0.0
+        },
+        "map_gear": {
+          "score": 0.0
+        },
+        "map_gear_pad": {
+          "score": 0.0
+        },
+        "map_star": {
+          "score": 0.0
+        }
+      }
+    },
+    {
+      "id": "closed_02",
+      "note": "균일 닫힘 프레임 — close 스트릭 재현",
+      "map_open": false,
+      "method": "template_anchors",
+      "score": 0.0,
+      "open_frames": 0,
+      "close_frames": 2,
+      "masked_regions": [],
+      "evidence": {
+        "map_close": {
+          "score": 0.0
+        },
+        "map_gear": {
+          "score": 0.0
+        },
+        "map_gear_pad": {
+          "score": 0.0
+        },
+        "map_star": {
+          "score": 0.0
+        }
+      }
+    },
+    {
+      "id": "closed_03",
+      "note": "균일 닫힘 프레임 — close 스트릭 재현",
+      "map_open": false,
+      "method": "template_anchors",
+      "score": 0.0,
+      "open_frames": 0,
+      "close_frames": 3,
+      "masked_regions": [],
+      "evidence": {
+        "map_close": {
+          "score": 0.0
+        },
+        "map_gear": {
+          "score": 0.0
+        },
+        "map_gear_pad": {
+          "score": 0.0
+        },
+        "map_star": {
+          "score": 0.0
+        }
+      }
+    },
+    {
+      "id": "closed_04",
+      "note": "균일 닫힘 프레임 — close 스트릭 재현",
+      "map_open": false,
+      "method": "template_anchors",
+      "score": 0.0,
+      "open_frames": 0,
+      "close_frames": 4,
+      "masked_regions": [],
+      "evidence": {
+        "map_close": {
+          "score": 0.0
+        },
+        "map_gear": {
+          "score": 0.0
+        },
+        "map_gear_pad": {
+          "score": 0.0
+        },
+        "map_star": {
+          "score": 0.0
+        }
+      }
+    },
+    {
+      "id": "closed_05",
+      "note": "균일 닫힘 프레임 — close 스트릭 재현",
+      "map_open": false,
+      "method": "template_anchors",
+      "score": 0.0,
+      "open_frames": 0,
+      "close_frames": 5,
+      "masked_regions": [],
+      "evidence": {
+        "map_close": {
+          "score": 0.0
+        },
+        "map_gear": {
+          "score": 0.0
+        },
+        "map_gear_pad": {
+          "score": 0.0
+        },
+        "map_star": {
+          "score": 0.0
+        }
+      }
+    },
+    {
+      "id": "closed_06",
+      "note": "균일 닫힘 프레임 — close 스트릭 재현",
+      "map_open": false,
+      "method": "template_anchors",
+      "score": 0.0,
+      "open_frames": 0,
+      "close_frames": 6,
+      "masked_regions": [],
+      "evidence": {
+        "map_close": {
+          "score": 0.0
+        },
+        "map_gear": {
+          "score": 0.0
+        },
+        "map_gear_pad": {
+          "score": 0.0
+        },
+        "map_star": {
+          "score": 0.0
+        }
+      }
+    },
+    {
+      "id": "open_a_01",
+      "note": "표준 map_open 풀스윕 — 4프레임째 열림 확정",
+      "map_open": false,
+      "method": "template_close",
+      "score": 0.963,
+      "open_frames": 1,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1804.0,
+          "y": 648.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.963
+        },
+        "map_gear": {
+          "score": 0.989
+        }
+      }
+    },
+    {
+      "id": "open_a_02",
+      "note": "표준 map_open 풀스윕 — 4프레임째 열림 확정",
+      "map_open": false,
+      "method": "template_close",
+      "score": 0.963,
+      "open_frames": 2,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1804.0,
+          "y": 648.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.963
+        },
+        "map_gear": {
+          "score": 0.989
+        }
+      }
+    },
+    {
+      "id": "open_a_03",
+      "note": "표준 map_open 풀스윕 — 4프레임째 열림 확정",
+      "map_open": false,
+      "method": "template_close",
+      "score": 0.963,
+      "open_frames": 3,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1804.0,
+          "y": 648.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.963
+        },
+        "map_gear": {
+          "score": 0.989
+        }
+      }
+    },
+    {
+      "id": "open_a_04",
+      "note": "표준 map_open 풀스윕 — 4프레임째 열림 확정",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.963,
+      "open_frames": 4,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1804.0,
+          "y": 648.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.963
+        },
+        "map_gear": {
+          "score": 0.989
+        }
+      }
+    },
+    {
+      "id": "open_a_repeat_01",
+      "note": "같은 center 반복 — 잠금 빠른 길",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.963,
+      "open_frames": 5,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1804.0,
+          "y": 648.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.963
+        },
+        "map_gear": {
+          "score": 0.989
+        }
+      }
+    },
+    {
+      "id": "open_a_repeat_02",
+      "note": "같은 center 반복 — 잠금 빠른 길",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.963,
+      "open_frames": 6,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1804.0,
+          "y": 648.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.963
+        },
+        "map_gear": {
+          "score": 0.989
+        }
+      }
+    },
+    {
+      "id": "open_b_01",
+      "note": "center 이동 — 배경만 다른 빠른 길",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.966,
+      "open_frames": 7,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1804.0,
+          "y": 648.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.966
+        },
+        "map_gear": {
+          "score": 0.989
+        }
+      }
+    },
+    {
+      "id": "open_b_02",
+      "note": "center 이동 — 배경만 다른 빠른 길",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.966,
+      "open_frames": 8,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1804.0,
+          "y": 648.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.966
+        },
+        "map_gear": {
+          "score": 0.989
+        }
+      }
+    },
+    {
+      "id": "zoom16_01",
+      "note": "zoom 1.6 — 배경 스케일 변화",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.966,
+      "open_frames": 9,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1804.0,
+          "y": 648.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.966
+        },
+        "map_gear": {
+          "score": 0.975
+        }
+      }
+    },
+    {
+      "id": "zoom16_02",
+      "note": "zoom 1.6 — 배경 스케일 변화",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.966,
+      "open_frames": 10,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1804.0,
+          "y": 648.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.966
+        },
+        "map_gear": {
+          "score": 0.975
+        }
+      }
+    },
+    {
+      "id": "noise_01",
+      "note": "content=noise — 아틀라스 인식 불가, UI는 유지",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.964,
+      "open_frames": 11,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1804.0,
+          "y": 648.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.964
+        },
+        "map_gear": {
+          "score": 0.988
+        }
+      }
+    },
+    {
+      "id": "noise_02",
+      "note": "content=noise — 아틀라스 인식 불가, UI는 유지",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.964,
+      "open_frames": 12,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1804.0,
+          "y": 648.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.964
+        },
+        "map_gear": {
+          "score": 0.988
+        }
+      }
+    },
+    {
+      "id": "res2560_01",
+      "note": "2560×1440 — 스케일 집합 변화(다운스케일)",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.907,
+      "open_frames": 13,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 2227.0,
+          "y": 86.0,
+          "width": 29.0,
+          "height": 29.0
+        },
+        {
+          "x": 2406.0,
+          "y": 864.0,
+          "width": 45.0,
+          "height": 45.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.907
+        },
+        "map_gear": {
+          "score": 0.945
+        }
+      }
+    },
+    {
+      "id": "res2560_02",
+      "note": "2560×1440 — 스케일 집합 변화(다운스케일)",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.907,
+      "open_frames": 14,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 2227.0,
+          "y": 86.0,
+          "width": 29.0,
+          "height": 29.0
+        },
+        {
+          "x": 2406.0,
+          "y": 864.0,
+          "width": 45.0,
+          "height": 45.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.907
+        },
+        "map_gear": {
+          "score": 0.945
+        }
+      }
+    },
+    {
+      "id": "res1280_01",
+      "note": "1280×720 — 스케일 집합 변화(다운스케일 없음)",
+      "map_open": true,
+      "method": "template_close",
+      "score": 1.0,
+      "open_frames": 15,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1113.0,
+          "y": 43.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1203.0,
+          "y": 432.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 1.0
+        },
+        "map_gear": {
+          "score": 1.0
+        }
+      }
+    },
+    {
+      "id": "res1280_02",
+      "note": "1280×720 — 스케일 집합 변화(다운스케일 없음)",
+      "map_open": true,
+      "method": "template_close",
+      "score": 1.0,
+      "open_frames": 16,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1113.0,
+          "y": 43.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 1203.0,
+          "y": 432.0,
+          "width": 44.0,
+          "height": 44.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 1.0
+        },
+        "map_gear": {
+          "score": 1.0
+        }
+      }
+    },
+    {
+      "id": "world_01",
+      "note": "월드 뷰(UI 없음) — 지도 닫힘 실세계 시뮬레이션",
+      "map_open": true,
+      "method": "template_anchors",
+      "score": 0.649,
+      "open_frames": 0,
+      "close_frames": 1,
+      "masked_regions": [
+        {
+          "x": 676.0,
+          "y": 779.0,
+          "width": 22.0,
+          "height": 22.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.572
+        },
+        "map_gear": {
+          "score": 0.67
+        },
+        "map_gear_pad": {
+          "score": 0.787
+        },
+        "map_star": {
+          "score": 0.649
+        }
+      }
+    },
+    {
+      "id": "world_02",
+      "note": "월드 뷰(UI 없음) — 지도 닫힘 실세계 시뮬레이션",
+      "map_open": true,
+      "method": "template_anchors",
+      "score": 0.749,
+      "open_frames": 0,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 344.0,
+          "y": 534.0,
+          "width": 30.0,
+          "height": 30.0
+        },
+        {
+          "x": 354.0,
+          "y": 617.0,
+          "width": 22.0,
+          "height": 22.0
+        },
+        {
+          "x": 379.0,
+          "y": 997.0,
+          "width": 22.0,
+          "height": 22.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.596
+        },
+        "map_gear_pad": {
+          "score": 0.827
+        },
+        "map_gear": {
+          "score": 0.784
+        },
+        "map_star": {
+          "score": 0.749
+        }
+      }
+    },
+    {
+      "id": "world_03",
+      "note": "월드 뷰(UI 없음) — 지도 닫힘 실세계 시뮬레이션",
+      "map_open": true,
+      "method": "template_anchors",
+      "score": 0.66,
+      "open_frames": 0,
+      "close_frames": 1,
+      "masked_regions": [
+        {
+          "x": 1507.0,
+          "y": 577.0,
+          "width": 22.0,
+          "height": 22.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.66
+        },
+        "map_gear_pad": {
+          "score": 0.725
+        },
+        "map_gear": {
+          "score": 0.611
+        },
+        "map_star": {
+          "score": 0.655
+        }
+      }
+    },
+    {
+      "id": "drag_01",
+      "note": "np.roll 이동 프레임 — 잠금 스윕(재잠금)",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.822,
+      "open_frames": 1,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 104.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 604.0,
+          "y": 876.0,
+          "width": 30.0,
+          "height": 30.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.99
+        },
+        "map_gear_pad": {
+          "score": 0.822
+        }
+      }
+    },
+    {
+      "id": "drag_02",
+      "note": "np.roll 이동 프레임 — 잠금 스윕(재잠금)",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.822,
+      "open_frames": 2,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 104.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 604.0,
+          "y": 876.0,
+          "width": 30.0,
+          "height": 30.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.99
+        },
+        "map_gear_pad": {
+          "score": 0.822
+        }
+      }
+    },
+    {
+      "id": "uiscale_01",
+      "note": "UI 1.5배 확대 — 풀스윕 회복 경로",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.825,
+      "open_frames": 3,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 42.0,
+          "height": 42.0
+        },
+        {
+          "x": 304.0,
+          "y": 536.0,
+          "width": 30.0,
+          "height": 30.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.982
+        },
+        "map_gear_pad": {
+          "score": 0.825
+        }
+      }
+    },
+    {
+      "id": "uiscale_02",
+      "note": "UI 1.5배 확대 — 풀스윕 회복 경로",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.825,
+      "open_frames": 4,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 42.0,
+          "height": 42.0
+        },
+        {
+          "x": 304.0,
+          "y": 536.0,
+          "width": 30.0,
+          "height": 30.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.982
+        },
+        "map_gear_pad": {
+          "score": 0.825
+        }
+      }
+    },
+    {
+      "id": "excl_01",
+      "note": "gear 앵커 제외 사각형 — 커버리지 경로",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.825,
+      "open_frames": 5,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 604.0,
+          "y": 836.0,
+          "width": 30.0,
+          "height": 30.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.963
+        },
+        "map_gear_pad": {
+          "score": 0.825
+        }
+      }
+    },
+    {
+      "id": "excl_02",
+      "note": "gear 앵커 제외 사각형 — 커버리지 경로",
+      "map_open": true,
+      "method": "template_close",
+      "score": 0.825,
+      "open_frames": 6,
+      "close_frames": 0,
+      "masked_regions": [
+        {
+          "x": 1670.0,
+          "y": 64.0,
+          "width": 28.0,
+          "height": 28.0
+        },
+        {
+          "x": 604.0,
+          "y": 836.0,
+          "width": 30.0,
+          "height": 30.0
+        }
+      ],
+      "evidence": {
+        "map_close": {
+          "score": 0.963
+        },
+        "map_gear_pad": {
+          "score": 0.825
+        }
+      }
+    }
+  ]
+}

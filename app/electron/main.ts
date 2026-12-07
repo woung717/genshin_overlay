@@ -625,7 +625,8 @@ function currentEngineConfig() {
     },
     atlas_path: resolveDataPath('teyvat_full_map.png'),
     capture_source: currentSource,
-    fps: 30,
+    // fixture(셀프테스트 합성 프레임 재생)는 기존 30fps 케이던스를 유지하고 실사용 window만 10fps.
+    fps: currentSource === 'fixture' ? 30 : 10,
     settle_ms:20,
     fixture_dir: path.join(APP_ROOT, 'fixtures'),
     fixture_manifest: path.join(APP_ROOT, 'fixtures', process.argv.some(a => ['--selftest-input','--selftest-profiles','--selftest-profiles-restore'].includes(a)) ? 'input-manifest.json' : 'manifest.json'),
