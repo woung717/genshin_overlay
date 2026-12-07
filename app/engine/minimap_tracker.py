@@ -104,7 +104,25 @@ class MinimapTracker:
         self.lost = False
         self.visible = False
         self.warmup = 2
+        self.resume_grace = 0
         self.reason = ""
+
+    def resume(self) -> None:
+        """캡처 일시정지(게임 창 최소화) 뒤 추적을 같은 세션으로 재개한다.
+
+        최소화 동안 화면이 바뀌었더라도(검은 화면·로딩) 복귀 첫 프레임을
+        이전 프레임과 비교해 큰 이동으로 누적하지 않는다. 세션과 dx/dy는
+        그대로 두어 앱의 미니맵 앵커·마커가 재방문 없이 이어진다.
+        """
+        self.prev_gray = None
+        self.prev_shape = None
+        self.failures = 0
+        self.blank_frames = 0
+        self.warmup = 2
+        # 복귀 직후 검은 화면/로딩이 몇 프레임 끼어도 마커를 즉시 숨기지
+        # 않는다. 유효한 프레임이 오면 평소 추적으로 돌아간다.
+        self.resume_grace = 3
+        self.reason = "미니맵 추적 재개"
 
     def state(self, *, visible: bool | None = None, reason: str | None = None) -> dict:
         if visible is not None:
@@ -123,6 +141,11 @@ class MinimapTracker:
         }
 
     def _blank(self, reason: str) -> dict:
+        if self.resume_grace > 0:
+            # 최소화 복귀 직후의 짧은 검은 화면/로딩 프레임은 추적 공백으로
+            # 누적하지 않는다. 앱은 마지막 마커를 그대로 유지한다.
+            self.resume_grace -= 1
+            return self.state(visible=True, reason="미니맵 추적 재개 대기")
         self.blank_frames += 1
         if self.blank_frames >= MAX_BLANK_FRAMES:
             # 다시 나타난 미니맵은 이전과 다른 장소일 수 있으므로 재앵커 전까지
@@ -149,6 +172,7 @@ class MinimapTracker:
             self.prev_gray = None
             return self._blank("미니맵 화면 없음")
         self.blank_frames = 0
+        self.resume_grace = 0
 
         radius = size // 2
         mask = tracking_mask(radius)

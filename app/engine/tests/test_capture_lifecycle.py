@@ -83,7 +83,8 @@ class Socket:
 
 
 class Detector:
-    def reset(self): pass
+    def __init__(self): self.resets = 0
+    def reset(self): self.resets += 1
     def detect(self, *_): return {'map_open': True, 'method': 'template_close', 'score': 1., 'open_frames': 4, 'close_frames': 0, 'masked_regions': []}
 
 
@@ -151,7 +152,8 @@ def test_loss_and_recovery_clear_then_reopen_without_reselect(monkeypatch):
             await e.handle_command({'v':2,'type':'app.select_window','pid':101,'window_id':'window-1'}, s)
             await e.handle_command({'v':2,'type':'app.start_capture'}, s)
             await e.step(); assert e.last_location
-            p.items = [replace(p.state, active=False)]
+            # 창이 사라진 경우(window_lost)는 복귀 장소를 알 수 없으므로 초기화한다.
+            p.items = []
             await e.step(); assert e.last_location is None and not e.map_open
             p.items = [p.state]
             await e.step(); assert e.last_location and e.map_open
@@ -286,3 +288,109 @@ def test_isolated_capture_success_skips_composited(monkeypatch):
     assert image.shape==(100,200,3) and image[0,0].tolist()==[10,20,30]
     assert (r.scale_x,r.scale_y)==(1,1)
     assert cap.last_isolated_error is None
+
+
+@pytest.mark.parametrize('change, reason', [
+    ({'minimized': True}, 'minimized'),
+    ({'active': False}, 'inactive'),
+    ({'visible': False}, 'not_visible'),
+])
+def test_transient_capture_loss_preserves_map_and_minimap_state_and_resumes_immediately(monkeypatch, change, reason):
+    """최소화·비활성·창 숨김은 상태 초기화가 아니라 일시정지다.
+
+    복귀 첫 프레임에서 큰 지도 열림 상태·마커 위치·미니맵 추적/보정 기준이
+    그대로 이어져 4프레임 재인식이나 큰 지도 재방문 없이 즉시 표시된다.
+    """
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE', raising=False)
+    async def case():
+        e, s, p, _ = prepared_engine()
+        try:
+            await e.handle_command({'v':2,'type':'app.select_window','pid':101,'window_id':'window-1'}, s)
+            await e.handle_command({'v':2,'type':'app.start_capture'}, s)
+            await e.step()
+            assert e.map_open and e.last_location
+            # 앱이 바로 이어 쓸 미니맵/보정 상태를 만들어 둔다.
+            e.minimap.dx, e.minimap.dy = 12.5, -4.0
+            e.minimap.session = 7
+            e.minimap.visible = True
+            e.minimap.prev_gray = np.zeros((8, 8), np.uint8)
+            e.minimap_calibrator.reference = {'sentinel': 'map-frame'}
+            detector_resets = e.detector.resets
+            before = list(s.messages)
+
+            p.items = [replace(p.state, **change)]
+            await e.step()
+            assert e._suspended and e.map_open and e.last_location is not None
+            assert e.minimap_calibrator.reference == {'sentinel': 'map-frame'}
+            assert e.minimap.dx == 12.5 and e.minimap.dy == -4.0
+            assert any(m.get('type') == 'engine.game_window' and m.get('reason') == reason
+                       and m.get('ok') is False for m in s.messages[len(before):])
+            # 일시정지 동안 '지도 닫힘' 검출을 방송하지 않는다.
+            assert not any(m.get('type') == 'engine.detection' for m in s.messages[len(before):])
+
+            before = list(s.messages)
+            p.items = [p.state]
+            await e.step()
+            assert not e._suspended and e.map_open and e.last_location is not None
+            assert e.minimap_calibrator.reference == {'sentinel': 'map-frame'}
+            resumed = s.messages[len(before):]
+            # 창 메시지와 검출 상태를 강제로 다시 보내 앱이 즉시 오버레이를 켠다.
+            assert any(m.get('type') == 'engine.game_window' and m.get('ok') is True for m in resumed)
+            assert any(m.get('type') == 'engine.detection' and m.get('map_open') is True for m in resumed)
+            assert e.detector.resets == detector_resets
+        finally: await e.close()
+    asyncio.run(case())
+
+
+def test_window_loss_still_resets_and_clears_state(monkeypatch):
+    """창이 사라진 경우(window_lost)는 기존처럼 초기화한다."""
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE', raising=False)
+    async def case():
+        e, s, p, _ = prepared_engine()
+        try:
+            await e.handle_command({'v':2,'type':'app.select_window','pid':101,'window_id':'window-1'}, s)
+            await e.handle_command({'v':2,'type':'app.start_capture'}, s)
+            await e.step()
+            e.minimap_calibrator.reference = {'sentinel': 'map-frame'}
+            p.items = []
+            await e.step()
+            assert not e._suspended and not e.map_open and e.last_location is None
+            assert e.minimap_calibrator.reference is None
+            assert any(m.get('type') == 'engine.game_window' and m.get('reason') == 'window_lost'
+                       for m in s.messages)
+        finally: await e.close()
+    asyncio.run(case())
+
+
+def test_minimize_preserves_minimap_calibration_when_big_map_is_closed(monkeypatch):
+    """미니맵 추적 중 최소화해도 자동 보정 기준을 지우지 않는다(재방문 불필요)."""
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE', raising=False)
+    async def case():
+        e, s, p, _ = prepared_engine()
+        try:
+            await e.handle_command({'v':2,'type':'app.select_window','pid':101,'window_id':'window-1'}, s)
+            await e.handle_command({'v':2,'type':'app.start_capture'}, s)
+            await e.step()
+            # 큰 지도가 닫혀 미니맵 추적 중인 상태를 흉내 낸다.
+            e.map_open = False
+            e.last_location = None
+            e.detector.detect = lambda *_a, **_k: {
+                'map_open': False, 'method': 'template_anchors', 'score': 0.,
+                'open_frames': 0, 'close_frames': 0, 'masked_regions': [],
+            }
+            e.minimap.dx, e.minimap.dy = 31.0, -7.0
+            e.minimap.session = 9
+            e.minimap.visible = True
+            e.minimap_calibrator.reference = {'sentinel': 'minimap-reference'}
+            p.items = [replace(p.state, minimized=True)]
+            await e.step()
+            assert e._suspended
+            assert e.minimap_calibrator.reference == {'sentinel': 'minimap-reference'}
+            assert (e.minimap.dx, e.minimap.dy, e.minimap.session) == (31.0, -7.0, 9)
+            p.items = [p.state]
+            await e.step()
+            assert not e._suspended
+            assert e.minimap_calibrator.reference == {'sentinel': 'minimap-reference'}
+            assert (e.minimap.dx, e.minimap.dy, e.minimap.session) == (31.0, -7.0, 9)
+        finally: await e.close()
+    asyncio.run(case())

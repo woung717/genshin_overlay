@@ -93,6 +93,8 @@ let gameWindowReady = false;
 /** 게임 창이 화면에 보이는가(다른 앱이 활성화돼도 캡처는 계속된다). */
 let gameWindowVisible = false;
 let gameWindowActive = false;
+/** 최소화·숨김으로 캡처가 멈춘 동안 지도/미니맵 상태를 보존 중인가. */
+let gameWindowSuspended = false;
 let mapOpen = false;
 let mapLocated = false;
 let gamePanelRect: Exclusion | null = null;
@@ -854,6 +856,7 @@ function logMinimapDiagnostic(reason: string): void {
 }
 
 function resetMinimapState(): void {
+  gameWindowSuspended = false;
   minimapAnchor = null;
   minimapAnchorSource = null;
   minimapAutoStatus = minimapSettingsCache?.auto === false ? { state: 'off' } : { state: 'idle' };
@@ -1206,7 +1209,45 @@ function handleGameWindow(msg: GameWindowMessage): void {
     }
     // Static poses are cached: a DIP/Retina change still needs reprojection.
     if(geometryChanged && !rasterChanged && mapLocated && latestLocation)handleLocation(latestLocation);
+    // 최소화·비활성에서 돌아온 첫 준비 프레임: 엔진의 새 검출(4프레임)을
+    // 기다리지 않고 보존한 큰 지도/미니맵 포즈로 즉시 다시 표시한다.
+    if (gameWindowSuspended && gameWindowReady) {
+      gameWindowSuspended = false;
+      if (mapOpen) {
+        showOverlay();
+        pushMarkers(false);
+        log(db, 'info', 'capture', '게임 창 복귀 · 보존한 지도 화면 즉시 표시');
+      } else if (minimapDataActive()) {
+        showOverlay();
+        pushMarkers(false);
+        log(db, 'info', 'capture', '게임 창 복귀 · 보존한 미니맵 마커 즉시 표시');
+      } else {
+        hideOverlay();
+      }
+      broadcastMinimapState();
+      logMinimapDiagnostic('game-window-resumed');
+    }
   } else {
+    // 최소화·비활성·화면 숨김은 곧 복귀할 수 있는 일시정지다. 지도 열림
+    // 상태와 마커/미니맵 앵커·추적값을 지우지 않고 오버레이만 숨긴다.
+    // 복귀하면 위의 game-window-resumed 경로가 캐시된 포즈를 즉시 표시한다.
+    const transient = startRequested && selectedGameProcessAlive()
+      && (msg.minimized || ['minimized', 'not_visible', 'inactive', 'empty_rect'].includes(msg.reason ?? ''));
+    if (transient) {
+      if (!gameWindowSuspended) {
+        gameWindowSuspended = true;
+        log(db, 'info', 'capture', `게임 창 일시정지(${msg.reason ?? (msg.minimized ? 'minimized' : 'not_visible')}) · 지도/미니맵 상태 유지`);
+        logMinimapDiagnostic('game-window-suspended');
+      }
+      gameWindowReady = false;
+      gameWindowVisible = false;
+      gameWindowActive = false;
+      hideOverlay();
+      broadcast('game_window', { ok: false, rect: geo?.rect ?? null, reason: msg.reason,
+        minimized: msg.minimized, visible: msg.visible, active: msg.active, title: msg.window_title });
+      return;
+    }
+    gameWindowSuspended = false;
     // 설정 창이 게임을 완전히 가리면 macOS가 게임 창을 not_visible/window_lost로
     // 보고할 수 있다. 이때 앵커를 지우면 배율 보정 자체가 불가능하므로,
     // 게임 프로세스가 살아 있으면 마지막 앵커를 유지한다(설정 창 포커스는

@@ -118,3 +118,38 @@ def test_repeated_flow_failures_eventually_mark_tracking_lost():
     for _ in range(MAX_FAILURES):
         state = tracker.step(_frame_with_texture(texture, 0, 0))
     assert state.get("lost") is True
+
+
+def test_resume_after_minimize_keeps_anchor_and_rebases_tracking_frame():
+    """최소화 복귀 첫 프레임은 이전 화면과 비교하지 않고 같은 세션으로 잇는다."""
+    texture = _texture()
+    tracker = MinimapTracker()
+    for _ in range(3):
+        tracker.step(_frame_with_texture(texture, 0, 0))
+    tracker.step(_frame_with_texture(texture, 6, -4))
+    dx, dy, session = tracker.dx, tracker.dy, tracker.session
+    assert tracker.prev_gray is not None
+
+    tracker.resume()
+    assert tracker.session == session
+    assert tracker.dx == pytest.approx(dx) and tracker.dy == pytest.approx(dy)
+    assert tracker.prev_gray is None
+
+    # 복귀 직후 화면이 크게 바뀌어도(로딩/검은 화면) 점프로 누적하지 않는다.
+    state = tracker.step(_frame_with_texture(texture, 240, -180))
+    assert state["visible"] is True and state["lost"] is False
+    assert state["dx"] == pytest.approx(dx, abs=.01) and state["dy"] == pytest.approx(dy, abs=.01)
+    assert tracker.session == session
+
+
+def test_resume_tolerates_brief_black_frames_without_hiding_markers():
+    """복귀 직후 검은 화면 몇 프레임은 마커를 숨기지 않는다."""
+    tracker = MinimapTracker()
+    tracker.visible = True
+    tracker.resume()
+    for _ in range(3):
+        state = tracker.step(np.zeros((1080, 1920, 3), np.uint8))
+        assert state["visible"] is True and state["lost"] is False
+    # 유예가 끝난 뒤에도 계속 검은 화면이면 평소처럼 숨긴다.
+    state = tracker.step(np.zeros((1080, 1920, 3), np.uint8))
+    assert state["visible"] is False and state["lost"] is False

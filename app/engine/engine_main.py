@@ -105,7 +105,7 @@ class Engine:
         self.map_open = False
         self.last_location = None
         self.engine_hello_sent = False
-        self.engine_version = "0.2.2"
+        self.engine_version = "0.2.3"
         self.clients = set()
         self._fixture_iter = None
         self._capture_factory = capture_factory
@@ -138,6 +138,11 @@ class Engine:
         # 절전 프리게이트 상태: 마지막 활성 프레임 시각과 절전 폴링 카운터.
         self._active_at = 0.0
         self._idle_polls = 0
+        # 게임 창 최소화/숨김처럼 곧 돌아올 수 있는 캡처 공백. 이때는 검출기
+        # 스트릭·스케일 잠금·미니맵 추적/보정 기준을 지우지 않고, 복귀 첫
+        # 프레임에서 같은 세션으로 이어서 마커가 즉시 다시 보이게 한다.
+        self._suspended = False
+        self._suspended_reason = ""
 
     async def work(self, fn, *args):
         return await asyncio.get_running_loop().run_in_executor(self._worker, fn, *args)
@@ -219,6 +224,55 @@ class Engine:
         self._marker_retries = 0
         self._minimap_resume_at = 0.0
         self._idle_polls = 0
+        self._suspended = False
+        self._suspended_reason = ""
+
+    @staticmethod
+    def _unavailable_reason(state):
+        try:
+            return str(state.message().get("reason") or "")
+        except Exception:
+            return str(getattr(state, "reason", "") or "")
+
+    def _transient_capture_loss(self, state):
+        """곧 복귀할 수 있는 캡처 공백인가(최소화·비활성·창 숨김).
+
+        창이 사라졌거나(window_lost) 캡처 자체가 실패한 경우는 다른 창/장소일
+        수 있으므로 기존처럼 상태를 지운다. 최소화는 Windows에서 'minimized',
+        macOS에서 화면 목록에서 빠져 'not_visible', 다른 앱을 띄운 경우는
+        'inactive'로 보고된다. 어느 쪽이든 게임 화면 자체는 그대로이므로
+        검출기·미니맵 상태를 보존하면 복귀 첫 프레임에서 즉시 이어진다.
+        """
+        if bool(getattr(state, "minimized", False)):
+            return True
+        return self._unavailable_reason(state) in ("minimized", "not_visible", "inactive", "empty_rect")
+
+    def _suspend_capture(self, state):
+        """일시적 캡처 공백 동안 인식 상태를 보존한다."""
+        reason = self._unavailable_reason(state) or "창 숨김"
+        if not self._suspended:
+            self._suspended = True
+            self._suspended_reason = reason
+            # 복귀 감지를 10fps로 유지한다. map_open/미니맵 상태가 보존되므로
+            # 다시 열린 첫 프레임에서 즉시 기존 세션으로 이어진다.
+            self._minimap_live = False
+            log(f"capture suspended: {reason} · 지도/미니맵 상태 유지")
+        return {"unavailable": state.message(), "suspended": True}
+
+    def _resume_capture(self):
+        """최소화에서 돌아온 첫 성공 프레임. 누적 상태는 그대로 둔다."""
+        if not self._suspended:
+            return False
+        self._suspended = False
+        self._suspended_reason = ""
+        if not self.map_open:
+            # 최소화 동안 화면이 바뀌었더라도(검은 화면·로딩) 이를 큰 이동으로
+            # 누적하지 않는다. dx/dy와 세션은 유지해 앱의 앵커가 그대로 이어진다.
+            self.minimap.resume()
+        self._active_at = time.monotonic()
+        self._idle_polls = 0
+        log("capture resumed: 지도/미니맵 상태 유지")
+        return True
 
     def _invalidate_view(self):
         # Keep map-open hysteresis, capture selection and local SIFT index.
@@ -233,6 +287,8 @@ class Engine:
         self.map_open = False
         self.last_location = None
         self._panel_sig = None
+        self._suspended = False
+        self._suspended_reason = ""
         self.minimap.reset()
         self.minimap_calibrator.clear()
         self._minimap_sig = None
@@ -374,6 +430,7 @@ class Engine:
     def _process(self, masks, floor_hint, surface_only):
         begun=time.perf_counter()
         captured_at=time.time()*1000
+        resumed = False
         if self.source == "fixture":
             try:
                 entry = next(self._fixture_iter)
@@ -392,7 +449,10 @@ class Engine:
                     if preview:
                         window["preview"] = preview
                         window["preview_at"] = int(time.time() * 1000)
+                resumed = self._resume_capture()
             except CaptureUnavailable as e:
+                if self._transient_capture_loss(e.state):
+                    return self._suspend_capture(e.state)
                 self._reset()
                 return {"unavailable": e.state.message()}
         capture_done=time.perf_counter()
@@ -435,7 +495,7 @@ class Engine:
                          "masked_regions": [], "evidence": {}}
         detected_at=time.perf_counter()
         packet={"window":window,"detection":detection,"location":None,"frame_size":[w,h],"captured_at":captured_at,
-                "timings":{"capture_ms":(capture_done-begun)*1000,"detect_ms":(detected_at-capture_done)*1000,"match_ms":0.}}
+                "resumed": resumed, "timings":{"capture_ms":(capture_done-begun)*1000,"detect_ms":(detected_at-capture_done)*1000,"match_ms":0.}}
         if detection["map_open"] and not self.map_open:
             # 새 큰 지도 세션. 이전 세션의 기준 프레임으로 미니맵을 보정하지 않는다.
             self.minimap_calibrator.clear()
@@ -556,6 +616,8 @@ class Engine:
                 latest_window=self.capture.state.message()
                 latest_window["capture_width"],latest_window["capture_height"]=latest.shape[1],latest.shape[0]
             except CaptureUnavailable as e:
+                if self._transient_capture_loss(e.state):
+                    return self._suspend_capture(e.state)
                 self._reset();return {"unavailable":e.state.message()}
             lh,lw=latest.shape[:2]
             latest_excluded=[{"x":r["x"]*lw,"y":r["y"]*lh,"width":r["width"]*lw,"height":r["height"]*lh} for r in masks]
@@ -621,6 +683,12 @@ class Engine:
             await self.set_status("idle", "fixture 종료"); return
         if "unavailable" in packet:
             await self.broadcast(packet["unavailable"])
+            if packet.get("suspended"):
+                # 최소화/숨김은 곧 돌아올 수 있는 공백이다. 검출기·미니맵
+                # 기준을 지우지 않아 복귀 즉시 같은 세션으로 이어진다.
+                reason = packet["unavailable"].get("reason") or self._suspended_reason or "게임 창 비활성"
+                await self.set_status("idle", f"{reason} · 인식 상태 유지")
+                return
             if self.map_open or self.last_location:
                 await self.invalidate(packet["unavailable"]["reason"] or "window_unavailable")
             await self.set_status("idle", packet["unavailable"]["reason"] or "게임 창 비활성")
@@ -629,10 +697,13 @@ class Engine:
         self.last_frame_at = int(time.time() * 1000)
         self.frame_size = packet.get("frame_size", [0, 0])
         self.last_detection_score = float(packet["detection"].get("score", 0))
+        resume = bool(packet.get("resumed"))
         window = packet.get("window")
         if window:
             key = json.dumps(window, sort_keys=True)
-            if key != self._last_window or time.monotonic() - self._last_window_at >= .25:
+            # 복귀 첫 창 메시지는 키가 최소화 전과 같아도 반드시 보낸다.
+            # 앱이 '최소화됨' 상태에 머물다 오버레이를 늦게 다시 켜지 않게 한다.
+            if resume or key != self._last_window or time.monotonic() - self._last_window_at >= .25:
                 self._last_window, self._last_window_at = key, time.monotonic()
                 await self.broadcast(window)
         if generation != self.generation or not self.capture_enabled:
@@ -641,7 +712,7 @@ class Engine:
         det = packet["detection"]
         frame_w, frame_h = packet.get("frame_size", [0, 0])
         panel_sig = panel_signature(det.get("masked_regions", []), frame_w, frame_h)
-        if det["map_open"] != self.map_open or panel_sig != self._panel_sig:
+        if det["map_open"] != self.map_open or panel_sig != self._panel_sig or resume:
             was_open = self.map_open
             self.map_open = det["map_open"]
             self._panel_sig = panel_sig
@@ -655,7 +726,7 @@ class Engine:
         if mm:
             calibration = mm.get("calibration")
             sig = (self.minimap.session, mm["visible"], mm["lost"], round(mm["dx"], 1), round(mm["dy"], 1), mm.get("reason"), bool(calibration))
-            if sig != self._minimap_sig:
+            if sig != self._minimap_sig or resume:
                 self._minimap_sig = sig
                 await self.broadcast(self.minimap_message(
                     visible=mm["visible"], lost=mm["lost"], circle=mm["circle"],
@@ -714,6 +785,10 @@ class Engine:
 
     def _frame_interval(self) -> float:
         """run_loop 폴링 간격. 화면 상태별로 간격을 정한다."""
+        if self._suspended:
+            # 최소화 중에도 10fps로 창 상태를 확인해 복귀를 빠르게 감지한다.
+            # 캡처 실패는 프레임 처리 없이 즉시 반환하므로 비용이 작다.
+            return .1
         if self.map_open:
             # 큰 지도는 마커가 고정되는 정지 화면이라 기본 10fps로 충분하다.
             return 1 / max(1, float(self.config.get("fps", 10)))

@@ -198,3 +198,17 @@ def test_frame_interval_follows_state_and_fixture_stays_fast():
         assert e._frame_interval() == .25            # fixture는 절전 폴링 없음
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_suspended_capture_polls_fast_for_immediate_resume():
+    e = Engine()
+    e.detector = SpyDetector(has_lock=True)
+    e.source = "window"
+    e.config = {"fps": 10}
+    try:
+        e.map_open = True
+        e._minimap_live = False
+        e._suspended = True
+        assert e._frame_interval() == .1   # 최소화 중에도 복귀를 10fps로 감지
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
