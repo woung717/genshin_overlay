@@ -105,7 +105,7 @@ class Engine:
         self.map_open = False
         self.last_location = None
         self.engine_hello_sent = False
-        self.engine_version = "0.2.1"
+        self.engine_version = "0.2.2"
         self.clients = set()
         self._fixture_iter = None
         self._capture_factory = capture_factory

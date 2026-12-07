@@ -52,10 +52,19 @@ class MapUiDetector:
         self.open_frames_required, self.close_frames_required = 4, 5
         self.open_score_required, self.close_score_required = 0.78, 0.68
         self.open_streak = self.close_streak = 0
+        # 두 임계 사이(close<=score<open)의 판정은 열림도 닫힘도 아니다. 이 상태가
+        # 잠깐이면 상태를 유지하지만, 지속되면 닫힘 지지로 인정한다. 실제 지도
+        # 화면의 정지 점수는 열림 임계를 넘으므로 중간대가 길게 이어지면 닫힌
+        # 것이다(월드 HUD 아이콘 오탐이 점수를 두 임계 사이에 걸치게 하는 경우가
+        # 있다 — 이 지속 규칙이 없으면 닫힘이 영원히 확정되지 않는다).
+        self.neutral_streak = 0
+        self.neutral_frames_required = 6  # 실사용 지도 폴링(10fps) 기준 약 0.6초
         self.is_open = False
         self.templates = self.bases  # compatibility: immutable base grayscale templates
         self._scaled = {}
         self._hits = {}
+        # 앵커별 마지막 확정 스케일(캐시 히트 경로에서도 잠금 재료로 쓴다).
+        self._hit_scales = {}
         self._last_scores = {}
         # 스케일 잠금: 직전 프레임에서 확정된 큰지도 UI 앵커의 (축소 w, h, 스케일값).
         # reset()이 지우지 않는다 — 지도 닫힘·열림 사이에 유지되어야 절전이 성립하고,
@@ -82,9 +91,10 @@ class MapUiDetector:
 
     def reset(self):
         # 잠금(self._lock)은 스트릭 상태와 별개로 유지한다.
-        self.open_streak = self.close_streak = 0
+        self.open_streak = self.close_streak = self.neutral_streak = 0
         self.is_open = False
         self._hits.clear()
+        self._hit_scales.clear()
         self._last_scores.clear()
 
     def configure(self, tracker):
@@ -241,6 +251,11 @@ class MapUiDetector:
                     _, value, _, loc = cv2.minMaxLoc(response)
                     if value >= self.open_score_required:
                         evidence[name] = {"score": float(value), "rect": {"x": round((bx0 + loc[0]) / down), "y": round((by0 + loc[1]) / down), "width": round(tw / down), "height": round(th / down)}}
+                        # 캐시 히트도 같은 앵커 증거다. 잠금 북키핑을 건너뛰면
+                        # 안정된 지도 화면에서 잠금이 영원히 갱신되지 않는다.
+                        s_hit = self._hit_scales.get(name)
+                        if s_hit is not None and value > lock_score:
+                            lock_score, lock_scale = float(value), s_hit
                         continue
             # Template assets use a 1080p reference. Include 1x as well so
             # user-selected game UI scale and nominal-resolution mac captures work.
@@ -272,6 +287,7 @@ class MapUiDetector:
                         best_scale = s
                         rect = {"x": round((x0 + loc[0]) / down), "y": round((y0 + loc[1]) / down), "width": round(tw / down), "height": round(th / down)}
                         self._hits[name] = (w, h, x0 + loc[0], y0 + loc[1], tw, th)
+                        self._hit_scales[name] = s
                 if near and gi == 0 and best >= max(self.open_score_required, self._lock_confirm_score):
                     break  # 잠금 부분집합에서 강한 일치 확정: 나머지 스케일 생략
             evidence[name] = {"score": best, "rect": rect}
@@ -325,10 +341,7 @@ class MapUiDetector:
         # 스케일. 반전 글리프는 패널 몸체가 함께 확인됐을 때만 잠금 재료로 쓴다 —
         # 월드 지형의 반전 오탐이 잠금을 오염시키면 닫힘 프레임의 부분집합 스윕이
         # 참 스케일을 놓치기 때문이다. 잠금은 reset()이 지우지 않는다.
-        if lock_scale is not None:
-            self._lock = (w, h, lock_scale)
-        elif panel_rect is not None and inv_close >= self.close_score_required and inv_scale is not None:
-            self._lock = (w, h, inv_scale)
+        self._update_lock(lock_scale, panel_rect, inv_close, inv_scale, w, h)
         return {"map_open": self.is_open, "method": method,
                 "score": float(score), "open_frames": self.open_streak, "close_frames": self.close_streak,
                 "masked_regions": rects, "evidence": evidence}
@@ -381,12 +394,32 @@ class MapUiDetector:
 
     def _update_streaks(self, score):
         if score >= self.open_score_required:
-            self.open_streak += 1; self.close_streak = 0
+            self.open_streak += 1; self.close_streak = 0; self.neutral_streak = 0
         elif score < self.close_score_required:
-            self.close_streak += 1; self.open_streak = 0
+            self.close_streak += 1; self.open_streak = 0; self.neutral_streak = 0
         else:
-            self.open_streak = self.close_streak = 0  # consecutive means consecutive
+            # 중간대: 열림 확정은 아니지만 이 상태가 지속되면 닫힘 지지로 인정한다.
+            # 잠깐(애니메이션·패널 전환)은 기존처럼 상태를 유지한다.
+            self.open_streak = 0
+            self.neutral_streak += 1
+            if self.neutral_streak >= self.neutral_frames_required:
+                self.close_streak += 1
         if not self.is_open and self.open_streak >= self.open_frames_required:
             self.is_open = True
         elif self.is_open and self.close_streak >= self.close_frames_required:
             self.is_open = False
+
+    def _update_lock(self, lock_scale, panel_rect, inv_close, inv_scale, w, h):
+        """확정된 지도 열림 프레임에서만 스케일 잠금을 갱신한다.
+
+        닫힘(월드) 프레임의 단일 앵커 오탐이 잠금을 다른 스케일로 바꾸면,
+        precheck가 잠금 주변 스케일만 검사하므로 진짜 지도 열림 앵커 스케일을
+        놓쳐 열림 감지가 지연된다. 이번 프레임이 열림 지지를 한 경우
+        (open_streak>0)에만 갱신해야 닫힘 히스테리시스 도중의 오탐도 걸러진다.
+        """
+        if not self.is_open or self.open_streak <= 0:
+            return
+        if lock_scale is not None:
+            self._lock = (w, h, lock_scale)
+        elif panel_rect is not None and inv_close >= self.close_score_required and inv_scale is not None:
+            self._lock = (w, h, inv_scale)

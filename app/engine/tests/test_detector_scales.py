@@ -196,3 +196,49 @@ def test_precheck_is_cheap(match_calls):
     assert det.precheck(frame)
     # 잠금 스케일 ±1(총 ≤3스케일) × 정방향·반전 밴드
     assert match_calls.count <= 6
+
+
+@requires
+def test_neutral_band_close_requires_persistence():
+    """중간대(0.68~0.78) 점수가 지속되면 닫힘으로 확정된다.
+
+    월드 HUD 아이콘 오탐이 점수를 두 임계 사이에 걸치게 하면, 기존 '양쪽 스트릭
+    리셋' 규칙에서는 닫힘이 영원히 확정되지 않아 지도가 열린 채로 남았다(배너
+    고정·미니맵 비활성). 짧은 중간대는 기존처럼 상태를 유지해야 한다.
+    """
+    det = MapUiDetector(TEMPLATES)
+    for _ in range(det.open_frames_required):
+        det._update_streaks(0.9)
+    assert det.is_open
+    # 잠깐의 중간대(문턱 미만)는 상태 유지, 닫힘 지지 없음.
+    for _ in range(det.neutral_frames_required - 1):
+        det._update_streaks(0.75)
+    assert det.is_open and det.close_streak == 0
+    # 열림 지지가 한 프레임 끼면 중간대 누적은 리셋된다.
+    det._update_streaks(0.75)
+    assert det.close_streak == 1  # 문턱 도달 프레임이 닫힘 지지 1회
+    det._update_streaks(0.9)
+    assert det.neutral_streak == 0 and det.close_streak == 0 and det.is_open
+    # 중간대가 계속되면 neutral 문턱 이후 매 프레임 닫힘 지지가 쌓여 닫힌다.
+    for _ in range(det.neutral_frames_required + det.close_frames_required):
+        det._update_streaks(0.75)
+    assert not det.is_open
+
+
+@requires
+def test_lock_updates_only_when_map_confirmed_open():
+    """닫힘(월드) 프레임의 단일 앵커 오탐은 스케일 잠금을 오염시키지 않는다."""
+    det = MapUiDetector(TEMPLATES)
+    assert det._lock is None
+    # 월드 프레임 오탐(열림 미확정) → 잠금 생성 금지.
+    det._update_lock(0.463, None, 0.0, None, 1600, 1000)
+    assert det._lock is None
+    # 지도 열림 확정 프레임 → 실제 앵커 스케일로 잠금.
+    for _ in range(det.open_frames_required):
+        det._update_streaks(0.9)
+    det._update_lock(0.926, None, 0.0, None, 1600, 1000)
+    assert det._lock == (1600, 1000, 0.926)
+    # 닫힘 전환 중 오탐은 기존 잠금을 바꾸지 않는다.
+    det._update_streaks(0.60)
+    det._update_lock(0.463, None, 0.0, None, 1600, 1000)
+    assert det._lock == (1600, 1000, 0.926)
