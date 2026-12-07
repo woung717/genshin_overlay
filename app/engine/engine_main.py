@@ -143,6 +143,8 @@ class Engine:
         # 프레임에서 같은 세션으로 이어서 마커가 즉시 다시 보이게 한다.
         self._suspended = False
         self._suspended_reason = ""
+        # 복귀 직후 검은/로딩 프레임을 지도 닫힘으로 확정하지 않는 유예.
+        self._resume_open_hold_until = 0.0
 
     async def work(self, fn, *args):
         return await asyncio.get_running_loop().run_in_executor(self._worker, fn, *args)
@@ -226,6 +228,7 @@ class Engine:
         self._idle_polls = 0
         self._suspended = False
         self._suspended_reason = ""
+        self._resume_open_hold_until = 0.0
 
     @staticmethod
     def _unavailable_reason(state):
@@ -246,6 +249,18 @@ class Engine:
         if bool(getattr(state, "minimized", False)):
             return True
         return self._unavailable_reason(state) in ("minimized", "not_visible", "inactive", "empty_rect")
+
+    def _keep_suspended_on_capture_error(self, state):
+        """이미 일시정지 중이면 복귀 중 캡처 오류(빈 프레임 등)도 상태를 지우지 않는다.
+
+        최소화에서 돌아온 직후 PrintWindow가 한두 프레임 검은 화면을 돌려주는
+        경우가 있다. 이를 창 소실로 오인해 검출기·미니맵 기준을 초기화하면
+        지도가 잠깐 닫혔다 다시 열린 것처럼 마커가 깜빡인다.
+        """
+        if self._transient_capture_loss(state):
+            return True
+        return ((self._suspended or time.monotonic() < self._resume_open_hold_until)
+                and self._unavailable_reason(state).startswith("capture_failed"))
 
     def _suspend_capture(self, state):
         """일시적 캡처 공백 동안 인식 상태를 보존한다."""
@@ -271,6 +286,7 @@ class Engine:
             self.minimap.resume()
         self._active_at = time.monotonic()
         self._idle_polls = 0
+        self._resume_open_hold_until = time.monotonic() + 1.0
         log("capture resumed: 지도/미니맵 상태 유지")
         return True
 
@@ -289,6 +305,7 @@ class Engine:
         self._panel_sig = None
         self._suspended = False
         self._suspended_reason = ""
+        self._resume_open_hold_until = 0.0
         self.minimap.reset()
         self.minimap_calibrator.clear()
         self._minimap_sig = None
@@ -451,7 +468,7 @@ class Engine:
                         window["preview_at"] = int(time.time() * 1000)
                 resumed = self._resume_capture()
             except CaptureUnavailable as e:
-                if self._transient_capture_loss(e.state):
+                if self._keep_suspended_on_capture_error(e.state):
                     return self._suspend_capture(e.state)
                 self._reset()
                 return {"unavailable": e.state.message()}
@@ -481,6 +498,17 @@ class Engine:
                 full_reason = None             # 저가 검사만으로 닫힘 유지
         if full_reason is not None:
             detection = self.detector.detect(frame, exclusions_detect)
+            if (not detection["map_open"] and self.map_open
+                    and now_mono < self._resume_open_hold_until):
+                # 최소화에서 돌아온 직후의 검은/로딩 프레임으로 지도가 닫혔다고
+                # 확정하지 않는다. 잠깐의 재렌더링을 지도 닫힘으로 오인하면
+                # 앱이 오버레이를 숨겼다가 4프레임 뒤 다시 여는 깜빡임이 생긴다.
+                detection["map_open"] = True
+                detection["close_frames"] = 0
+                if hasattr(self.detector, "is_open"):
+                    self.detector.is_open = True
+                if hasattr(self.detector, "close_streak"):
+                    self.detector.close_streak = 0
             if detection["map_open"] or full_reason == "precheck":
                 # 실제 열림 또는 precheck 힌트(오탐 포함) 후에는 0.25s 폴링으로 빠르게 수렴.
                 # 열림이 아니면 2초 후 다시 절전된다.
@@ -562,6 +590,14 @@ class Engine:
             packet["pending"]="map_uncertain"
             return packet
         exclusions=excluded+detection["masked_regions"]
+        if resumed and self._settled_location is not None:
+            # 복귀 첫 프레임은 최소화 전과 픽셀이 조금 달라도 실제 지도 이동이
+            # 아니다. 이 프레임을 이동으로 오판해 마커를 지우지 않도록 모션
+            # 기준만 새로 잡고 마지막 확정 위치를 그대로 유지한다.
+            self.motion.reset()
+            self.motion.observe(frame, exclusions)
+            packet.update(location=self._settled_location, unchanged=True)
+            return packet
         motion=self.motion.observe(frame,exclusions)
         if not motion.stable:
             # 눈·안개가 지도 위를 지나가면 모션 게이트가 지형 이동으로
@@ -616,7 +652,7 @@ class Engine:
                 latest_window=self.capture.state.message()
                 latest_window["capture_width"],latest_window["capture_height"]=latest.shape[1],latest.shape[0]
             except CaptureUnavailable as e:
-                if self._transient_capture_loss(e.state):
+                if self._keep_suspended_on_capture_error(e.state):
                     return self._suspend_capture(e.state)
                 self._reset();return {"unavailable":e.state.message()}
             lh,lw=latest.shape[:2]
@@ -721,7 +757,12 @@ class Engine:
                 # last accumulated movement before the first fresh minimap frame.
                 self.minimap.reset(force_session=True)
                 self._minimap_resume_at = time.monotonic() + .35
-            await self.broadcast({"type": "engine.detection", **det})
+            payload = {"type": "engine.detection", **det}
+            if resume:
+                # 앱이 복귀 첫 검출을 '새 지도 세션'으로 오인해 마커를 비우지
+                # 않도록 명시한다.
+                payload["resumed"] = True
+            await self.broadcast(payload)
         mm = packet.get("minimap")
         if mm:
             calibration = mm.get("calibration")

@@ -54,6 +54,8 @@ export interface DetectionMessage {
   open_frames: number;
   close_frames: number;
   masked_regions: RectF[];
+  /** 캡처 일시정지(최소화·비활성) 복귀 첫 프레임에서 강제로 다시 보낸 상태. */
+  resumed?: boolean;
 }
 
 export interface LocationMessage {

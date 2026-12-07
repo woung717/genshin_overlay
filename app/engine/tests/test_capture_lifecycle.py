@@ -336,7 +336,7 @@ def test_transient_capture_loss_preserves_map_and_minimap_state_and_resumes_imme
             resumed = s.messages[len(before):]
             # 창 메시지와 검출 상태를 강제로 다시 보내 앱이 즉시 오버레이를 켠다.
             assert any(m.get('type') == 'engine.game_window' and m.get('ok') is True for m in resumed)
-            assert any(m.get('type') == 'engine.detection' and m.get('map_open') is True for m in resumed)
+            assert any(m.get('type') == 'engine.detection' and m.get('map_open') is True and m.get('resumed') is True for m in resumed)
             assert e.detector.resets == detector_resets
         finally: await e.close()
     asyncio.run(case())
@@ -393,4 +393,36 @@ def test_minimize_preserves_minimap_calibration_when_big_map_is_closed(monkeypat
             assert e.minimap_calibrator.reference == {'sentinel': 'minimap-reference'}
             assert (e.minimap.dx, e.minimap.dy, e.minimap.session) == (31.0, -7.0, 9)
         finally: await e.close()
+    asyncio.run(case())
+
+
+def test_blank_capture_during_resume_keeps_map_and_minimap_state(monkeypatch):
+    """복귀 직후 한 프레임 빈 캡처가 와도 지도/미니맵 상태를 초기화하지 않는다."""
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE', raising=False)
+    async def case():
+        e, s, p, g = prepared_engine()
+        original_grab = g.grab
+        try:
+            await e.handle_command({'v':2,'type':'app.select_window','pid':101,'window_id':'window-1'}, s)
+            await e.handle_command({'v':2,'type':'app.start_capture'}, s)
+            await e.step()
+            e.minimap_calibrator.reference = {'sentinel': 'map-frame'}
+            p.items = [replace(p.state, minimized=True)]
+            await e.step()
+            assert e._suspended and e.map_open and e.last_location is not None
+
+            before = list(s.messages)
+            p.items = [p.state]
+            def blank(_rect): raise RuntimeError('print_window_blank')
+            g.grab = blank
+            await e.step()
+            assert e._suspended and e.map_open and e.last_location is not None
+            assert e.minimap_calibrator.reference == {'sentinel': 'map-frame'}
+            assert not any(m.get('type') == 'engine.detection' for m in s.messages[len(before):])
+
+            g.grab = original_grab
+            await e.step()
+            assert not e._suspended and e.map_open and e.last_location is not None
+        finally:
+            await e.close()
     asyncio.run(case())

@@ -96,6 +96,11 @@ let gameWindowActive = false;
 /** 최소화·숨김으로 캡처가 멈춘 동안 지도/미니맵 상태를 보존 중인가. */
 let gameWindowSuspended = false;
 let mapOpen = false;
+/** 캡처 일시정지/비활성에서 돌아온 직후, 보존한 포즈를 새 세션으로 오인하지 않는 유예. */
+let mapResumeGraceUntil = 0;
+let mapResumeGraceTimer: NodeJS.Timeout | undefined;
+let mapResumeMaskLogged = false;
+const MAP_RESUME_GRACE_MS = 3000;
 let mapLocated = false;
 let gamePanelRect: Exclusion | null = null;
 let latestLocation: LocationMessage | null = null;
@@ -817,6 +822,26 @@ function minimapInputMode(): boolean {
   return gameWindowActive && minimapDataActive() && overlayVisible;
 }
 
+function armMapResumeGrace(): void {
+  mapResumeGraceUntil = Date.now() + MAP_RESUME_GRACE_MS;
+  mapResumeMaskLogged = false;
+  if (mapResumeGraceTimer) clearTimeout(mapResumeGraceTimer);
+  mapResumeGraceTimer = setTimeout(() => {
+    mapResumeGraceTimer = undefined;
+    // 유예가 끝나면 재인식이 끝났는지에 따라 대기 배너 표시를 갱신한다.
+    broadcastMinimapState();
+  }, MAP_RESUME_GRACE_MS + 25);
+}
+
+function disarmMapResumeGrace(): void {
+  mapResumeGraceUntil = 0;
+  mapResumeMaskLogged = false;
+  if (mapResumeGraceTimer) {
+    clearTimeout(mapResumeGraceTimer);
+    mapResumeGraceTimer = undefined;
+  }
+}
+
 function minimapStatePayload(): Record<string, unknown> {
   const mapId = minimapAnchor?.mapId ?? currentMapId ?? manualMapId ?? null;
   const floor = minimapAnchor ? minimapAnchor.floor ?? null : (mapOpen ? lastFloor : null);
@@ -838,7 +863,7 @@ function minimapStatePayload(): Record<string, unknown> {
     dy: minimapTrack?.dy ?? 0,
     visible_markers: minimapMarkerCount,
     calibrating: minimapCalibrationHold(),
-    pending: mapOpen && minimapAnchorPending,
+    pending: mapOpen && minimapAnchorPending && Date.now() >= mapResumeGraceUntil,
     captured_at: minimapCapturedAt,
   };
 }
@@ -856,6 +881,7 @@ function logMinimapDiagnostic(reason: string): void {
 }
 
 function resetMinimapState(): void {
+  disarmMapResumeGrace();
   gameWindowSuspended = false;
   minimapAnchor = null;
   minimapAnchorSource = null;
@@ -1016,6 +1042,8 @@ function handleMinimap(msg: MinimapMessage): void {
 
 function handleDetection(msg: DetectionMessage): void {
   const wasOpen = mapOpen;
+  if (msg.resumed) armMapResumeGrace();
+  const resumed = Boolean(msg.resumed) || Date.now() < mapResumeGraceUntil;
   mapOpen = startRequested && msg.map_open;
   if (wasOpen && !mapOpen) minimapMapClosedAt = Date.now();
   const capture = {
@@ -1028,37 +1056,47 @@ function handleDetection(msg: DetectionMessage): void {
   const panel = mapOpen ? panelExclusionFromCapture(biggest, capture, gameScale) : null;
   const panelChanged = JSON.stringify(panel) !== JSON.stringify(gamePanelRect);
   gamePanelRect = panel;
+  let resumeCached = false;
   if (mapOpen && !wasOpen) {
-    // A new big-map session is the only trusted moment to anchor the player.
-    // The game opens the map centered on the player, before any pan.
-    // Keep the previous anchor/track until this session yields a new location:
-    // if the map closes before recognition, the last known pose is still valid
-    // because the player cannot walk while the map is open.
-    minimapAnchorPending = true;
-    minimapVisible = false;
-    minimapLost = false;
-    minimapAutoStatus = minimapSettings().auto ? { state: 'idle' } : { state: 'off' };
-    minimapCircleCapture = null;
-    minimapCircleDip = null;
-    candidateCache.clear();
-    markerStateCache = null;
-    clearMinimapRoster();
-    clearOverlayInputTargets();
-    rosterSignature = '';
-    currentMarkers = [];
-    minimapMarkerCount = 0;
-    broadcast('markers:set', []);
-    mapLocated = false;
-    latestLocation = null;
-    lastFloor = null;
-    logMinimapDiagnostic('map-open-wait');
+    // 캡처가 잠시 멈췄다 돌아온 직후에는 엔진의 새 검출을 '새 지도 세션'으로
+    // 오인하지 않는다. 보존한 위치·앵커가 있으면 마커를 그대로 두고, 다음
+    // 위치 검출로 앵커만 조용히 재검증한다(대기 배너는 유예 동안 숨김).
+    resumeCached = resumed && latestLocation !== null && mapLocated && currentMapId !== null;
+    if (resumeCached) {
+      minimapAnchorPending = true;
+      log(db, 'info', 'capture', '게임 창 복귀 · 보존한 지도 위치로 세션 유지(앵커 재검증)');
+    } else {
+      // A new big-map session is the only trusted moment to anchor the player.
+      // The game opens the map centered on the player, before any pan.
+      // Keep the previous anchor/track until this session yields a new location:
+      // if the map closes before recognition, the last known pose is still valid
+      // because the player cannot walk while the map is open.
+      minimapAnchorPending = true;
+      minimapVisible = false;
+      minimapLost = false;
+      minimapAutoStatus = minimapSettings().auto ? { state: 'idle' } : { state: 'off' };
+      minimapCircleCapture = null;
+      minimapCircleDip = null;
+      candidateCache.clear();
+      markerStateCache = null;
+      clearMinimapRoster();
+      clearOverlayInputTargets();
+      rosterSignature = '';
+      currentMarkers = [];
+      minimapMarkerCount = 0;
+      broadcast('markers:set', []);
+      mapLocated = false;
+      latestLocation = null;
+      lastFloor = null;
+      logMinimapDiagnostic('map-open-wait');
+    }
   }
   broadcast('engine:map', { open: mapOpen });
   if (mapOpen && gameWindowReady) {
     showOverlay();
     // The detail panel is opaque game UI: keep its markers out of display and
     // hit targets while the engine continues locating the map outside it.
-    if (panelChanged && mapLocated && latestLocation) pushMarkers(false);
+    if ((panelChanged || resumeCached) && mapLocated && latestLocation) pushMarkers(false);
   } else if (!mapOpen && minimapDataActive()) {
     // Map just closed: use the preserved circle/anchor immediately; the next
     // engine minimap message rebases the anchor for the fresh session.
@@ -1098,6 +1136,15 @@ function handleLocation(msg: LocationMessage): void {
   const mid = msg.map_id ?? manualMapId;
   const ok = msg.inliers >= 12 && msg.score >= .45 && msg.layer_known !== false && mid !== null;
   if (!ok) {
+    // 복귀 직후 엔진이 모션 게이트를 다시 안정화하는 동안 오는 '위치 재확인'
+    // 메시지로 캐시된 마커를 지우지 않는다. 새 검출이 오면 곧 갱신된다.
+    if (Date.now() < mapResumeGraceUntil && latestLocation !== null && mapLocated) {
+      if (!mapResumeMaskLogged) {
+        mapResumeMaskLogged = true;
+        log(db, 'info', 'capture', `게임 창 복귀 · 위치 재확인 전 기존 마커 유지 (${msg.reason ?? '미확정'})`);
+      }
+      return;
+    }
     clearLocation(msg.reason ?? '위치 또는 층 미확정');
     return;
   }
@@ -1186,7 +1233,10 @@ function handleGameWindow(msg: GameWindowMessage): void {
   gameWindowActive = active;
   // msg.ok also covers capture failures/permission errors that are not
   // represented by visible/active alone.
+  const wasReady = gameWindowReady;
   gameWindowReady = visible && active && msg.ok;
+  // 최소화·비활성에서 다시 캡처가 준비된 순간: 잠시 보존 포즈를 우선한다.
+  if (!wasReady && gameWindowReady) armMapResumeGrace();
   if (gameWindowReady) minimapHoldUntil = 0;
   if(previewsEnabled && gameWindowReady && msg.preview && msg.preview_at && typeof msg.pid==='number' && typeof msg.window_id==='string' && selectedWindow && msg.pid===selectedWindow.pid && msg.window_id===selectedWindow.window_id){
     windowThumbnails.seed({pid:msg.pid,window_id:msg.window_id!,image:msg.preview,capturedAt:msg.preview_at,reason:null,backend:'게임 캡처 프레임'});

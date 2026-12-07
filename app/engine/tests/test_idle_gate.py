@@ -212,3 +212,44 @@ def test_suspended_capture_polls_fast_for_immediate_resume():
         assert e._frame_interval() == .1   # 최소화 중에도 복귀를 10fps로 감지
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_resume_first_open_frame_keeps_settled_pose_and_skips_matching():
+    """복귀 첫 지도 프레임은 이동으로 오판하지 않고 기존 확정 위치를 유지한다."""
+    spy = SpyDetector(map_open=True)
+    e = idle_engine(spy)
+    calls = []
+    e.matcher = SimpleNamespace(reset=lambda: None, match=lambda *a, **k: calls.append(1) or None)
+    settled = {'map_id': 2, 'affine': [1., 0., 0., 0., 1., 0.], 'zoom': 1.,
+               'inliers': 20, 'ratio': .9, 'floor_id': None, 'layer_known': True}
+    e.map_open = True
+    e._settled_location = settled
+    e._suspended = True
+    try:
+        packet = e._process([], None, False)
+        assert packet['resumed'] is True
+        assert packet.get('unchanged') is True
+        assert packet['location'] is settled
+        assert not calls                      # 새 매칭 없이 보존 포즈 사용
+        assert len(spy.detects) == 1          # 지도 열림 검출은 계속 확인
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_resume_hold_ignores_a_briefly_closed_look_right_after_restore():
+    """복귀 직후 검은/로딩 프레임은 지도 닫힘으로 확정하지 않는다."""
+    spy = SpyDetector(map_open=False)
+    spy.is_open = False
+    spy.close_streak = 5
+    e = idle_engine(spy)
+    e.map_open = True
+    e._suspended = True
+    e._settled_location = None
+    try:
+        assert e._resume_capture() is True
+        packet = e._process([], None, False)
+        assert packet["detection"]["map_open"] is True
+        assert packet["detection"]["close_frames"] == 0
+        assert spy.is_open is True and spy.close_streak == 0
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)

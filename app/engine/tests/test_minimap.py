@@ -141,15 +141,27 @@ def test_resume_after_minimize_keeps_anchor_and_rebases_tracking_frame():
     assert state["dx"] == pytest.approx(dx, abs=.01) and state["dy"] == pytest.approx(dy, abs=.01)
     assert tracker.session == session
 
+    # 유효 프레임 뒤에 로딩 화면으로 크게 점프해도 유예 동안은 끊기지 않는다.
+    tracker.step(_frame_with_texture(texture, 0, 0))
+    tracker.step(_frame_with_texture(texture, 0, 0))
+    state = tracker.step(_frame_with_texture(texture, 260, 200))
+    assert state["visible"] is True and state["lost"] is False
+    # 로딩 화면의 특징점이 일부 작은 이동으로 잡혀도 큰 점프로 끊기지는 않는다.
+    assert abs(state["dx"] - dx) < 10 and abs(state["dy"] - dy) < 10
 
-def test_resume_tolerates_brief_black_frames_without_hiding_markers():
-    """복귀 직후 검은 화면 몇 프레임은 마커를 숨기지 않는다."""
+
+def test_resume_tolerates_long_black_screen_without_hiding_markers(monkeypatch):
+    """복귀 직후 몇 초간 이어지는 검은 화면도 마커를 숨기지 않는다."""
+    clock = [100.0]
+    monkeypatch.setattr('minimap_tracker.time.monotonic', lambda: clock[0])
     tracker = MinimapTracker()
     tracker.visible = True
-    tracker.resume()
-    for _ in range(3):
+    tracker.resume()  # 105초까지 재개 유예
+    for _ in range(20):  # 4초 동안 검은 화면
+        clock[0] += 0.2
         state = tracker.step(np.zeros((1080, 1920, 3), np.uint8))
         assert state["visible"] is True and state["lost"] is False
     # 유예가 끝난 뒤에도 계속 검은 화면이면 평소처럼 숨긴다.
+    clock[0] = 106.0
     state = tracker.step(np.zeros((1080, 1920, 3), np.uint8))
     assert state["visible"] is False and state["lost"] is False

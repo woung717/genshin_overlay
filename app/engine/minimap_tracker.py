@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import math
+import time
 
 import cv2
 import numpy as np
@@ -104,7 +105,7 @@ class MinimapTracker:
         self.lost = False
         self.visible = False
         self.warmup = 2
-        self.resume_grace = 0
+        self.resume_grace_until = 0.0
         self.reason = ""
 
     def resume(self) -> None:
@@ -119,10 +120,14 @@ class MinimapTracker:
         self.failures = 0
         self.blank_frames = 0
         self.warmup = 2
-        # 복귀 직후 검은 화면/로딩이 몇 프레임 끼어도 마커를 즉시 숨기지
-        # 않는다. 유효한 프레임이 오면 평소 추적으로 돌아간다.
-        self.resume_grace = 3
+        # 복귀 직후에는 게임이 GPU 표면을 다시 그리느라 몇 초간 검은 화면/
+        # 로딩 화면을 보여 줄 수 있다. 그 동안은 추적 공백이나 큰 점프로
+        # 확정하지 않아 마커가 사라지지 않게 한다.
+        self.resume_grace_until = time.monotonic() + 5.0
         self.reason = "미니맵 추적 재개"
+
+    def _resume_grace_active(self) -> bool:
+        return time.monotonic() < self.resume_grace_until
 
     def state(self, *, visible: bool | None = None, reason: str | None = None) -> dict:
         if visible is not None:
@@ -141,10 +146,9 @@ class MinimapTracker:
         }
 
     def _blank(self, reason: str) -> dict:
-        if self.resume_grace > 0:
-            # 최소화 복귀 직후의 짧은 검은 화면/로딩 프레임은 추적 공백으로
+        if self._resume_grace_active():
+            # 최소화 복귀 직후의 검은 화면/로딩 프레임은 추적 공백으로
             # 누적하지 않는다. 앱은 마지막 마커를 그대로 유지한다.
-            self.resume_grace -= 1
             return self.state(visible=True, reason="미니맵 추적 재개 대기")
         self.blank_frames += 1
         if self.blank_frames >= MAX_BLANK_FRAMES:
@@ -172,7 +176,6 @@ class MinimapTracker:
             self.prev_gray = None
             return self._blank("미니맵 화면 없음")
         self.blank_frames = 0
-        self.resume_grace = 0
 
         radius = size // 2
         mask = tracking_mask(radius)
@@ -192,6 +195,12 @@ class MinimapTracker:
             self.prev_gray = gray
             return self.state(visible=True, reason="미니맵 안정화 중")
         if delta is None:
+            if self._resume_grace_active():
+                # 복귀 직후 로딩/재렌더링으로 광류가 실패해도 추적 끊김으로
+                # 확정하지 않는다. 새 프레임만 기준으로 다시 잡는다.
+                self.failures = 0
+                self.prev_gray = gray
+                return self.state(visible=True, reason="미니맵 추적 재개 대기")
             self.failures += 1
             if self.failures >= MAX_FAILURES:
                 self.lost = True
@@ -200,6 +209,11 @@ class MinimapTracker:
             return self.state(visible=True, reason="미니맵 이동 추적 대기")
         dx, dy = delta
         if math.hypot(dx, dy) > radius * MAX_JUMP_RATIO:
+            if self._resume_grace_active():
+                # 로딩 화면 → 월드 화면 전환은 실제 이동이 아니다.
+                self.failures = 0
+                self.prev_gray = gray
+                return self.state(visible=True, reason="미니맵 추적 재개 대기")
             self.failures += 1
             if self.failures >= MAX_FAILURES:
                 self.lost = True
