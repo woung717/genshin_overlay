@@ -24,9 +24,6 @@ export default function OverlayApp() {
   const armed = useApp((s) => s.armed);
   const captureTestUntil = useApp((s) => s.capture.testUntil);
   const minimapActive = useApp((s) => s.minimap.active);
-  const minimapEnabled = useApp((s) => s.minimap.enabled);
-  const minimapPending = useApp((s) => s.minimap.pending);
-  const mapOpen = useApp((s) => s.map.open);
   const clickMode = useApp((s) => s.clickMode);
   const windows = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
@@ -237,11 +234,6 @@ export default function OverlayApp() {
           오버레이 창(뷰포트) 원점과 일치해야 마커 store 좌표(DIP) = DOM/Pixi 렌더 좌표가 된다. */}
       <div ref={rootRef} data-overlay-root="1" style={{ position: 'fixed', inset: 0, overflow: 'hidden', userSelect: 'none', opacity: .88 }}>
         {captureTestUntil>Date.now() ? <div data-overlay-test="1" style={{position:'absolute',top:50,left:40,padding:'20px 28px',background:'#122a25',border:'3px solid #7deec0',color:'#fff',fontSize:25,pointerEvents:'none'}}>Genshin Overlay 표시 테스트 ✓<div style={{fontSize:15,marginTop:8}}>5초 후 자동으로 사라집니다 · 클릭은 게임으로 통과합니다</div></div> : <><MarkerCanvas />{!minimapActive && <Panel />}</>}
-        {mapOpen && minimapEnabled && minimapPending && (
-          <div data-minimap-pending="1" style={{position:'absolute',top:72,left:'50%',transform:'translateX(-50%)',padding:'8px 14px',borderRadius:8,background:'rgba(18,32,28,0.92)',border:'1px solid rgba(125,238,192,0.55)',color:'#e7f2ee',fontSize:13,fontFamily:'system-ui',pointerEvents:'none',whiteSpace:'nowrap'}}>
-            미니맵 기준 인식 중 · 지도를 움직이지 마세요
-          </div>
-        )}
         {engineState === 'failed' && (
           <div style={{
             position: 'absolute', left: 12, top: 14, padding: '8px 12px',

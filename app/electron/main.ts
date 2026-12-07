@@ -108,6 +108,8 @@ let latestLocation: LocationMessage | null = null;
 let minimapAnchor: MinimapAnchor | null = null;
 let minimapAnchorSource: 'player' | 'center' | 'manual' | 'auto' | null = null;
 let minimapAnchorPending = false;
+/** '미니맵 기준 인식 대기'를 화면에 띄우지 않고 로그에 한 번만 남기기 위한 상태. */
+let minimapPendingLogged = false;
 type MinimapAutoState = 'idle' | 'applied' | 'failed' | 'manual' | 'off';
 interface MinimapAutoStatus {
   state: MinimapAutoState;
@@ -869,15 +871,25 @@ function minimapStatePayload(): Record<string, unknown> {
 }
 
 function broadcastMinimapState(): void {
-  broadcast('minimap:state', minimapStatePayload());
+  const payload = minimapStatePayload();
+  broadcast('minimap:state', payload);
+  if (!payload.pending) {
+    minimapPendingLogged = false;
+    return;
+  }
+  if (minimapPendingLogged) return;
+  minimapPendingLogged = true;
+  // 예전에는 오버레이에 '미니맵 기준 인식 중' 안내를 띄웠다. 화면을 가리지
+  // 않도록 표시는 없애고, 같은 상태를 진단 로그에만 남긴다.
+  logMinimapDiagnostic('map-anchor-pending');
 }
 
 function logMinimapDiagnostic(reason: string): void {
   const p = minimapStatePayload();
-  const sig = JSON.stringify([reason, p.active, p.anchored, p.anchor_map_id, p.anchor_floor, p.visible, p.lost, p.calibrating, p.visible_markers, p.scale, p.anchor_source, p.calibration]);
+  const sig = JSON.stringify([reason, p.active, p.anchored, p.anchor_map_id, p.anchor_floor, p.visible, p.lost, p.calibrating, p.visible_markers, p.scale, p.anchor_source, p.calibration, p.pending]);
   if (sig === lastMinimapDiagnostic) return;
   lastMinimapDiagnostic = sig;
-  log(db, 'info', 'minimap', `${reason} active=${p.active} anchored=${p.anchored} map=${p.anchor_map_id ?? '-'} floor=${p.anchor_floor ?? '-'} anchor=${minimapAnchor ? `${Math.round(minimapAnchor.x)},${Math.round(minimapAnchor.y)}` : '-'} source=${minimapAnchorSource ?? '-'} visible=${p.visible} lost=${p.lost} calibrating=${p.calibrating} markers=${p.visible_markers} scale=${Number(p.scale).toFixed(2)} captureW=${minimapCaptureWidth()} dx=${Number(p.dx).toFixed(1)} dy=${Number(p.dy).toFixed(1)} auto=${(minimapAutoStatus as { state?: string }).state ?? '-'}${minimapAutoStatus.reason ? ` autoReason=${minimapAutoStatus.reason}` : ''}`);
+  log(db, 'info', 'minimap', `${reason} active=${p.active} anchored=${p.anchored} map=${p.anchor_map_id ?? '-'} floor=${p.anchor_floor ?? '-'} anchor=${minimapAnchor ? `${Math.round(minimapAnchor.x)},${Math.round(minimapAnchor.y)}` : '-'} source=${minimapAnchorSource ?? '-'} visible=${p.visible} lost=${p.lost} calibrating=${p.calibrating} markers=${p.visible_markers} scale=${Number(p.scale).toFixed(2)} captureW=${minimapCaptureWidth()} dx=${Number(p.dx).toFixed(1)} dy=${Number(p.dy).toFixed(1)} pending=${p.pending} auto=${(minimapAutoStatus as { state?: string }).state ?? '-'}${minimapAutoStatus.reason ? ` autoReason=${minimapAutoStatus.reason}` : ''}`);
 }
 
 function resetMinimapState(): void {
@@ -887,6 +899,7 @@ function resetMinimapState(): void {
   minimapAnchorSource = null;
   minimapAutoStatus = minimapSettingsCache?.auto === false ? { state: 'off' } : { state: 'idle' };
   minimapAnchorPending = false;
+  minimapPendingLogged = false;
   minimapTrack = null;
   minimapCircleCapture = null;
   minimapCircleDip = null;
