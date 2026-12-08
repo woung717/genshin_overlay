@@ -21,6 +21,7 @@ export const ENGINE_COMMAND_TYPES = [
   'app.stop_capture',
   'app.set_masks',
   'app.set_layer',
+  'app.minimap_anchor',
   'app.invalidate_view',
   'app.select_window',
   'app.list_windows',
@@ -117,6 +118,11 @@ export interface MinimapCorrectionMessage {
   scale_factor: number;
   /** R 중심이 C에서 이동한 capture px. [dx, dy] */
   center_shift: [number, number];
+  /**
+   * center_shift에 위치 drift 보정이 포함됐는지. true면 배율 변경과 함께
+   * 플레이어 위치도 보정해야 한다(큰 지도 player 기준에서도).
+   */
+  position_correction?: boolean;
   /** 참조 프레임을 만들 때 엔진이 누적한 dx/dy. */
   reference_track: { dx: number; dy: number };
   /** 참조 프레임의 엔진 세션. 현재 세션과 다르면 적용하지 않는다. */
@@ -128,6 +134,32 @@ export interface MinimapCorrectionMessage {
   /** 라디안. 미니맵은 북쪽 고정이라 작아야 한다. */
   rotation: number;
   score: number;
+  captured_at?: number;
+}
+
+/**
+ * 미니맵 크롭을 atlas에 직접 SIFT 매칭한 절대 앵커 후보.
+ *
+ * - bootstrap/reanchor는 엔진이 두 번 연속 일치를 확인한 뒤 `stable=true`로
+ *   보낸다. 앱은 앵커가 없으면 새로 잡고, 있으면 크게 어긋날 때만 교체한다.
+ * - drift는 배율 변화 없는 위치 보정에서 체커의 상대 SIFT와 교차 검증할
+ *   단발 후보이며 `stable=false`다. 앱은 두 결과가 일치할 때만 채택한다.
+ */
+export interface MinimapAbsoluteAnchorMessage {
+  method: 'sift';
+  kind: 'drift' | 'bootstrap' | 'reanchor';
+  map_id: number;
+  floor_id: number | null;
+  /** atlas 좌표계의 미니맵 원 중심(플레이어) 위치. */
+  x: number;
+  y: number;
+  /** atlas px / capture px */
+  scale: number;
+  inliers: number;
+  score: number;
+  /** 라디안. 미니맵은 북쪽 고정이라 작아야 한다. */
+  rotation: number;
+  stable: boolean;
   captured_at?: number;
 }
 
@@ -152,6 +184,8 @@ export interface MinimapMessage {
   calibration?: MinimapCalibrationMessage;
   /** 표시 중 배율 변화/위치 오차를 주기 체커가 보정한 결과(1회성). */
   correction?: MinimapCorrectionMessage;
+  /** atlas 직접 매칭으로 얻은 절대 앵커 후보(1회성). */
+  absolute?: MinimapAbsoluteAnchorMessage;
 }
 
 export interface StatusMessage {
@@ -277,6 +311,7 @@ export interface StartCaptureCommand { v: typeof PROTOCOL_VERSION; type: 'app.st
 export interface StopCaptureCommand { v: typeof PROTOCOL_VERSION; type: 'app.stop_capture' }
 export interface SetMasksCommand { v: typeof PROTOCOL_VERSION; type: 'app.set_masks'; rects: RectF[] }
 export interface SetLayerCommand { v: typeof PROTOCOL_VERSION; type: 'app.set_layer'; mode: 'auto' | 'surface' | 'floor'; map_id?: number | null; floor_id?: number | null }
+export interface MinimapAnchorCommand { v: typeof PROTOCOL_VERSION; type: 'app.minimap_anchor'; anchored: boolean; enabled?: boolean; map_id?: number | null; floor_id?: number | null }
 
 export type EngineCommand =
   | {v:typeof PROTOCOL_VERSION;type:'app.invalidate_view'}
@@ -284,6 +319,7 @@ export type EngineCommand =
   | StopCaptureCommand
   | SetMasksCommand
   | SetLayerCommand
+  | MinimapAnchorCommand
   | ConfigureCommand
   | SetSourceCommand
   | SelectWindowCommand
@@ -364,6 +400,7 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
         if (c.method !== 'sift' && c.method !== 'orb') return fail('minimap correction method invalid');
         if (!isFiniteNumber(c.scale_factor) || Number(c.scale_factor) < .25 || Number(c.scale_factor) > 4) return fail('minimap correction scale invalid');
         if (!Array.isArray(c.center_shift) || c.center_shift.length !== 2 || !c.center_shift.every(isFiniteNumber)) return fail('minimap correction shift invalid');
+        if (c.position_correction !== undefined && typeof c.position_correction !== 'boolean') return fail('minimap correction position flag invalid');
         const ref = c.reference_track as Record<string, unknown> | null;
         if (!ref || typeof ref !== 'object' || !isFiniteNumber(ref.dx) || !isFiniteNumber(ref.dy)) return fail('minimap correction reference track invalid');
         if (!Number.isSafeInteger(c.reference_session) || Number(c.reference_session) < 0) return fail('minimap correction session invalid');
@@ -372,6 +409,19 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
         if (!Number.isSafeInteger(c.inliers) || Number(c.inliers) < 0) return fail('minimap correction inliers invalid');
         if (!isFiniteNumber(c.rotation) || !isFiniteNumber(c.score)) return fail('minimap correction metrics invalid');
         if (c.captured_at !== undefined && (!isFiniteNumber(c.captured_at) || Number(c.captured_at) <= 0)) return fail('minimap correction timestamp invalid');
+      }
+      if (m.absolute !== undefined) {
+        const a = m.absolute as Record<string, unknown> | null;
+        if (!a || typeof a !== 'object') return fail('minimap absolute invalid');
+        if (a.method !== 'sift') return fail('minimap absolute method invalid');
+        if (a.kind !== 'drift' && a.kind !== 'bootstrap' && a.kind !== 'reanchor') return fail('minimap absolute kind invalid');
+        if (!Number.isSafeInteger(a.map_id) || Number(a.map_id) <= 0) return fail('minimap absolute map invalid');
+        if (a.floor_id !== null && (!Number.isSafeInteger(a.floor_id) || Number(a.floor_id) <= 0)) return fail('minimap absolute floor invalid');
+        if (!isFiniteNumber(a.x) || !isFiniteNumber(a.y) || !isFiniteNumber(a.scale) || Number(a.scale) <= 0) return fail('minimap absolute pose invalid');
+        if (!Number.isSafeInteger(a.inliers) || Number(a.inliers) < 0) return fail('minimap absolute inliers invalid');
+        if (!isFiniteNumber(a.score) || !isFiniteNumber(a.rotation)) return fail('minimap absolute metrics invalid');
+        if (typeof a.stable !== 'boolean') return fail('minimap absolute stable invalid');
+        if (a.captured_at !== undefined && (!isFiniteNumber(a.captured_at) || Number(a.captured_at) <= 0)) return fail('minimap absolute timestamp invalid');
       }
       break;
     }

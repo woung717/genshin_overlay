@@ -22,6 +22,7 @@ from motion_gate import MotionGate, same_map_view
 from frame_gate import FrameGate
 from minimap_tracker import POST_CLOSE_GRACE_SECONDS, MinimapScaleChecker, MinimapTracker, minimap_circle
 from minimap_calibrator import MinimapCalibrator
+from minimap_anchor import MinimapAnchorFinder
 from player_marker import find_player_marker
 from capture import WindowCapture, CaptureUnavailable
 from fixture_source import FixtureSource
@@ -139,6 +140,11 @@ class Engine:
         # 표시 중 배율·위치 보정 체커. 큰 지도 자동 보정이 우선이며, 지도
         # 열림/닫힘/복귀 유예 동안에는 참조 프레임을 폐기한다.
         self.minimap_checker = MinimapScaleChecker()
+        # 앵커가 없을 때 atlas 절대 매칭으로 부트스트랩하고, 표시 중에는
+        # 10초 간격으로 절대 위치를 재확인한다. 배율 변경 없는 위치 drift도
+        # 체커의 상대 결과와 교차 검증할 단발 후보를 함께 얻는다.
+        self.minimap_anchor_finder = MinimapAnchorFinder()
+        self._app_anchor_known = False
         self._minimap_check_log_at = 0.0
         # 미니맵 보정 payload에 실을 마지막 지도/층 범위. 큰 지도 인식이나
         # 수동 층 선택에서 갱신하고, 모르면 None으로 보낸다.
@@ -226,6 +232,7 @@ class Engine:
         if catalog.get("surface_index_stamp") is not None and matcher.stamp.tolist() != catalog["surface_index_stamp"]:
             raise ValueError("atlas map catalog/index version mismatch; 인덱스와 지도 영역 데이터를 함께 갱신하세요")
         self.matcher = matcher
+        self.minimap_anchor_finder.set_matcher(matcher)
         if self.capture is None:
             self.capture = self._capture_factory(cfg.get("window_hint", ""))
         if self.source == "fixture":
@@ -246,6 +253,9 @@ class Engine:
         self.minimap.reset()
         self.minimap_calibrator.clear()
         self.minimap_checker.clear("reset")
+        self.minimap_anchor_finder.clear("reset")
+        self.minimap_anchor_finder.set_anchored(False)
+        self._app_anchor_known = False
         self._marker_retry_at = 0.0
         self._marker_retries = 0
         self._minimap_resume_at = 0.0
@@ -322,6 +332,7 @@ class Engine:
             # 누적하지 않는다. dx/dy와 세션은 유지해 앱의 앵커가 그대로 이어진다.
             self.minimap.resume()
             self.minimap_checker.clear("resume")
+            self.minimap_anchor_finder.clear("resume")
         self._active_at = time.monotonic()
         self._idle_polls = 0
         self.frames.reset()
@@ -339,6 +350,7 @@ class Engine:
         self._last_match_attempt=-1e9
         self.minimap.reset()
         self.minimap_checker.clear("invalidate_view")
+        self.minimap_anchor_finder.clear("invalidate_view")
         self.frames.reset()
         self._last_full_at=0.0
         self._last_map_full_at=0.0
@@ -355,6 +367,7 @@ class Engine:
         self.minimap.reset()
         self.minimap_calibrator.clear()
         self.minimap_checker.clear("invalidate")
+        self.minimap_anchor_finder.clear("invalidate")
         self._minimap_sig = None
         self._minimap_resume_at = 0.0
         await self.broadcast({"type": "engine.detection", "map_open": False, "method": "template_anchors", "score": 0., "open_frames": 0, "close_frames": 0, "masked_regions": []})
@@ -371,7 +384,7 @@ class Engine:
                 "inliers": 0, "score": 0., "floor_id": None, "map_id": None,
                 "layer_known": False, "seeded": False, "reason": reason}
 
-    def minimap_message(self, *, visible, lost, circle=None, dx=0., dy=0., reason=None, captured_at=None, calibration=None, correction=None):
+    def minimap_message(self, *, visible, lost, circle=None, dx=0., dy=0., reason=None, captured_at=None, calibration=None, correction=None, absolute=None):
         if circle is None:
             circle = {"x": 0., "y": 0., "radius": 0.}
         msg = {"type": "engine.minimap", "visible": bool(visible), "lost": bool(lost),
@@ -385,6 +398,8 @@ class Engine:
             msg["calibration"] = calibration
         if correction is not None:
             msg["correction"] = correction
+        if absolute is not None:
+            msg["absolute"] = absolute
         return msg
 
     async def handle_command(self, cmd, socket):
@@ -487,6 +502,33 @@ class Engine:
             self._minimap_floor_id = fid
             await self.invalidate("manual_layer_changed")
             await self.work(self._reset)
+            return
+        if kind == "app.minimap_anchor":
+            anchored = cmd.get("anchored")
+            if not isinstance(anchored, bool): raise ValueError("invalid anchored")
+            enabled = cmd.get("enabled", True)
+            if not isinstance(enabled, bool): raise ValueError("invalid enabled")
+            map_id = cmd.get("map_id", self._minimap_map_id)
+            floor_id = cmd.get("floor_id", self._minimap_floor_id)
+            if map_id is not None and (
+                not isinstance(map_id, int) or isinstance(map_id, bool) or map_id <= 0
+            ):
+                raise ValueError("invalid map_id")
+            if floor_id is not None and (
+                not isinstance(floor_id, int) or isinstance(floor_id, bool) or floor_id <= 0
+            ):
+                raise ValueError("invalid floor_id")
+            self._app_anchor_known = anchored
+            # 체커의 보정 scope는 앱 앵커와 같아야 한다. 앱이 절대 앵커 후보를
+            # 거부해도 엔진이 후보의 지도/층으로 scope를 바꾸지 않는다.
+            if anchored:
+                self._minimap_map_id = map_id
+                self._minimap_floor_id = floor_id
+            else:
+                self._minimap_map_id = None
+                self._minimap_floor_id = None
+            self.minimap_anchor_finder.set_enabled(enabled)
+            self.minimap_anchor_finder.set_anchored(anchored)
             return
         if kind == "app.shutdown":
             self.running = self.capture_enabled = False
@@ -709,11 +751,40 @@ class Engine:
                 circle=mm_circle, reason=mm.get("reason"),
                 captured_at=packet.get("captured_at"),
             )
-            # fast guard가 표시한 배율 변화 의심은 매 프레임 소비한다. 큰 지도
-            # 자동 보정 중에는 체커 기준을 폐기하고 트리거만 버린다.
+            if mm["visible"] and mm["lost"] and not mm.get("warmup"):
+                # LK 누적이 끊겨도 미니맵 지형은 보인다. 큰 지도를 다시 열지
+                # 않고 atlas 절대 매칭으로 복구한다. 두 번 연속 일치한
+                # bootstrap만 채택하며, 복구되면 이 프레임부터 lost를 푼다.
+                self.minimap_anchor_finder.set_anchored(False)
+                absolute = self.minimap_anchor_finder.maybe_find(
+                    self.minimap.last_gray,
+                    circle=mm_circle,
+                    crop_origin=getattr(self.minimap, "last_crop_origin", (0, 0)),
+                    capture_width=w,
+                    captured_at=packet.get("captured_at"),
+                    allow=True,
+                )
+                if absolute is not None:
+                    packet["minimap"]["absolute"] = absolute
+                    packet["minimap"]["lost"] = False
+                    packet["minimap"]["dx"] = 0.0
+                    packet["minimap"]["dy"] = 0.0
+                    packet["minimap"]["reason"] = "절대 앵커 복구"
+                    self.minimap_checker.clear("absolute_recovery")
+                    self.minimap.rebase_after_correction(self.minimap.last_gray)
+                    self.minimap.lost = False
+                    log(
+                        "minimap absolute recovery "
+                        f"map={absolute['map_id']} floor={absolute['floor_id']} "
+                        f"anchor={absolute['x']},{absolute['y']} scale={absolute['scale']} "
+                        f"inliers={absolute['inliers']} score={absolute['score']} ms={absolute.get('ms', '-')}"
+                    )
+                    return packet
+            # fast guard가 표시한 배율 변화 의심은 매 프레임 소비한다.
             scale_suspect = self.minimap.consume_scale_suspect()
+            calibration = None
+            calibration_ok = False
             if mm["visible"] and not mm["lost"] and not mm.get("warmup") and self.minimap_calibrator.has_reference:
-                self.minimap_checker.clear("calibration_priority")
                 try:
                     calibration = self.minimap_calibrator.calibrate(
                         frame, mm_circle, dx=mm["dx"], dy=mm["dy"],
@@ -723,6 +794,7 @@ class Engine:
                     self.minimap_calibrator.clear()
                     calibration = {"ok": False, "reason": f"보정 예외: {type(exc).__name__}: {exc}"}
                 if calibration is not None:
+                    calibration_ok = bool(calibration.get("ok"))
                     log(
                         "minimap calibration "
                         f"ok={calibration.get('ok')} scale={calibration.get('scale')} "
@@ -731,28 +803,64 @@ class Engine:
                         f"reason={calibration.get('reason', '-')}"
                     )
                     # 실패해도 재시도 횟수를 모두 쓴 경우에만 앱에 알린다.
-                    if calibration.get("ok") or not self.minimap_calibrator.has_reference:
+                    if calibration_ok or not self.minimap_calibrator.has_reference:
                         packet["minimap"]["calibration"] = calibration
-                    if calibration.get("ok"):
+                    if calibration_ok:
                         self._minimap_map_id = calibration.get("map_id", self._minimap_map_id)
                         self._minimap_floor_id = calibration.get("floor_id", self._minimap_floor_id)
-            if (mm["visible"] and not mm["lost"] and not mm.get("warmup")
-                    and not self.minimap_calibrator.has_reference):
+            if calibration_ok:
+                # 큰 지도 기준이 절대 앵커/배율을 확정했다. 그 이전에 누적한
+                # 미니맵 drift는 더 이상 유효하지 않으므로 새 기준으로 시작한다.
+                self.minimap_checker.clear("calibration_applied")
+                self.minimap_anchor_finder.note_anchor_applied()
+            elif (mm["visible"] and not mm["lost"] and not mm.get("warmup")):
                 if scale_suspect:
                     trigger = "fast_guard"
                 elif self.minimap.failures >= 2:
                     trigger = "tracking_failure"
                 else:
                     trigger = "periodic"
+                # 큰 지도 보정이 재시도 중이면 체커는 기준/누적만 유지하고
+                # payload를 보내지 않는다(defer). dx/dy를 리셋하지 않아 큰 지도
+                # 보정의 expected 위치 계산도 깨지지 않는다.
+                defer = calibration is not None or self.minimap_calibrator.has_reference
                 correction = self.minimap_checker.maybe_check(
                     self.minimap.last_gray,
                     dx=self.minimap.dx, dy=self.minimap.dy,
                     session=self.minimap.session,
                     map_id=self._minimap_map_id, floor_id=self._minimap_floor_id,
                     captured_at=packet.get("captured_at"), trigger=trigger,
+                    defer=defer,
                 )
+                if defer:
+                    # 체커가 defer를 무시하는 구현이어도 큰 지도 보정 중에는
+                    # dx/dy를 리셋하지 않는다.
+                    correction = None
                 if correction is not None:
                     packet["minimap"]["correction"] = correction
+                    # 배율 변화가 없는 위치 보정은 atlas 절대 위치도 함께
+                    # 구해 앱이 상대 보정과 교차 검증하게 한다. 앱은 두 결과가
+                    # 일치할 때만 절대 앵커를 채택하고, 아니면 기존 상대 보정을
+                    # 그대로 적용한다. 2×/3×에서는 절대 후보가 생기지 않는다.
+                    if (self._app_anchor_known
+                            and correction.get("position_correction") is True
+                            and abs(float(correction.get("scale_factor", 1.0)) - 1.0) < 1e-9):
+                        absolute = self.minimap_anchor_finder.find_now(
+                            self.minimap.last_gray,
+                            circle=mm_circle,
+                            crop_origin=getattr(self.minimap, "last_crop_origin", (0, 0)),
+                            capture_width=w,
+                            captured_at=packet.get("captured_at"),
+                        )
+                        if absolute is not None:
+                            packet["minimap"]["absolute"] = absolute
+                            log(
+                                "minimap absolute drift "
+                                f"map={absolute['map_id']} floor={absolute['floor_id']} "
+                                f"anchor={absolute['x']},{absolute['y']} scale={absolute['scale']} "
+                                f"inliers={absolute['inliers']} score={absolute['score']} "
+                                f"rot={absolute['rotation']} ms={absolute.get('ms', '-')} id={correction['id']}"
+                            )
                     # 엔진도 보정 직후 dx/dy를 0에서 다시 누적하고 LK 기준을
                     # 현재 프레임으로 교체한다. 앱은 track=0으로 원자 적용한다.
                     self.minimap.rebase_after_correction(self.minimap.last_gray)
@@ -764,23 +872,59 @@ class Engine:
                         f"id={correction['id']} method={correction['method']} "
                         f"z={correction['scale_factor']} shift={correction['center_shift']} "
                         f"inliers={correction['inliers']} rot={correction['rotation']} "
-                        f"trigger={trigger} session={self.minimap.session}"
+                        f"trigger={trigger} session={self.minimap.session} defer={defer}"
                     )
                 result = getattr(self.minimap_checker, "last_result", None)
                 check_at = float(getattr(self.minimap_checker, "last_result_at", 0.0) or 0.0)
                 if result is not None and check_at and check_at != self._minimap_check_log_at:
                     self._minimap_check_log_at = check_at
+                    drift = result.get("drift")
+                    scale_total = result.get("pending_scale")
                     log(
                         "minimap scale check "
                         f"ok={result.get('ok')} corrected={result.get('corrected')} "
+                        f"deferred={result.get('deferred', False)} "
                         f"method={result.get('method', '-')} z={result.get('scale', '-')} "
                         f"inliers={result.get('inliers', '-')} trigger={trigger}"
+                        f" defer={defer}"
+                        + (f" drift={drift}" if drift is not None else "")
+                        + (f" pendingScale={scale_total}" if scale_total is not None else "")
                         + (f" reason={result.get('reason')}" if result.get("reason") else "")
                     )
+                if (not defer and correction is None
+                        and self.minimap.failures == 0):
+                    absolute = self.minimap_anchor_finder.maybe_find(
+                        self.minimap.last_gray,
+                        circle=mm_circle,
+                        crop_origin=getattr(self.minimap, "last_crop_origin", (0, 0)),
+                        capture_width=w,
+                        captured_at=packet.get("captured_at"),
+                        allow=True,
+                    )
+                    if absolute is not None:
+                        packet["minimap"]["absolute"] = absolute
+                        # scope는 앱이 후보를 채택한 뒤 `app.minimap_anchor`로
+                        # 동기화한다. 여기서 바꾸면 앱이 거부했을 때 체커의
+                        # map/floor가 앵커와 어긋난다.
+                        # 새 절대 앵커는 기존 LK 누적/상대 drift를 대체한다.
+                        self.minimap_checker.clear("absolute_anchor")
+                        self.minimap.rebase_after_correction(self.minimap.last_gray)
+                        packet["minimap"]["dx"] = 0.0
+                        packet["minimap"]["dy"] = 0.0
+                        packet["minimap"]["reason"] = "절대 앵커 확인"
+                        log(
+                            "minimap absolute anchor "
+                            f"kind={absolute['kind']} map={absolute['map_id']} "
+                            f"floor={absolute['floor_id']} anchor={absolute['x']},{absolute['y']} "
+                            f"scale={absolute['scale']} inliers={absolute['inliers']} "
+                            f"score={absolute['score']} rot={absolute['rotation']} "
+                            f"stable={absolute['stable']} ms={absolute.get('ms', '-')}"
+                        )
             return packet
         # The minimap is the world-view HUD; once the big map opens it is gone.
         self.minimap.reset()
         self.minimap_checker.clear("map_open")
+        self.minimap_anchor_finder.clear("map_open")
         packet["minimap"] = self.minimap_message(visible=False, lost=False, circle=minimap_circle(w, h),
                                                 reason="지도 열림", captured_at=packet.get("captured_at"))
         if detection.get("close_frames",0)>0:

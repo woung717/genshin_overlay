@@ -140,7 +140,9 @@ function MinimapSection(): React.ReactElement {
     : minimap.calibrating ? '보정 중 · 설정 창에서 배율을 맞추세요'
     : minimap.tracking ? '추적 중'
     : minimap.anchored ? '기준 있음 · 미니맵 대기'
-    : '기준 없음 · 큰 지도를 한 번 열어 주세요';
+    : minimap.auto && minimap.dynamicScale !== false
+      ? '기준 없음 · 1×에서 자동 인식 중 · 안 되면 큰 지도를 한 번 열어 주세요'
+      : '기준 없음 · 큰 지도를 한 번 열어 주세요';
 
   return (
     <section style={{ padding: 16, border: '1px solid #6f8f84', borderRadius: 10, background: '#171e27', marginBottom: 20 }}>

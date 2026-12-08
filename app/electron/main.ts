@@ -35,10 +35,10 @@ import { SpatialCache } from './spatial-cache';
 import {gameHudExclusions,markerVisible,panelExclusionFromCapture,type Exclusion} from './marker-visibility';
 import {regionLabelEnabled,setRegionLabels} from './region-filters';
 import {MarkerZoomSizer,markerMetrics,minimapMarkerMetrics} from './marker-sizing';
-import {anchorFromMinimapCalibration,anchorWithMinimapScale,centerAnchorAgrees,insideMinimapCircle,minimapCircleToDip,minimapCorrectionAccepted,minimapCorrectionPose,minimapMarkerShift,minimapPose,minimapScaleFromReference,minimapScaleKey,minimapScaleToReference,minimapStoredScale,playerFromMinimapTrack,rebaseMinimapAnchor,rescaleMinimapCircle,rescaleMinimapTrack,snapMinimapScaleFactor,type MinimapAnchor,type MinimapCircle,type MinimapTrack} from './minimap';
+import {anchorFromMinimapCalibration,anchorWithMinimapScale,centerAnchorAgrees,insideMinimapCircle,minimapAbsoluteAnchorPose,minimapAbsoluteDriftAnchor,minimapCircleToDip,minimapCorrectionAccepted,minimapCorrectionMode,minimapCorrectionPose,minimapMarkerShift,minimapPose,minimapScaleFromReference,minimapScaleKey,minimapScaleToReference,minimapStoredScale,playerFromMinimapTrack,rebaseMinimapAnchor,rescaleMinimapCircle,rescaleMinimapTrack,snapMinimapScaleFactor,type MinimapAbsoluteAnchor,type MinimapAnchor,type MinimapCircle,type MinimapTrack} from './minimap';
 import {overlayWindowOptions,protectOverlayActivation,shouldRaiseSettingsOnActivation} from './overlay-window';
 import {installNativeHost} from './portable-extension';
-import { PROTOCOL_VERSION, BRIDGE_PONG, type EngineMessage, type EngineCommand, type GameWindowMessage, type LocationMessage, type DetectionMessage, type MinimapMessage, type MinimapCorrectionMessage, type HoyolabFocusResponse } from './protocol';
+import { PROTOCOL_VERSION, BRIDGE_PONG, type EngineMessage, type EngineCommand, type GameWindowMessage, type LocationMessage, type DetectionMessage, type MinimapMessage, type MinimapCorrectionMessage, type MinimapAbsoluteAnchorMessage, type HoyolabFocusResponse } from './protocol';
 import { startBridgeHeartbeat } from './bridge-heartbeat';
 
 const APP_ROOT = path.resolve(__dirname, '..', '..'); // dist/main → app
@@ -575,6 +575,11 @@ async function allocateEnginePort(): Promise<void> {
 // ==================== Python 엔진 ====================
 
 function launchEngineProcess(): void {
+  // 새 엔진은 앵커 없이 시작한다. 첫 앱 상태를 다시 보낼 수 있게 캐시를 비운다.
+  engineMinimapAnchorKnown = null;
+  engineMinimapAnchorEnabled = null;
+  engineMinimapAnchorMapId = undefined;
+  engineMinimapAnchorFloor = undefined;
   if (wsPort === 0) {
     setTimeout(() => launchEngineProcess(), 50);
     return;
@@ -618,6 +623,10 @@ function launchEngineProcess(): void {
       gameWindowReady = false;
       gameWindowVisible = false;
       gameWindowActive = false;
+      engineMinimapAnchorKnown = null;
+      engineMinimapAnchorEnabled = null;
+      engineMinimapAnchorMapId = undefined;
+      engineMinimapAnchorFloor = undefined;
       hideOverlay();
       clearLocation('엔진 종료');
       resetMinimapState();
@@ -668,6 +677,8 @@ function onEngineMessage(msg: EngineMessage): void {
     case 'engine.hello':
       captureTelemetry.engineReady = true;
       log(db, 'info', 'engine', `엔진 READY; cockpit=${msg.engine} py=${msg.python} cv2=${msg.cv2} numpy=${msg.numpy}`);
+      // 엔진이 authed 된 첫 시점에 현재 앵커/설정 상태를 보낸다.
+      notifyEngineMinimapAnchor(minimapAnchor !== null, true);
       break;
     case 'engine.status':
       engineState = msg.state;
@@ -912,6 +923,7 @@ function resetMinimapState(): void {
   minimapAnchorSource = null;
   minimapAutoStatus = minimapSettingsCache?.auto === false ? { state: 'off' } : { state: 'idle' };
   minimapAnchorPending = false;
+  notifyEngineMinimapAnchor(false, true);
   minimapPendingLogged = false;
   minimapTrack = null;
   minimapCircleCapture = null;
@@ -936,6 +948,38 @@ function resetMinimapState(): void {
   }
   broadcastMinimapState();
   logMinimapDiagnostic('reset');
+}
+
+/**
+ * 앱에 미니맵 앵커가 있는지 엔진에 알린다. 엔진은 이 값으로 부트스트랩
+ * 간격(3초)과 재앵커 간격(10초)을 고른다. 실제 값이 바뀔 때만 보낸다.
+ */
+let engineMinimapAnchorKnown: boolean | null = null;
+let engineMinimapAnchorEnabled: boolean | null = null;
+let engineMinimapAnchorMapId: number | null | undefined;
+let engineMinimapAnchorFloor: number | null | undefined;
+function notifyEngineMinimapAnchor(known: boolean, force = false): void {
+  const settings = minimapSettings();
+  const enabled = settings.enabled && settings.auto && settings.dynamicScale;
+  const mapId = known ? minimapAnchor?.mapId ?? null : null;
+  const floorId = known ? minimapAnchor?.floor ?? null : null;
+  if (!force && engineMinimapAnchorKnown === known && engineMinimapAnchorEnabled === enabled
+      && engineMinimapAnchorMapId === mapId && engineMinimapAnchorFloor === floorId) return;
+  engineMinimapAnchorKnown = known;
+  engineMinimapAnchorEnabled = enabled;
+  engineMinimapAnchorMapId = mapId;
+  engineMinimapAnchorFloor = floorId;
+  engineHandleRef?.client.setMinimapAnchor(known, enabled, mapId, floorId);
+}
+
+/** 프로토콜의 절대 앵커 후보를 앱 순수 함수 입력으로 변환한다. */
+function absoluteAnchorFromMessage(a: MinimapAbsoluteAnchorMessage): MinimapAbsoluteAnchor | null {
+  if (!a || a.method !== 'sift') return null;
+  return {
+    mapId: a.map_id, floor: a.floor_id, x: a.x, y: a.y, scale: a.scale,
+    inliers: a.inliers, score: a.score, rotation: a.rotation,
+    kind: a.kind, stable: a.stable,
+  };
 }
 
 /** 큰 지도 이미지로 계산한 자동 보정값을 앵커·배율에 적용한다. */
@@ -1020,20 +1064,24 @@ function applyMinimapCorrection(correction: MinimapCorrectionMessage, msg: Minim
   const scale = minimapScaleFor(minimapAnchor.mapId, minimapAnchor.floor);
   const factor = snapMinimapScaleFactor(correction.scale_factor);
   if (factor === null) return false;
+  const mode = minimapCorrectionMode(minimapAnchorSource, factor, correction.position_correction === true);
+  if (mode === 'ignore') return false;
   const nextScale = scale / factor;
   if (!Number.isFinite(nextScale) || nextScale < .1 || nextScale > 8) return false;
   const radius = Number(msg.circle.radius);
   const maxShift = Number.isFinite(radius) && radius > 0 ? radius * 4 : 400;
   let next: { anchor: MinimapAnchor; track: MinimapTrack; scale: number } | null = null;
   let source = minimapAnchorSource;
-  if (minimapAnchorSource === 'player' || minimapAnchorSource === 'manual') {
-    // 큰 지도 플레이어/수동 기준은 위치 자체가 이미 정확하다. 표시 중인
-    // 플레이어를 유지한 채 배율만 새 레벨로 바꾼다.
+  if (mode === 'scale-only') {
+    // 큰 지도 플레이어/수동 기준에서 배율만 바뀌는 경우. 표시 중인 플레이어를
+    // 유지한 채 배율만 새 레벨로 바꾼다.
     const track = minimapTrack ?? correction.reference_track;
     const anchor = anchorWithMinimapScale(minimapAnchor, track, scale, nextScale);
     if (anchor) next = { anchor, track: { dx: 0, dy: 0 }, scale: nextScale };
     source = minimapAnchorSource;
   } else {
+    // 위치 보정은 배율 변화가 없어도 적용한다. 큰 지도 플레이어 기준도
+    // 걷는 동안 LK 누적 오차가 생기므로, 보정 후에는 auto 기준으로 둔다.
     next = minimapCorrectionPose(minimapAnchor, correction.reference_track, scale, {
       scaleFactor: factor,
       centerShift: correction.center_shift,
@@ -1075,7 +1123,170 @@ function applyMinimapCorrection(correction: MinimapCorrectionMessage, msg: Minim
     clearMinimapRoster();
     rosterSignature = '';
   }
-  log(db, 'info', 'minimap', `동적 보정 적용 id=${correction.id} method=${correction.method} map=${minimapAnchor.mapId} floor=${minimapAnchor.floor ?? '-'} scale=${next.scale.toFixed(3)} z=${factor.toFixed(3)} shift=${correction.center_shift[0].toFixed(1)},${correction.center_shift[1].toFixed(1)} inliers=${correction.inliers} anchor=${Math.round(next.anchor.x)},${Math.round(next.anchor.y)} delta=${Math.round(previousAnchor.x - next.anchor.x)},${Math.round(previousAnchor.y - next.anchor.y)} oldScale=${previousScale.toFixed(3)} source=${source} scaleChanged=${scaleChanged}`);
+  log(db, 'info', 'minimap', `동적 보정 적용 id=${correction.id} method=${correction.method} map=${minimapAnchor.mapId} floor=${minimapAnchor.floor ?? '-'} scale=${next.scale.toFixed(3)} z=${factor.toFixed(3)} shift=${correction.center_shift[0].toFixed(1)},${correction.center_shift[1].toFixed(1)} inliers=${correction.inliers} anchor=${Math.round(next.anchor.x)},${Math.round(next.anchor.y)} delta=${Math.round(previousAnchor.x - next.anchor.x)},${Math.round(previousAnchor.y - next.anchor.y)} oldScale=${previousScale.toFixed(3)} source=${source} mode=${mode} scaleChanged=${scaleChanged}`);
+  return true;
+}
+
+/**
+ * 배율 변화 없는 위치 drift를 atlas 절대 앵커로 교체한다.
+ *
+ * 체커의 상대 SIFT(`correction`)와 atlas 직접 매칭이 8 atlas px 안에서
+ * 일치할 때만 채택한다. 불일치하거나 2×/3×처럼 절대 후보가 없으면 호출부가
+ * 기존 상대 보정을 그대로 적용한다.
+ */
+function applyMinimapAbsoluteDrift(
+  absoluteMsg: MinimapAbsoluteAnchorMessage,
+  correction: MinimapCorrectionMessage,
+  msg: MinimapMessage,
+): boolean {
+  const settings = minimapSettings();
+  if (!settings.enabled || !settings.auto || !settings.dynamicScale || mapOpen) return false;
+  if (!minimapAnchor || !minimapTrack || !msg.visible || msg.lost) return false;
+  if (absoluteMsg.captured_at !== undefined && msg.captured_at !== undefined
+      && absoluteMsg.captured_at !== msg.captured_at) return false;
+  // 상대 보정과 같은 세션/스코프/중복 id 규칙을 적용한다.
+  if (correction.reference_session !== minimapSession || minimapSession !== msg.session) return false;
+  if (minimapCorrectionSession !== minimapSession) {
+    minimapCorrectionSession = minimapSession;
+    minimapCorrectionId = -1;
+  }
+  if (!minimapCorrectionAccepted(minimapCorrectionSession, minimapCorrectionId, minimapSession, correction.id)) return false;
+  if (correction.map_id != null && correction.map_id !== minimapAnchor.mapId) return false;
+  if (correction.floor_id != null && (minimapAnchor.floor ?? null) !== correction.floor_id) return false;
+  if (correction.position_correction !== true) return false;
+  if (Math.abs(correction.scale_factor - 1) > 1e-6) return false;
+  // 수동 기준은 사용자가 놓은 위치를 보존한다(기존 상대 보정 정책과 동일).
+  if (minimapCorrectionMode(minimapAnchorSource, 1, true) !== 'full') return false;
+  const absolute = absoluteAnchorFromMessage(absoluteMsg);
+  if (!absolute || absolute.kind !== 'drift') return false;
+  const scale = minimapScaleFor(minimapAnchor.mapId, minimapAnchor.floor);
+  const radius = Number(msg.circle.radius);
+  const relative = minimapCorrectionPose(minimapAnchor, correction.reference_track, scale, {
+    scaleFactor: 1,
+    centerShift: correction.center_shift,
+    maxCenterShift: Number.isFinite(radius) && radius > 0 ? radius * 4 : 400,
+  });
+  const next = minimapAbsoluteDriftAnchor(minimapAnchor, scale, relative, absolute, true);
+  if (!next) return false;
+  const previous = minimapAnchor;
+  minimapAnchor = next;
+  minimapTrack = { dx: 0, dy: 0 };
+  minimapAnchorSource = 'auto';
+  minimapAnchorPending = false;
+  minimapRebasePending = null;
+  minimapHoldUntil = 0;
+  minimapCorrectionId = correction.id;
+  minimapAutoStatus = {
+    state: 'applied',
+    scale: Math.round(scale * 1000) / 1000,
+    inliers: absolute.inliers,
+    score: absolute.score,
+    reason: '절대 위치 보정',
+    at: Date.now(),
+  };
+  const distance = relative ? Math.hypot(next.x - relative.anchor.x, next.y - relative.anchor.y) : 0;
+  log(db, 'info', 'minimap', `절대 위치 drift 보정 id=${correction.id} map=${next.mapId} floor=${next.floor ?? '-'} anchor=${Math.round(next.x)},${Math.round(next.y)} old=${Math.round(previous.x)},${Math.round(previous.y)} dist=${distance.toFixed(1)} inliers=${absolute.inliers} score=${absolute.score} relative=${relative ? `${Math.round(relative.anchor.x)},${Math.round(relative.anchor.y)}` : '-'}`);
+  return true;
+}
+
+/**
+ * atlas 직접 매칭으로 얻은 절대 앵커를 적용한다.
+ *
+ * - 앵커가 없으면 부트스트랩: 지도를 열지 않아도 마커가 뜬다.
+ * - 앵커가 있으면 재앵커: 텔레포트/지도·층 변경/큰 누적 오차를 복구한다.
+ * - 같은 위치·배율이면 아무것도 바꾸지 않는다(엔진 dx/dy 리셋은 호출부가
+ *   현재 표시 위치를 유지하도록 재기준화한다).
+ */
+let lastMinimapAbsoluteSkipLogAt = 0;
+/** 10초 주기 재앵커가 변경 없음/층 불일치로 끝날 때 로그 폭주를 막는다. */
+function logMinimapAbsoluteSkip(message: string): void {
+  const now = Date.now();
+  if (now - lastMinimapAbsoluteSkipLogAt < 300000) return;
+  lastMinimapAbsoluteSkipLogAt = now;
+  log(db, 'info', 'minimap', message);
+}
+
+function applyMinimapAbsoluteAnchor(absoluteMsg: MinimapAbsoluteAnchorMessage, msg: MinimapMessage): boolean {
+  const settings = minimapSettings();
+  if (!settings.enabled || !settings.auto || !settings.dynamicScale || mapOpen) return false;
+  if (!msg.visible || msg.lost) return false;
+  if (absoluteMsg.stable !== true) return false;
+  if (absoluteMsg.kind !== 'bootstrap' && absoluteMsg.kind !== 'reanchor') return false;
+  if (absoluteMsg.captured_at !== undefined && msg.captured_at !== undefined
+      && absoluteMsg.captured_at !== msg.captured_at) return false;
+  const absolute = absoluteAnchorFromMessage(absoluteMsg);
+  if (!absolute) return false;
+  const pose = minimapAbsoluteAnchorPose(absolute);
+  if (!pose) return false;
+  if (!Number.isFinite(absolute.scale) || absolute.scale < .1 || absolute.scale > 8) return false;
+  const previous = minimapAnchor;
+  // 수동 기준은 같은 지도/층의 주기 재앵커로 건드리지 않는다. 지도가 바뀐
+  // 경우(텔레포트)는 수동 기준도 새 위치로 옮겨야 마커가 맞는다.
+  if (previous && minimapAnchorSource === 'manual' && previous.mapId === pose.mapId) return false;
+  // 같은 지도 안의 지상/지하 전환은 atlas 미니맵만으로 확정하지 않는다.
+  // 잘못된 층으로 바꾸면 다른 층 마커가 표시되므로 큰 지도 보정에 맡긴다.
+  if (previous && previous.mapId === pose.mapId
+      && (previous.floor ?? null) !== (pose.floor ?? null)) {
+    logMinimapAbsoluteSkip(`절대 앵커 무시 · 층 변경은 큰 지도 보정 필요 map=${pose.mapId} current=${previous.floor ?? '지상'} candidate=${pose.floor ?? '지상'} inliers=${absolute.inliers}`);
+    return false;
+  }
+  // 다른 지도로의 전환은 특징점이 더 강하게 일치할 때만 받아들인다.
+  if (previous && previous.mapId !== pose.mapId && absolute.inliers < 40) return false;
+  const previousScale = previous ? minimapScaleFor(previous.mapId, previous.floor) : null;
+  // 관측 배율과 기존 저장 배율이 0.5% 안쪽이면 기존 값을 유지해 로스터
+  // 재구성을 피한다. 그 이상이면 atlas가 본 실제 배율을 저장한다.
+  const nextScale = previousScale !== null && previousScale > 0
+    && Math.abs(absolute.scale / previousScale - 1) <= .005
+    ? previousScale
+    : absolute.scale;
+  const storedScale = minimapScaleToReference(nextScale, minimapCaptureWidth());
+  if (storedScale === null) return false;
+  if (previous && previous.mapId === pose.mapId && (previous.floor ?? null) === (pose.floor ?? null)) {
+    const track = minimapTrack ?? { dx: msg.dx, dy: msg.dy };
+    const current = playerFromMinimapTrack(previous, track, previousScale ?? nextScale);
+    const distance = current ? Math.hypot(pose.x - current.x, pose.y - current.y) : Infinity;
+    const scaleRatio = previousScale && previousScale > 0 ? Math.abs(nextScale / previousScale - 1) : Infinity;
+    if (distance <= 4 && scaleRatio <= .02) {
+      logMinimapAbsoluteSkip(`절대 앵커 확인 · 변경 없음 map=${pose.mapId} floor=${pose.floor ?? '-'} anchor=${Math.round(pose.x)},${Math.round(pose.y)} inliers=${absolute.inliers}`);
+      return false;
+    }
+    // 멀리 이동한 결과일수록 더 강한 특징점 일치를 요구한다. 2회 연속
+    // 일치(stable)를 이미 통과했으므로 45/55 inliers면 충분하다.
+    if (distance > 80 && absolute.inliers < 45) return false;
+    if (distance > 300 && absolute.inliers < 55) return false;
+  }
+  const scopeChanged = !previous || previous.mapId !== pose.mapId || (previous.floor ?? null) !== (pose.floor ?? null);
+  const scaleChanged = previousScale === null || Math.abs(nextScale - previousScale) > 1e-6;
+  minimapAnchor = pose;
+  minimapTrack = { dx: 0, dy: 0 };
+  minimapAnchorSource = 'auto';
+  minimapAnchorPending = false;
+  minimapRebasePending = null;
+  minimapHoldUntil = 0;
+  minimapCorrectionSession = minimapSession;
+  minimapCorrectionId = -1;
+  const key = minimapScaleKey(pose.mapId, pose.floor);
+  const rounded = Math.round(storedScale * 1000) / 1000;
+  if (settings.scaleByMap[key] !== rounded) {
+    saveMinimapSettings({ ...settings, scaleByMap: { ...settings.scaleByMap, [key]: rounded } });
+  }
+  minimapAutoStatus = {
+    state: 'applied',
+    scale: Math.round(nextScale * 1000) / 1000,
+    inliers: absolute.inliers,
+    score: absolute.score,
+    reason: previous ? '절대 재앵커' : '자동 앵커',
+    at: Date.now(),
+  };
+  if (scopeChanged || scaleChanged) {
+    candidateCache.clear();
+    markerStateCache = null;
+    clearMinimapRoster();
+    rosterSignature = '';
+  }
+  currentMapId = pose.mapId;
+  log(db, 'info', 'minimap', `절대 앵커 적용 kind=${absoluteMsg.kind} map=${pose.mapId} floor=${pose.floor ?? '-'} scale=${nextScale.toFixed(3)} anchor=${Math.round(pose.x)},${Math.round(pose.y)}${previous ? ` old=${Math.round(previous.x)},${Math.round(previous.y)} delta=${Math.round(previous.x - pose.x)},${Math.round(previous.y - pose.y)}` : ''} inliers=${absolute.inliers} score=${absolute.score} scopeChanged=${scopeChanged} scaleChanged=${scaleChanged}`);
+  notifyEngineMinimapAnchor(true);
   return true;
 }
 
@@ -1125,16 +1336,29 @@ function handleMinimap(msg: MinimapMessage): void {
     // 보정 패킷은 현재 프레임의 dx/dy와 원자적으로 적용한다. 보정이 적용된
     // 경우 track은 0으로 새로 시작하므로 msg.dx/dy(엔진도 0)로 덮지 않는다.
     const correction = msg.calibration ? undefined : msg.correction;
-    const applied = correction ? applyMinimapCorrection(correction, msg) : false;
+    let applied = false;
+    if (correction) {
+      // 배율 변화 없는 위치 보정은 atlas 절대 후보가 상대 SIFT와 일치할 때
+      // 그 앵커를 채택하고, 아니면 기존 상대 보정으로 폴백한다.
+      applied = msg.absolute
+        ? applyMinimapAbsoluteDrift(msg.absolute, correction, msg)
+        : false;
+      if (!applied) applied = applyMinimapCorrection(correction, msg);
+    } else if (msg.absolute && !msg.calibration) {
+      // 부트스트랩/주기 재앵커. 엔진이 dx/dy를 0으로 리셋했으므로 적용되지
+      // 않으면 아래에서 이전 앵커를 현재 표시 위치로 재기준화한다.
+      applied = applyMinimapAbsoluteAnchor(msg.absolute, msg);
+    }
     if (!applied) {
-      // 엔진은 보정 패킷을 보낸 직후 dx/dy를 0으로 리셋한다. 앱이 보정을
-      // 거부했더라도(자동 보정 꺼짐·검증 실패) 누적 이동량을 잃지 않도록
-      // 현재 표시 위치를 유지한 채 앵커를 재기준화한다.
-      if (correction && !sessionChanged && minimapAnchor && minimapTrack) {
+      // 엔진은 보정/절대 앵커 패킷을 보낸 직후 dx/dy를 0으로 리셋한다. 앱이
+      // 거부했더라도(자동 보정 꺼짐·검증 실패·변경 없음) 누적 이동량을 잃지
+      // 않도록 현재 표시 위치를 유지한 채 앵커를 재기준화한다.
+      if ((correction || msg.absolute) && !sessionChanged && minimapAnchor && minimapTrack) {
         const before = minimapAnchor;
         const scale = minimapScaleFor(before.mapId, before.floor);
         minimapAnchor = rebaseMinimapAnchor(before, minimapTrack, scale) ?? before;
-        log(db, 'info', 'minimap', `보정 무시 · 추적 기준 재기준화 id=${correction.id} old=${Math.round(before.x)},${Math.round(before.y)} new=${Math.round(minimapAnchor.x)},${Math.round(minimapAnchor.y)} dx=${minimapTrack.dx.toFixed(1)} dy=${minimapTrack.dy.toFixed(1)}`);
+        const idText = correction ? `id=${correction.id}` : `absolute=${msg.absolute?.kind ?? '-'}`;
+        log(db, 'info', 'minimap', `보정 무시 · 추적 기준 재기준화 ${idText} old=${Math.round(before.x)},${Math.round(before.y)} new=${Math.round(minimapAnchor.x)},${Math.round(minimapAnchor.y)} dx=${minimapTrack.dx.toFixed(1)} dy=${minimapTrack.dy.toFixed(1)}`);
       }
       minimapTrack = { dx: msg.dx, dy: msg.dy };
     }
@@ -1162,6 +1386,8 @@ function handleMinimap(msg: MinimapMessage): void {
       broadcast('engine:location', { located: false, reason: minimapLost ? '미니맵 추적 끊김 · 지도 재개방 필요' : '미니맵 위치 대기' });
     }
   }
+  // 엔진은 이 값으로 부트스트랩(3초)과 재앵커(10초) 간격을 고른다.
+  notifyEngineMinimapAnchor(minimapAnchor !== null);
   logMinimapDiagnostic('minimap');
 }
 
@@ -1342,6 +1568,7 @@ function handleLocation(msg: LocationMessage): void {
     minimapAnchorPending = false;
     broadcastMinimapState();
   }
+  notifyEngineMinimapAnchor(minimapAnchor !== null);
   scheduleBrowserQuery();
   const begun=performance.now();
   // Publish the confirmed pose before its roster, so the renderer never briefly
@@ -2379,6 +2606,8 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
       minimapAutoStatus = { state: 'idle' };
     }
     saveMinimapSettings({ enabled, auto, dynamicScale, scaleByMap });
+    // auto/dynamicScale 변경은 엔진의 atlas 앵커 스캔 활성화에도 영향을 준다.
+    notifyEngineMinimapAnchor(minimapAnchor !== null, true);
     candidateCache.clear(); markerStateCache = null;
     broadcastMinimapState();
     if (!mapOpen) {
@@ -2402,6 +2631,7 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     minimapTrack = { dx: 0, dy: 0 };
     minimapRebasePending = null;
     minimapHoldUntil = 0;
+    notifyEngineMinimapAnchor(true);
     broadcastMinimapState();
     return { ok: true, ...minimapStatePayload() };
   },
@@ -2449,6 +2679,7 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     engineHandleRef?.client.setLayer(manualFloor === null ? 'auto' : 'floor', manualFloor, manualMapId);
     clearLocation('수동 층 변경');
     minimapAnchor = null; minimapAnchorPending = false;
+    notifyEngineMinimapAnchor(false);
     broadcastMinimapState();
     return true;
   },
@@ -2457,6 +2688,7 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     engineHandleRef?.client.setLayer(manualFloor === null ? 'auto' : 'floor', manualFloor, manualMapId);
     clearLocation('수동 지도 변경');
     minimapAnchor = null; minimapAnchorPending = false;
+    notifyEngineMinimapAnchor(false);
     broadcastMinimapState();
     return true;
   },
@@ -2578,6 +2810,7 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     if (p.mode === 'floor' && !manualFloor) return { error: '층을 선택하세요' };
     clearLocation('인식 범위 변경');
     minimapAnchor = null; minimapAnchorPending = false;
+    notifyEngineMinimapAnchor(false);
     broadcastMinimapState();
     engineHandleRef?.client.setLayer(p.mode, manualFloor, manualMapId);
     return true;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anchorFromMinimapCalibration, anchorWithMinimapScale, centerAnchorAgrees, insideMinimapCircle, minimapAffine, minimapCircleToDip, minimapCorrectionAccepted, minimapCorrectionPose, minimapMarkerShift, minimapPose, minimapScaleFromReference, minimapScaleKey, minimapScaleToReference, minimapStoredScale, playerFromMinimapTrack, rebaseMinimapAnchor, rescaleMinimapCircle, rescaleMinimapTrack, snapMinimapScaleFactor, snapMinimapScaleLevel } from '../electron/minimap';
+import { anchorFromMinimapCalibration, anchorWithMinimapScale, centerAnchorAgrees, insideMinimapCircle, minimapAbsoluteAnchorPose, minimapAbsoluteDriftAnchor, minimapAffine, minimapCircleToDip, minimapCorrectionAccepted, minimapCorrectionMode, minimapCorrectionPose, minimapMarkerShift, minimapPose, minimapScaleFromReference, minimapScaleKey, minimapScaleToReference, minimapStoredScale, playerFromMinimapTrack, rebaseMinimapAnchor, rescaleMinimapCircle, rescaleMinimapTrack, snapMinimapScaleFactor, snapMinimapScaleLevel } from '../electron/minimap';
 import { projectMarkerDip, projectMarkerPx } from '../electron/projection';
 
 const circle = { x: 320, y: 250, radius: 200 };
@@ -183,6 +183,26 @@ describe('minimap dynamic scale correction math', () => {
     expect(corrected!.anchor.y).toBeCloseTo(1990);
   });
 
+  it('applies position-only drift corrections even on a big-map player anchor', () => {
+    // 큰 지도에서 막 잡은 player 기준은 배율 변경 때만 위치를 보존한다.
+    // 배율 변화가 없는 drift 보정은 적용해야 자동 보정 실패 세션에서도
+    // 마커가 계속 밀리지 않는다.
+    expect(minimapCorrectionMode('player', 1)).toBe('full');
+    expect(minimapCorrectionMode('player', 2)).toBe('scale-only');
+    // 배율 변경과 함께 누적 위치 drift가 계산되면 위치도 함께 적용한다.
+    expect(minimapCorrectionMode('player', 2, true)).toBe('full');
+    expect(minimapCorrectionMode('auto', 1)).toBe('full');
+    expect(minimapCorrectionMode('auto', 2)).toBe('full');
+    expect(minimapCorrectionMode('center', 1)).toBe('full');
+    expect(minimapCorrectionMode(null, 1)).toBe('full');
+    // 수동 기준은 사용자가 놓은 위치를 유지한다.
+    expect(minimapCorrectionMode('manual', 1)).toBe('ignore');
+    expect(minimapCorrectionMode('manual', 2)).toBe('scale-only');
+    expect(minimapCorrectionMode('manual', 2, true)).toBe('scale-only');
+    expect(minimapCorrectionMode('auto', 0)).toBe('ignore');
+    expect(minimapCorrectionMode('auto', Number.NaN)).toBe('ignore');
+  });
+
   it('keeps the player position when only the zoom changes around the center', () => {
     const corrected = minimapCorrectionPose({ mapId: 2, x: 1000, y: 2000 }, { dx: 0, dy: 0 }, 2, {
       scaleFactor: 2,
@@ -232,6 +252,42 @@ describe('minimap dynamic scale correction math', () => {
     expect(next).toEqual({ mapId: 2, floor: 349, x: 980, y: 2008 });
     expect(playerFromMinimapTrack(next!, { dx: 0, dy: 0 }, 1)).toEqual({ x: 980, y: 2008 });
     expect(anchorWithMinimapScale(anchor, track, 2, 0)).toBeNull();
+  });
+
+  it('accepts an atlas absolute drift anchor only when it agrees with relative SIFT', () => {
+    const anchor = { mapId: 2, floor: null, x: 1000, y: 2000 };
+    const absolute = {
+      mapId: 2, floor: null, x: 1002, y: 2001, scale: .463,
+      inliers: 52, score: .88, rotation: .0006,
+      kind: 'drift' as const, stable: false,
+    };
+    const relative = { anchor: { mapId: 2, floor: null, x: 1001, y: 2000 } };
+    expect(minimapAbsoluteDriftAnchor(anchor, .463, relative, absolute, true)).toEqual({
+      mapId: 2, floor: null, x: 1002, y: 2001,
+    });
+    // 상대 SIFT와 8 atlas px 넘게 어긋나면 기존 상대 보정으로 폴백한다.
+    expect(minimapAbsoluteDriftAnchor(anchor, .463, relative, { ...absolute, x: 1010 }, true)).toBeNull();
+    // 배율이 바뀌는 보정에는 절대 drift 경로를 쓰지 않는다.
+    expect(minimapAbsoluteDriftAnchor(anchor, .463, relative, absolute, false)).toBeNull();
+    expect(minimapAbsoluteDriftAnchor(anchor, .463, relative, { ...absolute, scale: .5 }, true)).toBeNull();
+    // 부트스트랩/재앵커 후보는 drift 경로에서 쓰지 않는다.
+    expect(minimapAbsoluteDriftAnchor(anchor, .463, relative, { ...absolute, kind: 'reanchor' }, true)).toBeNull();
+    expect(minimapAbsoluteDriftAnchor({ ...anchor, floor: 349 }, .463, relative, absolute, true)).toBeNull();
+  });
+
+  it('validates atlas absolute anchor quality before applying it', () => {
+    const absolute = {
+      mapId: 2, floor: null, x: 1002, y: 2001, scale: .463,
+      inliers: 52, score: .88, rotation: .0006,
+      kind: 'bootstrap' as const, stable: true,
+    };
+    expect(minimapAbsoluteAnchorPose(absolute)).toEqual({ mapId: 2, floor: null, x: 1002, y: 2001 });
+    expect(minimapAbsoluteAnchorPose({ ...absolute, inliers: 20 })).toBeNull();
+    expect(minimapAbsoluteAnchorPose({ ...absolute, score: .2 })).toBeNull();
+    expect(minimapAbsoluteAnchorPose({ ...absolute, rotation: .1 })).toBeNull();
+    expect(minimapAbsoluteAnchorPose({ ...absolute, mapId: 0 })).toBeNull();
+    expect(minimapAbsoluteAnchorPose({ ...absolute, floor: 0 })).toBeNull();
+    expect(minimapAbsoluteAnchorPose({ ...absolute, x: NaN })).toBeNull();
   });
 
   it('applies each correction id once per engine session', () => {
