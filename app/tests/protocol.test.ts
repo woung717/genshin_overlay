@@ -43,6 +43,21 @@ describe('engine message validation', () => {
     expect(validateEngineMessage({ ...base, calibration: { ...calibration, scale: 0 } }).ok).toBe(false);
     expect(validateEngineMessage({ ...base, calibration: { ok: false, reason: '지형 일치 실패' } }).ok).toBe(true);
     expect(validateEngineMessage({ ...base, calibration: { ok: false } }).ok).toBe(false);
+    const closeVerify = {
+      ok: true, method: 'sift', scale_factor: 1, center_shift: [10, -6],
+      inliers: 42, score: .9, reference_track: { dx: 3, dy: -1 }, reference_session: 2,
+      map_id: 2, floor_id: 363,
+    };
+    expect(validateEngineMessage({ ...base, close_verify: closeVerify }).ok).toBe(true);
+    expect(validateEngineMessage({ ...base, close_verify: { ok: false, reason: '지형 불일치' } }).ok).toBe(true);
+    expect(validateEngineMessage({ ...base, close_verify: { ok: null, reason: '비교 기준 없음' } }).ok).toBe(true);
+    // 같은 지형 결과에는 이동량·배율·신뢰도가 모두 필요하다.
+    expect(validateEngineMessage({ ...base, close_verify: { ok: true } }).ok).toBe(false);
+    expect(validateEngineMessage({ ...base, close_verify: { ...closeVerify, method: 'none' } }).ok).toBe(false);
+    expect(validateEngineMessage({ ...base, close_verify: { ...closeVerify, center_shift: [1] } }).ok).toBe(false);
+    expect(validateEngineMessage({ ...base, close_verify: { ...closeVerify, floor_id: 0 } }).ok).toBe(false);
+    // 실패/비교 불가에는 이유가 필요하다.
+    expect(validateEngineMessage({ ...base, close_verify: { ok: false } }).ok).toBe(false);
   });
   it('큰 지도 플레이어 마커 좌표를 검증한다', () => {
     const base = {

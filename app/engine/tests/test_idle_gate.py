@@ -6,6 +6,7 @@ detector가 아직 계약 API(has_lock/precheck)를 갖추지 못했어도 검�
 import asyncio
 import time
 from types import SimpleNamespace
+import cv2
 import numpy as np
 from engine_main import Engine
 from minimap_tracker import POST_CLOSE_GRACE_SECONDS
@@ -443,13 +444,25 @@ class VisibleMinimap:
         self.dx = 5.0
         self.dy = -3.0
         self.failures = 0
+        self.visible = True
+        self.lost = False
         self.last_gray = np.zeros((100, 100), np.uint8)
         self.rebased = []
+        self.holds = []
+        self.steps = 0
         self.suspect = True
 
+    def reset(self, *, force_session=False):
+        if force_session:
+            self.session += 1
+
     def step(self, frame_bgr):
+        self.steps += 1
         return {"visible": True, "lost": False, "warmup": 0, "dx": self.dx, "dy": self.dy,
                 "reason": "테스트", "circle": {"x": 100., "y": 100., "radius": 50.}}
+
+    def hold(self, *, reason=""):
+        self.holds.append(reason)
 
     def consume_scale_suspect(self):
         return self.suspect
@@ -481,19 +494,26 @@ def minimap_engine(detector, *, map_open=False):
     return e
 
 
-def test_periodic_scale_check_is_suppressed_during_map_close_holds():
+def test_map_close_open_suppression_does_not_block_minimap_tracking():
+    """열림 오탐 억제(2.5초)는 미니맵 추적 재개를 막지 않는다.
+
+    지도가 닫힌 뒤 이 억제가 미니맵까지 막으면, 플레이어가 움직인 거리를
+    LK가 놓쳐 마커가 이동 방향으로 밀려난다. 첫 미니맵 프레임은 닫힘
+    애니메이션용 짧은 hold(_minimap_resume_at)로만 미룬다.
+    """
     spy = SpyDetector(map_open=False)
     e = minimap_engine(spy)
     try:
         e._map_close_hold_until = time.monotonic() + 1.0
         packet = e._process([], None, False)
-        assert packet["minimap"]["reason"] == "지도 닫힘 확인 중"
-        assert e.minimap_checker.calls == []
-        e._map_close_hold_until = 0.0
+        assert packet["minimap"]["visible"] is True
+        assert e.minimap.steps == 1
+        calls_after_step = len(e.minimap_checker.calls)
         e._minimap_resume_at = time.monotonic() + 1.0
         packet = e._process([], None, False)
         assert packet["minimap"]["reason"] == "미니맵 준비 중"
-        assert e.minimap_checker.calls == []
+        assert e.minimap.steps == 1
+        assert len(e.minimap_checker.calls) == calls_after_step
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)
 
@@ -526,6 +546,23 @@ def test_fast_guard_triggers_the_scale_checker_once():
         e._worker.shutdown(wait=False, cancel_futures=True)
 
 
+def test_map_open_transition_holds_minimap_instead_of_accumulating_animation():
+    spy = SpyDetector(map_open=False)
+    spy.open_streak = 1
+    e = minimap_engine(spy)
+    try:
+        packet = e._process([], None, False)
+        assert packet["detection"]["map_open"] is False
+        assert packet["minimap"]["visible"] is False
+        assert packet["minimap"]["reason"] == "지도 여는 중"
+        assert e.minimap.holds == ["지도 여는 중"]
+        assert e.minimap.steps == 0
+        assert e.minimap.dx == 5.0 and e.minimap.dy == -3.0
+        assert e.minimap_checker.calls == []
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
 def test_correction_packet_resets_track_and_rebases_tracker():
     spy = SpyDetector(map_open=False)
     e = minimap_engine(spy)
@@ -540,5 +577,136 @@ def test_correction_packet_resets_track_and_rebases_tracker():
         assert packet["minimap"]["correction"]["id"] == 7
         assert packet["minimap"]["dx"] == 0.0 and packet["minimap"]["dy"] == 0.0
         assert e.minimap.rebased == [True]
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def _terrain(seed: int = 3) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    noise = rng.integers(0, 256, (50, 50), dtype=np.uint8)
+    return cv2.resize(noise, (100, 100), interpolation=cv2.INTER_CUBIC)
+
+
+def _open_and_close_map(e, spy, *, expect_guard=True):
+    spy.detect_map_open = True
+    e._process([], None, False)
+    if expect_guard:
+        assert e._minimap_close_guard is not None
+    spy.detect_map_open = False
+    e.map_open = True
+    packet = e._process([], None, False)
+    assert packet["minimap"]["reason"] == "지도 닫힘"
+    e.map_open = False
+    e._minimap_close_verify = True
+    e._minimap_close_verify_tries = 0
+    e._minimap_close_pending = True
+    e._minimap_resume_at = 0.0
+
+
+def test_map_close_terrain_guard_keeps_anchor_when_same_terrain():
+    spy = SpyDetector(map_open=False)
+    e = minimap_engine(spy)
+    try:
+        terrain = _terrain()
+        e.minimap.last_gray = terrain
+        _open_and_close_map(e, spy)
+        packet = e._process([], None, False)
+        verify = packet["minimap"]["close_verify"]
+        assert verify["ok"] is True
+        assert verify["scale_factor"] == 1.0
+        assert verify["inliers"] >= 0
+        assert e.minimap.lost is False
+        assert e._minimap_close_verify is False
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_map_close_terrain_guard_invalidates_anchor_after_teleport():
+    spy = SpyDetector(map_open=False)
+    e = minimap_engine(spy)
+    try:
+        e.minimap.last_gray = _terrain(3)
+        _open_and_close_map(e, spy)
+        e.minimap.last_gray = _terrain(9)
+        verify = None
+        for _ in range(3):
+            packet = e._process([], None, False)
+            verify = packet["minimap"].get("close_verify")
+        assert verify is not None and verify["ok"] is False
+        assert packet["minimap"]["lost"] is True
+        assert "텔레포트" in packet["minimap"]["reason"]
+        assert e.minimap.lost is True
+        assert e._minimap_close_verify is False
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_map_close_terrain_guard_without_reference_releases_immediately():
+    spy = SpyDetector(map_open=False)
+    e = minimap_engine(spy)
+    try:
+        e.minimap.visible = False
+        e.minimap.last_gray = _terrain(3)
+        _open_and_close_map(e, spy, expect_guard=False)
+        assert e._minimap_close_guard is None
+        # 기준이 없으면 첫 안정 프레임에서 비교 불가를 알리고 기존 앵커를 쓴다.
+        packet = e._process([], None, False)
+        verify = packet["minimap"]["close_verify"]
+        assert verify["ok"] is None
+        assert verify["reason"] == "비교 기준 없음"
+        assert e.minimap.lost is False
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_map_close_guard_waits_for_calibration_after_large_move():
+    """작은 미니맵 비교가 실패해도 큰 지도 기준 보정기가 있으면 바로 숨기지 않는다."""
+    spy = SpyDetector(map_open=False)
+    e = minimap_engine(spy)
+    try:
+        e.minimap.last_gray = _terrain(3)
+        _open_and_close_map(e, spy)
+        e.minimap_calibrator = SimpleNamespace(
+            has_reference=True,
+            calibrate=lambda *a, **k: None,
+            clear=lambda *a, **k: None,
+        )
+        e.minimap.last_gray = _terrain(9)
+        for _ in range(3):
+            packet = e._process([], None, False)
+            assert packet["minimap"].get("close_verify") is None
+        assert e.minimap.lost is False
+        assert e._minimap_close_pending is True
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_map_close_guard_drops_anchor_when_calibration_gives_up():
+    """큰 지도 기준으로도 지형을 확인하지 못하면 옛 앵커를 버린다."""
+    spy = SpyDetector(map_open=False)
+    e = minimap_engine(spy)
+    try:
+        e.minimap.last_gray = _terrain(3)
+        _open_and_close_map(e, spy)
+        cal = SimpleNamespace(has_reference=True, clear=lambda *a, **k: None)
+        calls = {"n": 0}
+
+        def calibrate(*args, **kwargs):
+            calls["n"] += 1
+            if calls["n"] >= 3:
+                cal.has_reference = False
+                return {"ok": False, "reason": "지형 일치 실패"}
+            return None
+
+        cal.calibrate = calibrate
+        e.minimap_calibrator = cal
+        e.minimap.last_gray = _terrain(9)
+        packet = None
+        for _ in range(3):
+            packet = e._process([], None, False)
+        assert packet["minimap"]["lost"] is True
+        assert "지도 닫힘 위치 확인 실패" in packet["minimap"]["reason"]
+        assert e.minimap.lost is True
+        assert e._minimap_close_pending is False
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)

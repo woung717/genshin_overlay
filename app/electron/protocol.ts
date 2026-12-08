@@ -131,6 +131,26 @@ export interface MinimapCorrectionMessage {
   captured_at?: number;
 }
 
+/**
+ * 지도가 닫힌 뒤 첫 안정 미니맵 프레임을 지도 열기 직전 프레임과 비교한
+ * 결과. ok=true면 같은 지형이고 center_shift만큼 플레이어가 움직였다.
+ * ok=false면 지형이 달라 텔레포트로 보고 앵커를 버린다. ok=null은 비교
+ * 기준이 없어 기존 앵커를 그대로 쓴다.
+ */
+export interface MinimapCloseVerificationMessage {
+  ok: boolean | null;
+  reason?: string;
+  method?: 'sift' | 'orb' | 'ncc' | 'phase' | 'none';
+  scale_factor?: number;
+  center_shift?: [number, number];
+  inliers?: number;
+  score?: number;
+  reference_track?: { dx: number; dy: number };
+  reference_session?: number;
+  map_id?: number | null;
+  floor_id?: number | null;
+}
+
 export interface MinimapMessage {
   v: typeof PROTOCOL_VERSION;
   type: 'engine.minimap';
@@ -152,6 +172,8 @@ export interface MinimapMessage {
   calibration?: MinimapCalibrationMessage;
   /** 표시 중 배율 변화/위치 오차를 주기 체커가 보정한 결과(1회성). */
   correction?: MinimapCorrectionMessage;
+  /** 지도 닫힘 직후 옛 앵커가 현재 지형과 맞는지 확인한 결과(1회성). */
+  close_verify?: MinimapCloseVerificationMessage;
 }
 
 export interface StatusMessage {
@@ -372,6 +394,24 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
         if (!Number.isSafeInteger(c.inliers) || Number(c.inliers) < 0) return fail('minimap correction inliers invalid');
         if (!isFiniteNumber(c.rotation) || !isFiniteNumber(c.score)) return fail('minimap correction metrics invalid');
         if (c.captured_at !== undefined && (!isFiniteNumber(c.captured_at) || Number(c.captured_at) <= 0)) return fail('minimap correction timestamp invalid');
+      }
+      if (m.close_verify !== undefined) {
+        const c = m.close_verify as Record<string, unknown> | null;
+        if (!c || typeof c !== 'object') return fail('minimap close verification invalid');
+        if (c.ok !== true && c.ok !== false && c.ok !== null) return fail('minimap close verification state invalid');
+        if (c.ok === true) {
+          if (c.method !== 'sift' && c.method !== 'orb' && c.method !== 'ncc' && c.method !== 'phase') return fail('minimap close verification method invalid');
+          if (!isFiniteNumber(c.scale_factor) || Number(c.scale_factor) < .25 || Number(c.scale_factor) > 4) return fail('minimap close verification scale invalid');
+          if (!Array.isArray(c.center_shift) || c.center_shift.length !== 2 || !c.center_shift.every(isFiniteNumber)) return fail('minimap close verification shift invalid');
+          if (!Number.isSafeInteger(c.inliers) || Number(c.inliers) < 0 || !isFiniteNumber(c.score)) return fail('minimap close verification metrics invalid');
+        } else if (typeof c.reason !== 'string') return fail('minimap close verification reason invalid');
+        if (c.reference_track !== undefined) {
+          const ref = c.reference_track as Record<string, unknown> | null;
+          if (!ref || typeof ref !== 'object' || !isFiniteNumber(ref.dx) || !isFiniteNumber(ref.dy)) return fail('minimap close verification track invalid');
+        }
+        if (c.reference_session !== undefined && (!Number.isSafeInteger(c.reference_session) || Number(c.reference_session) < 0)) return fail('minimap close verification session invalid');
+        if (c.map_id !== undefined && c.map_id !== null && (!Number.isSafeInteger(c.map_id) || Number(c.map_id) <= 0)) return fail('minimap close verification map invalid');
+        if (c.floor_id !== undefined && c.floor_id !== null && (!Number.isSafeInteger(c.floor_id) || Number(c.floor_id) <= 0)) return fail('minimap close verification floor invalid');
       }
       break;
     }

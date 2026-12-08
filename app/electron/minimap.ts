@@ -162,6 +162,45 @@ export function minimapCorrectionPose(
   };
 }
 
+/**
+ * 지도 닫힘 직후 엔진이 지도 열기 직전 미니맵 지형과 첫 월드 프레임을
+ * 비교한 결과. 같은 지형이면 centerShift(캡처 px)만큼 플레이어가 움직였고,
+ * 다른 지형이면 텔레포트로 보고 앵커를 버린다.
+ */
+export interface MinimapCloseVerification {
+  ok: boolean | null;
+  method?: 'sift' | 'orb' | 'ncc' | 'phase' | 'none';
+  scaleFactor?: number;
+  centerShift?: readonly [number, number];
+  inliers?: number;
+  score?: number;
+  reason?: string;
+}
+
+/**
+ * 지도 닫힘 확인 결과를 앵커에 적용한다. 기준점은 지도가 닫힌 순간의
+ * 앵커·추적값이므로, 그 사이 앱이 세션을 재기준화했는지와 무관하다.
+ */
+export function minimapCloseVerificationPose(
+  anchor: MinimapAnchor,
+  track: MinimapTrack,
+  scale: number,
+  verification: MinimapCloseVerification,
+  maxCenterShift?: number,
+): { anchor: MinimapAnchor; track: MinimapTrack; scale: number } | null {
+  if (verification.ok !== true) return null;
+  const z = verification.scaleFactor;
+  const shift = verification.centerShift;
+  if (!finite(z) || z <= 0 || !shift || shift.length !== 2 || !finite(shift[0]) || !finite(shift[1])) return null;
+  const factor = snapMinimapScaleFactor(z);
+  if (factor === null) return null;
+  return minimapCorrectionPose(anchor, track, scale, {
+    scaleFactor: factor,
+    centerShift: shift,
+    maxCenterShift,
+  });
+}
+
 /** 미니맵 배율 레벨로 인정하는 확대 비율(1×/2×/3× 및 축소). */
 export const MINIMAP_SCALE_FACTORS = [1, 2, 3, 1 / 2, 1 / 3] as const;
 /** 관측 배율을 1×/2×/3× 레벨로 스냅할 때 허용하는 상대 오차. */
@@ -229,6 +268,28 @@ export function playerFromMinimapTrack(anchor: MinimapAnchor, track: MinimapTrac
 export function rebaseMinimapAnchor(anchor: MinimapAnchor, track: MinimapTrack, scale: number): MinimapAnchor | null {
   const player = playerFromMinimapTrack(anchor, track, scale);
   return player ? { mapId: anchor.mapId, floor: anchor.floor ?? null, x: player.x, y: player.y } : null;
+}
+
+/**
+ * 큰 지도 자동 보정이 측정한 현재 플레이어와 앱의 LK 기준 플레이어 중
+ * 현재 위치로 쓸 값을 고른다.
+ *
+ * 플레이어/수동 앵커는 지도가 열린 순간에는 정확하지만, 지도를 닫은 뒤 첫
+ * 미니맵 프레임까지의 이동은 LK가 담지 못한다(세션 리셋). 보정의 delta는
+ * 측정 중심과 예상 플레이어의 차이이므로, 노이즈보다 크면 측정 중심이
+ * 현재 위치다. 작으면 정확한 기존 앵커를 유지해 SIFT 중심 흔들림을 막는다.
+ */
+export function calibrationPlayer(
+  currentPlayer: { x: number; y: number } | null,
+  measuredPlayer: { x: number; y: number } | null,
+  delta: number | null,
+  preserveDelta = 3,
+): { x: number; y: number } | null {
+  if (!measuredPlayer || !finite(measuredPlayer.x) || !finite(measuredPlayer.y)) return null;
+  if (!currentPlayer || !finite(currentPlayer.x) || !finite(currentPlayer.y)) return measuredPlayer;
+  if (delta === null || !Number.isFinite(delta)) return currentPlayer;
+  if (!finite(preserveDelta) || preserveDelta < 0) return measuredPlayer;
+  return delta <= preserveDelta ? currentPlayer : measuredPlayer;
 }
 
 /**

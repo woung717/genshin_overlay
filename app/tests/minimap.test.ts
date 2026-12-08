@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anchorFromMinimapCalibration, anchorWithMinimapScale, centerAnchorAgrees, insideMinimapCircle, minimapAffine, minimapCircleToDip, minimapCorrectionAccepted, minimapCorrectionPose, minimapMarkerShift, minimapPose, minimapScaleFromReference, minimapScaleKey, minimapScaleToReference, minimapStoredScale, playerFromMinimapTrack, rebaseMinimapAnchor, rescaleMinimapCircle, rescaleMinimapTrack, snapMinimapScaleFactor, snapMinimapScaleLevel } from '../electron/minimap';
+import { anchorFromMinimapCalibration, anchorWithMinimapScale, calibrationPlayer, centerAnchorAgrees, insideMinimapCircle, minimapAffine, minimapCircleToDip, minimapCloseVerificationPose, minimapCorrectionAccepted, minimapCorrectionPose, minimapMarkerShift, minimapPose, minimapScaleFromReference, minimapScaleKey, minimapScaleToReference, minimapStoredScale, playerFromMinimapTrack, rebaseMinimapAnchor, rescaleMinimapCircle, rescaleMinimapTrack, snapMinimapScaleFactor, snapMinimapScaleLevel } from '../electron/minimap';
 import { projectMarkerDip, projectMarkerPx } from '../electron/projection';
 
 const circle = { x: 320, y: 250, radius: 200 };
@@ -16,6 +16,20 @@ describe('minimap anchor/tracking math', () => {
     expect(moved).toEqual({ mapId: 2, floor: 349, x: 1020, y: 1992 });
     // 새 세션의 dx·dy=0은 재기준화된 앵커에서 시작하므로 표시 위치가 유지된다.
     expect(playerFromMinimapTrack(moved!, { dx: 0, dy: 0 }, 2)).toEqual({ x: 1020, y: 1992 });
+  });
+
+  it('uses the measured big-map center when the player moved during the close gap', () => {
+    const lk = { x: 11941, y: 8199 };
+    const measured = { x: 11935, y: 8193 };
+    // 지도가 열린 뒤 닫힌 다음 첫 미니맵 프레임까지 8px 이동했다. 엔진 세션이
+    // 리셋되어 LK에는 이 이동이 없으므로 측정 중심이 현재 위치다.
+    expect(calibrationPlayer(lk, measured, 8)).toEqual(measured);
+    // 잡음 수준(3px 이내)이면 이미 정확한 플레이어 앵커를 유지한다.
+    expect(calibrationPlayer(lk, { x: 11943, y: 8200 }, 2.5)).toEqual(lk);
+    // delta를 모르면 기존처럼 앵커를 유지한다.
+    expect(calibrationPlayer(lk, measured, null)).toEqual(lk);
+    // 기존 앵커가 없으면 측정 중심을 쓴다.
+    expect(calibrationPlayer(null, measured, null)).toEqual(measured);
   });
 
   it('accepts a center anchor only when it matches the tracked player', () => {
@@ -183,6 +197,29 @@ describe('minimap dynamic scale correction math', () => {
     expect(corrected!.anchor.y).toBeCloseTo(1990);
   });
 
+  it('keeps a player-sourced anchor on the measured minimap path', () => {
+    // 2026-12-08 20:00 Snezhnaya Castle recording: the SIFT checker kept
+    // measuring the same path, but the old player-anchor path ignored the
+    // position shift and rebased from LK only. The last LK-only anchor was
+    // about (8372,4604); the minimap terrain ended near (8382,4592).
+    const shifts: Array<[number, number]> = [
+      [-6.5, 8.0], [-15.8, 19.4], [-15.0, 18.3], [-29.0, 35.7],
+      [-7.0, 8.7], [-9.7, 11.9], [-14.9, 12.9], [-6.5, 7.0],
+    ];
+    let anchor = { mapId: 2, floor: null, x: 8352, y: 4628 };
+    let track = { dx: 0, dy: 0 };
+    let scale = 0.278;
+    for (const centerShift of shifts) {
+      const next = minimapCorrectionPose(anchor, track, scale, { scaleFactor: 1, centerShift });
+      expect(next).not.toBeNull();
+      anchor = next!.anchor;
+      track = next!.track;
+      scale = next!.scale;
+    }
+    expect(anchor.x).toBeCloseTo(8381, 0);
+    expect(anchor.y).toBeCloseTo(4594, 0);
+  });
+
   it('keeps the player position when only the zoom changes around the center', () => {
     const corrected = minimapCorrectionPose({ mapId: 2, x: 1000, y: 2000 }, { dx: 0, dy: 0 }, 2, {
       scaleFactor: 2,
@@ -244,5 +281,32 @@ describe('minimap dynamic scale correction math', () => {
     expect(minimapCorrectionAccepted(7, 9, 8, 1)).toBe(true);
     expect(minimapCorrectionAccepted(7, 9, 8, 0)).toBe(false);
     expect(minimapCorrectionAccepted(7, 9, -1, 1)).toBe(false);
+  });
+
+  it('applies the map-close terrain shift from the close-time anchor', () => {
+    const anchor = { mapId: 2, floor: 363, x: 10620, y: 4714 };
+    const track = { dx: 4, dy: -2 };
+    const scale = .417;
+    const player = playerFromMinimapTrack(anchor, track, scale)!;
+    const pose = minimapCloseVerificationPose(anchor, track, scale, {
+      ok: true,
+      method: 'sift',
+      scaleFactor: 1,
+      centerShift: [10, -6],
+      inliers: 120,
+      score: .9,
+    })!;
+    expect(pose.track).toEqual({ dx: 0, dy: 0 });
+    expect(pose.scale).toBeCloseTo(scale, 6);
+    expect(pose.anchor.x).toBeCloseTo(player.x - 10 * scale, 6);
+    expect(pose.anchor.y).toBeCloseTo(player.y + 6 * scale, 6);
+    expect(pose.anchor.floor).toBe(363);
+    // 텔레포트/비교 불가 결과는 앵커에 적용하지 않는다.
+    expect(minimapCloseVerificationPose(anchor, track, scale, { ok: false })).toBeNull();
+    expect(minimapCloseVerificationPose(anchor, track, scale, { ok: null })).toBeNull();
+    // 비정상적으로 큰 이동은 보정으로 받아들이지 않는다.
+    expect(minimapCloseVerificationPose(anchor, track, scale, {
+      ok: true, scaleFactor: 1, centerShift: [500, 0],
+    }, 200)).toBeNull();
   });
 });

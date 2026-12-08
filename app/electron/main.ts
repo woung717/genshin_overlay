@@ -35,10 +35,10 @@ import { SpatialCache } from './spatial-cache';
 import {gameHudExclusions,markerVisible,panelExclusionFromCapture,type Exclusion} from './marker-visibility';
 import {regionLabelEnabled,setRegionLabels} from './region-filters';
 import {MarkerZoomSizer,markerMetrics,minimapMarkerMetrics} from './marker-sizing';
-import {anchorFromMinimapCalibration,anchorWithMinimapScale,centerAnchorAgrees,insideMinimapCircle,minimapCircleToDip,minimapCorrectionAccepted,minimapCorrectionPose,minimapMarkerShift,minimapPose,minimapScaleFromReference,minimapScaleKey,minimapScaleToReference,minimapStoredScale,playerFromMinimapTrack,rebaseMinimapAnchor,rescaleMinimapCircle,rescaleMinimapTrack,snapMinimapScaleFactor,type MinimapAnchor,type MinimapCircle,type MinimapTrack} from './minimap';
+import {anchorFromMinimapCalibration,calibrationPlayer,centerAnchorAgrees,insideMinimapCircle,minimapCircleToDip,minimapCloseVerificationPose,minimapCorrectionAccepted,minimapCorrectionPose,minimapMarkerShift,minimapPose,minimapScaleFromReference,minimapScaleKey,minimapScaleToReference,minimapStoredScale,playerFromMinimapTrack,rebaseMinimapAnchor,rescaleMinimapCircle,rescaleMinimapTrack,snapMinimapScaleFactor,type MinimapAnchor,type MinimapCircle,type MinimapTrack} from './minimap';
 import {overlayWindowOptions,protectOverlayActivation,shouldRaiseSettingsOnActivation} from './overlay-window';
 import {installNativeHost} from './portable-extension';
-import { PROTOCOL_VERSION, BRIDGE_PONG, type EngineMessage, type EngineCommand, type GameWindowMessage, type LocationMessage, type DetectionMessage, type MinimapMessage, type MinimapCorrectionMessage, type HoyolabFocusResponse } from './protocol';
+import { PROTOCOL_VERSION, BRIDGE_PONG, type EngineMessage, type EngineCommand, type GameWindowMessage, type LocationMessage, type DetectionMessage, type MinimapMessage, type MinimapCorrectionMessage, type MinimapCloseVerificationMessage, type HoyolabFocusResponse } from './protocol';
 import { startBridgeHeartbeat } from './bridge-heartbeat';
 
 const APP_ROOT = path.resolve(__dirname, '..', '..'); // dist/main → app
@@ -138,7 +138,23 @@ let minimapHoldUntil = 0;
 const MINIMAP_HOLD_MS = 10 * 60 * 1000;
 /** 큰 지도가 닫힌 시각. 첫 미니맵 프레임 전에도 직전 포즈를 보여 주기 위한 유예. */
 let minimapMapClosedAt = 0;
-const MINIMAP_CLOSE_GRACE_MS = 10000;
+// 지도 닫힘 직후 엔진의 첫 미니맵 프레임을 기다리는 시간. 엔진 hold(0.75초)와
+// 첫 자동 보정 재시도를 덮을 만큼만 유지한다. 더 길게 두면 플레이어가 이미
+// 움직였는데도 옛 앵커의 마커를 계속 보여 주어 이동 방향으로 밀려 보인다.
+const MINIMAP_CLOSE_GRACE_MS = 2000;
+/**
+ * 지도가 닫힌 뒤 엔진이 '지도 열기 직전 지형'과 첫 월드 프레임을 비교하는
+ * 동안 마커를 숨긴다. 텔레포트였는데 옛 앵커의 마커를 먼저 보여 주지 않기
+ * 위해서다. 비교가 끝나면 엔진이 close_verify를 보낸다.
+ */
+let minimapCloseVerifyPending = false;
+let minimapCloseAnchor: MinimapAnchor | null = null;
+let minimapCloseTrack: MinimapTrack | null = null;
+let minimapCloseScale = 0;
+let minimapCloseVerifyTimer: NodeJS.Timeout | undefined;
+// 엔진 자동 보정 재시도 예산(0.8초×8)을 덮는 안전망. 보통은 1~2초 안에
+// 닫힘 위치 확인 결과가 온다.
+const MINIMAP_CLOSE_VERIFY_TIMEOUT_MS = 7500;
 let minimapCapturedAt = 0;
 let minimapSettingsCache: { enabled: boolean; auto: boolean; dynamicScale: boolean; scaleByMap: Record<string, number> } | null = null;
 /** 마지막으로 적용한 동적 배율·위치 보정 id. 같은 id는 1회만 적용한다. */
@@ -807,6 +823,54 @@ function selectedGameProcessAlive(): boolean {
   return alive;
 }
 
+/** 지도 닫힘 지형 확인 대기 상태와 그 기준 앵커를 버린다. */
+function clearMinimapCloseVerify(): void {
+  minimapCloseVerifyPending = false;
+  minimapCloseAnchor = null;
+  minimapCloseTrack = null;
+  minimapCloseScale = 0;
+  if (minimapCloseVerifyTimer) {
+    clearTimeout(minimapCloseVerifyTimer);
+    minimapCloseVerifyTimer = undefined;
+  }
+}
+
+/**
+ * 지도가 닫힌 순간의 앵커를 보관하고, 엔진의 지형 비교가 끝날 때까지
+ * 미니맵 마커를 숨긴다. 텔레포트 직후 옛 위치의 마커가 먼저 보이지 않게 한다.
+ */
+function armMinimapCloseVerify(): void {
+  minimapCloseVerifyPending = true;
+  minimapCloseAnchor = minimapAnchor ? { ...minimapAnchor } : null;
+  minimapCloseTrack = minimapTrack ? { ...minimapTrack } : null;
+  minimapCloseScale = minimapAnchor ? minimapScaleFor(minimapAnchor.mapId, minimapAnchor.floor) : 0;
+  if (minimapCloseVerifyTimer) clearTimeout(minimapCloseVerifyTimer);
+  minimapCloseVerifyTimer = setTimeout(() => {
+    minimapCloseVerifyTimer = undefined;
+    if (!minimapCloseVerifyPending) return;
+    // 검증 결과 없이 옛 앵커를 표시하면 텔레포트 후 잘못된 위치가 남는다.
+    // 새 앵커(자동 보정/지도 재개방)가 올 때까지 숨긴다.
+    minimapCloseVerifyPending = false;
+    minimapAnchor = null;
+    minimapAnchorSource = null;
+    minimapTrack = null;
+    minimapRebasePending = null;
+    minimapHoldUntil = 0;
+    log(db, 'info', 'minimap', '지도 닫힘 지형 확인 시간 초과 · 앵커 폐기');
+    broadcastMinimapState();
+    if (!mapOpen) {
+      minimapLost = false;
+      hideOverlay();
+      clearMinimapRoster();
+      clearOverlayInputTargets();
+      currentMarkers = [];
+      rosterSignature = '';
+      broadcast('markers:set', []);
+      broadcast('engine:location', { located: false, reason: '지도 닫힘 위치 확인 실패 · 지도 재개방 필요' });
+    }
+  }, MINIMAP_CLOSE_VERIFY_TIMEOUT_MS);
+}
+
 /** 설정 창에서 배율을 맞추는 동안에는 게임 창이 비활성·가려져도 마지막 앵커/포즈를 유지한다. */
 function minimapPoseAvailable(): boolean {
   // 지도 닫힘 직후 쿨다운(visible=false)에는 엔진의 첫 미니맵 프레임이 아직
@@ -823,6 +887,8 @@ function minimapCalibrationHold(): boolean {
 }
 
 function minimapDataActive(): boolean {
+  // 지도 닫힘 지형 확인이 끝나기 전에는 옛 앵커의 마커를 표시하지 않는다.
+  if (minimapCloseVerifyPending) return false;
   const base = startRequested && !mapOpen && minimapSettings().enabled && minimapPoseAvailable();
   // 정상 게임 창이 활성일 때, 또는 설정 창에서 보정하는 동안(게임 창이 가려져도).
   return base && (gameWindowReady || minimapCalibrationHold());
@@ -924,6 +990,7 @@ function resetMinimapState(): void {
   minimapCorrectionId = -1;
   minimapHoldUntil = 0;
   minimapMapClosedAt = 0;
+  clearMinimapCloseVerify();
   minimapCapturedAt = 0;
   minimapMarkerCount = 0;
   clearMinimapRoster();
@@ -967,14 +1034,18 @@ function applyMinimapCalibration(cal: NonNullable<MinimapMessage['calibration']>
   const calFloor = Number.isSafeInteger(cal.floor_id) && Number(cal.floor_id) > 0 ? Number(cal.floor_id) : null;
   if (minimapAnchor && (minimapAnchor.mapId !== mapId || (minimapAnchor.floor ?? null) !== calFloor)) return false;
   const track = minimapTrack ?? { dx: Number(cal.dx) || 0, dy: Number(cal.dy) || 0 };
-  // 플레이어 마커로 잡은 기준(또는 사용자가 직접 잡은 기준)은 이미 정확하므로
-  // SIFT가 찾은 중심으로 덮어쓰지 않고, 배율 변경만큼만 앵커를 재구성한다.
-  let calibratedPlayer = { x: ax, y: ay };
+  // 플레이어 마커로 잡은 기준(또는 사용자가 직접 잡은 기준)은 지도가 열린
+  // 순간에는 정확하다. 그러나 지도를 닫은 뒤 첫 미니맵 프레임까지의 이동은
+  // 엔진 세션 리셋으로 LK에 남지 않는다. 보정의 delta가 그 이동을 감지하면
+  // SIFT가 찾은 현재 중심을 쓰고, 작으면 정확한 기존 앵커를 유지한다.
+  const measuredPlayer = { x: ax, y: ay };
+  let calibratedPlayer: { x: number; y: number } | null = measuredPlayer;
   if ((minimapAnchorSource === 'player' || minimapAnchorSource === 'manual') && minimapAnchor) {
-    // 배율 변경 전 위치를 유지한 채 새 배율로 앵커를 다시 세운다.
     const current = playerFromMinimapTrack(minimapAnchor, track, minimapScaleFor(mapId, calFloor));
-    if (current) calibratedPlayer = current;
+    const delta = Number.isFinite(Number(cal.delta)) ? Number(cal.delta) : null;
+    calibratedPlayer = calibrationPlayer(current, measuredPlayer, delta);
   }
+  if (!calibratedPlayer) return false;
   const anchor = anchorFromMinimapCalibration(mapId, calibratedPlayer, track, scale);
   if (!anchor) return false;
   const previous = minimapAnchor;
@@ -997,7 +1068,7 @@ function applyMinimapCalibration(cal: NonNullable<MinimapMessage['calibration']>
   };
   candidateCache.clear();
   markerStateCache = null;
-  log(db, 'info', 'minimap', `자동 보정 적용 map=${mapId} floor=${calFloor ?? '-'} scale=${scale.toFixed(3)} anchor=${Math.round(ax)},${Math.round(ay)} delta=${cal.delta ?? '-'} inliers=${cal.inliers ?? '-'} score=${cal.score ?? '-'}${previous ? ` old=${Math.round(previous.x)},${Math.round(previous.y)}` : ''}`);
+  log(db, 'info', 'minimap', `자동 보정 적용 map=${mapId} floor=${calFloor ?? '-'} scale=${scale.toFixed(3)} anchor=${Math.round(anchor.x)},${Math.round(anchor.y)} measured=${Math.round(ax)},${Math.round(ay)} delta=${cal.delta ?? '-'} inliers=${cal.inliers ?? '-'} score=${cal.score ?? '-'}${previous ? ` old=${Math.round(previous.x)},${Math.round(previous.y)}` : ''}`);
   broadcastMinimapState();
   pushMarkers(false);
   return true;
@@ -1020,28 +1091,22 @@ function applyMinimapCorrection(correction: MinimapCorrectionMessage, msg: Minim
   const scale = minimapScaleFor(minimapAnchor.mapId, minimapAnchor.floor);
   const factor = snapMinimapScaleFactor(correction.scale_factor);
   if (factor === null) return false;
-  const nextScale = scale / factor;
-  if (!Number.isFinite(nextScale) || nextScale < .1 || nextScale > 8) return false;
   const radius = Number(msg.circle.radius);
   const maxShift = Number.isFinite(radius) && radius > 0 ? radius * 4 : 400;
-  let next: { anchor: MinimapAnchor; track: MinimapTrack; scale: number } | null = null;
-  let source = minimapAnchorSource;
-  if (minimapAnchorSource === 'player' || minimapAnchorSource === 'manual') {
-    // 큰 지도 플레이어/수동 기준은 위치 자체가 이미 정확하다. 표시 중인
-    // 플레이어를 유지한 채 배율만 새 레벨로 바꾼다.
-    const track = minimapTrack ?? correction.reference_track;
-    const anchor = anchorWithMinimapScale(minimapAnchor, track, scale, nextScale);
-    if (anchor) next = { anchor, track: { dx: 0, dy: 0 }, scale: nextScale };
-    source = minimapAnchorSource;
-  } else {
-    next = minimapCorrectionPose(minimapAnchor, correction.reference_track, scale, {
-      scaleFactor: factor,
-      centerShift: correction.center_shift,
-      maxCenterShift: maxShift,
-    });
-    source = 'auto';
-  }
+  // 앵커 출처와 무관하게 체커가 측정한 참조 프레임 대비 이동량을 적용한다.
+  // 예전에는 player/manual 앵커에서 위치 보정을 버리고 앱의 LK 누적량만으로
+  // 재기준화했다. 보정 패킷의 dx/dy는 엔진이 이미 0으로 리셋한 뒤라 앱의
+  // 누적량은 한 프레임 뒤처지고, 체커가 측정한 위치 오차까지 버려져 이동할
+  // 때마다 오차가 쌓였다. 그래서 플레이어가 실제보다 느리게 움직이고 마커가
+  // 이동 방향으로 밀려 보였다. centerShift는 절대 위치가 아니라 참조 프레임
+  // 대비 상대 이동이므로 플레이어/수동 기준의 정확한 앵커를 덮어쓰지 않는다.
+  const next = minimapCorrectionPose(minimapAnchor, correction.reference_track, scale, {
+    scaleFactor: factor,
+    centerShift: correction.center_shift,
+    maxCenterShift: maxShift,
+  });
   if (!next) return false;
+  const source = minimapAnchorSource;
   const storedScale = minimapScaleToReference(next.scale, minimapCaptureWidth());
   if (storedScale === null) return false;
   const previousAnchor = minimapAnchor;
@@ -1076,6 +1141,59 @@ function applyMinimapCorrection(correction: MinimapCorrectionMessage, msg: Minim
     rosterSignature = '';
   }
   log(db, 'info', 'minimap', `동적 보정 적용 id=${correction.id} method=${correction.method} map=${minimapAnchor.mapId} floor=${minimapAnchor.floor ?? '-'} scale=${next.scale.toFixed(3)} z=${factor.toFixed(3)} shift=${correction.center_shift[0].toFixed(1)},${correction.center_shift[1].toFixed(1)} inliers=${correction.inliers} anchor=${Math.round(next.anchor.x)},${Math.round(next.anchor.y)} delta=${Math.round(previousAnchor.x - next.anchor.x)},${Math.round(previousAnchor.y - next.anchor.y)} oldScale=${previousScale.toFixed(3)} source=${source} scaleChanged=${scaleChanged}`);
+  return true;
+}
+
+/**
+ * 지도 닫힘 지형 비교 결과를 지도가 닫힌 순간의 앵커에 적용한다.
+ * 엔진이 측정한 center_shift는 열기 직전 프레임 대비 현재 지형 이동량이므로,
+ * 플레이어 위치는 그 반대 방향으로 이동한다.
+ */
+function applyMinimapCloseVerification(verification: MinimapCloseVerificationMessage, msg: MinimapMessage): boolean {
+  const anchor = minimapCloseAnchor;
+  const track = minimapCloseTrack;
+  const scale = minimapCloseScale;
+  if (!anchor || !track || !(scale > 0)) return false;
+  const radius = Number(msg.circle.radius);
+  const maxShift = Number.isFinite(radius) && radius > 0 ? radius * 4 : 400;
+  const next = minimapCloseVerificationPose(anchor, track, scale, {
+    ok: true,
+    scaleFactor: verification.scale_factor,
+    centerShift: verification.center_shift,
+  }, maxShift);
+  if (!next) return false;
+  const previous = minimapAnchor;
+  const previousScale = minimapScaleFor(anchor.mapId, anchor.floor);
+  minimapAnchor = { ...next.anchor, floor: anchor.floor ?? null };
+  minimapTrack = next.track;
+  minimapAnchorPending = false;
+  minimapRebasePending = null;
+  minimapHoldUntil = 0;
+  const stored = minimapScaleToReference(next.scale, minimapCaptureWidth());
+  if (stored !== null) {
+    const settings = minimapSettings();
+    const key = minimapScaleKey(minimapAnchor.mapId, minimapAnchor.floor);
+    const rounded = Math.round(stored * 1000) / 1000;
+    if (settings.scaleByMap[key] !== rounded) {
+      saveMinimapSettings({ ...settings, scaleByMap: { ...settings.scaleByMap, [key]: rounded } });
+    }
+  }
+  if (Math.abs(next.scale - previousScale) > 1e-6) {
+    // 배율이 바뀌면 마커 투영과 원 반경이 모두 달라진다.
+    candidateCache.clear();
+    markerStateCache = null;
+    clearMinimapRoster();
+    rosterSignature = '';
+  }
+  minimapAutoStatus = {
+    state: 'applied',
+    scale: Math.round(next.scale * 1000) / 1000,
+    inliers: Number.isFinite(verification.inliers) ? verification.inliers : null,
+    score: Number.isFinite(verification.score) ? verification.score : null,
+    reason: '지도 닫힘 위치 확인',
+    at: Date.now(),
+  };
+  log(db, 'info', 'minimap', `지도 닫힘 위치 확인 map=${minimapAnchor.mapId} floor=${minimapAnchor.floor ?? '-'} shift=${verification.center_shift?.[0]?.toFixed(1) ?? '-'},${verification.center_shift?.[1]?.toFixed(1) ?? '-'} inliers=${verification.inliers ?? '-'} anchor=${Math.round(minimapAnchor.x)},${Math.round(minimapAnchor.y)} old=${previous ? `${Math.round(previous.x)},${Math.round(previous.y)}` : '-'} scale=${next.scale.toFixed(3)}`);
   return true;
 }
 
@@ -1115,6 +1233,7 @@ function handleMinimap(msg: MinimapMessage): void {
     minimapRebasePending = null;
     minimapHoldUntil = 0;
     minimapTrack = null;
+    clearMinimapCloseVerify();
   } else if (msg.visible) {
     if (minimapAnchor && minimapRebasePending) {
       const before = minimapAnchor;
@@ -1122,8 +1241,9 @@ function handleMinimap(msg: MinimapMessage): void {
       log(db, 'info', 'minimap', `세션 재기준화(보류) session=${minimapSession} old=${Math.round(before.x)},${Math.round(before.y)} new=${Math.round(minimapAnchor.x)},${Math.round(minimapAnchor.y)} dx=${minimapRebasePending.dx.toFixed(1)} dy=${minimapRebasePending.dy.toFixed(1)}`);
       minimapRebasePending = null;
     }
-    // 보정 패킷은 현재 프레임의 dx/dy와 원자적으로 적용한다. 보정이 적용된
-    // 경우 track은 0으로 새로 시작하므로 msg.dx/dy(엔진도 0)로 덮지 않는다.
+    // 보정 패킷은 체커가 측정한 참조 프레임 대비 이동량으로 앵커를 원자적으로
+    // 교체한다. 적용된 경우 track은 0으로 새로 시작하므로 msg.dx/dy(엔진도 0)로
+    // 덮지 않는다.
     const correction = msg.calibration ? undefined : msg.correction;
     const applied = correction ? applyMinimapCorrection(correction, msg) : false;
     if (!applied) {
@@ -1141,7 +1261,34 @@ function handleMinimap(msg: MinimapMessage): void {
   }
   // 자동 보정은 이번 메시지의 추적량까지 반영해 앵커를 다시 세운다.
   // 배율 변경 전후로 현재 보이는 플레이어 위치가 튀지 않는다.
-  if (msg.calibration && msg.visible && !msg.lost) applyMinimapCalibration(msg.calibration);
+  let calibrated = false;
+  if (msg.calibration && msg.visible && !msg.lost) calibrated = applyMinimapCalibration(msg.calibration);
+  if (calibrated) clearMinimapCloseVerify();
+  // 지도 닫힘 지형 비교 결과. 절대 앵커 보정(calibration)이 성공했으면 그쪽이
+  // 더 정확하므로 적용하지 않는다. ok=true면 열기 직전 대비 이동량을 반영하고,
+  // ok=false면 엔진이 lost로 보낸 텔레포트이므로 옛 앵커를 즉시 버린다.
+  if (msg.close_verify && minimapCloseVerifyPending) {
+    const verification = msg.close_verify;
+    if (verification.ok === true && !calibrated) {
+      const applied = applyMinimapCloseVerification(verification, msg);
+      clearMinimapCloseVerify();
+      if (!applied) log(db, 'warn', 'minimap', `지도 닫힘 위치 확인 무시 reason=${verification.reason ?? '검증 실패'}`);
+    } else if (verification.ok === false) {
+      // 엔진이 lost를 함께 보내지만, 메시지 조합이 달라도 옛 앵커는 남기지 않는다.
+      minimapAnchor = null;
+      minimapAnchorSource = null;
+      minimapAnchorPending = false;
+      minimapRebasePending = null;
+      minimapHoldUntil = 0;
+      minimapTrack = null;
+      minimapLost = true;
+      clearMinimapCloseVerify();
+      log(db, 'info', 'minimap', `텔레포트 감지 · 옛 미니맵 앵커 폐기 reason=${verification.reason ?? '-'}`);
+    } else {
+      // 비교 기준이 없거나 자동 보정이 이미 처리했다. 기존 앵커를 유지한다.
+      clearMinimapCloseVerify();
+    }
+  }
   // invisible(지도 열림/쿨다운) 동안에는 마지막 추적값을 유지한다. 다음 visible
   // 프레임이 같은 세션이면 dx·dy가 누적값으로 덮어쓰고, 새 세션이면 위에서 재기준화한다.
   // Publish the smaller-marker scope before its positions so the renderer does
@@ -1176,7 +1323,12 @@ function handleDetection(msg: DetectionMessage): void {
   // 화면이 살아 있는데 미니맵 마커로 바뀌는 현상을 막을 수 있다.
   if (!gameWindowReady && gameWindowSuspended && mapOpen) return;
   mapOpen = startRequested && msg.map_open;
-  if (wasOpen && !mapOpen) minimapMapClosedAt = Date.now();
+  if (wasOpen && !mapOpen) {
+    minimapMapClosedAt = Date.now();
+    // 엔진이 지도 열기 직전 지형과 첫 월드 프레임을 비교하는 동안 마커를
+    // 숨긴다. 텔레포트였다면 옛 위치의 마커를 잠깐도 보여 주지 않는다.
+    armMinimapCloseVerify();
+  }
   const capture = {
     width: lastCaptureRaster.width || Math.round(gameContent.width * gameScale.x),
     height: lastCaptureRaster.height || Math.round(gameContent.height * gameScale.y),
@@ -1189,6 +1341,7 @@ function handleDetection(msg: DetectionMessage): void {
   gamePanelRect = panel;
   let resumeCached = false;
   if (mapOpen && !wasOpen) {
+    clearMinimapCloseVerify();
     // 캡처가 잠시 멈췄다 돌아온 직후에는 엔진의 새 검출을 '새 지도 세션'으로
     // 오인하지 않는다. 보존한 위치·앵커가 있으면 마커를 그대로 두고, 다음
     // 위치 검출로 앵커만 조용히 재검증한다(대기 배너는 유예 동안 숨김).
@@ -2402,6 +2555,7 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     minimapTrack = { dx: 0, dy: 0 };
     minimapRebasePending = null;
     minimapHoldUntil = 0;
+    clearMinimapCloseVerify();
     broadcastMinimapState();
     return { ok: true, ...minimapStatePayload() };
   },

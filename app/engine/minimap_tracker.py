@@ -39,6 +39,16 @@ POST_CLOSE_GRACE_SECONDS = 2.0
 # 큰 이동·텔레포트로 간주할 화면 반경 대비 이동량.
 MAX_JUMP_RATIO = 0.55
 
+# 지도 닫힘 직후 옛 앵커가 현재 지형과 같은 곳인지 확인하는 기준.
+# 지도가 열려 있는 동안 플레이어는 움직이지 않으므로, 열기 직전 미니맵과
+# 닫힌 뒤 첫 안정 프레임은 (텔레포트가 없으면) 같은 지형이어야 한다.
+CLOSE_MATCH_MIN_INLIERS = 18
+CLOSE_MATCH_MAX_REPROJ = 2.5
+CLOSE_MATCH_MAX_ROTATION = math.radians(5.0)
+CLOSE_MATCH_STATIC_NCC = 0.92
+CLOSE_MATCH_PHASE_NCC = 0.70
+CLOSE_MATCH_MIN_PHASE_RESPONSE = 0.15
+
 # --- 동적 배율·위치 보정 ---------------------------------------------------
 # 표시 중 배율이 바뀌면 큰 지도를 다시 열지 않고 프레임 간 유사변환으로
 # 배율과 위치를 보정한다. fast guard는 매 프레임 싸게 트리거만 만들고,
@@ -240,6 +250,26 @@ class MinimapTracker:
         # 확정하지 않아 마커가 사라지지 않게 한다.
         self.grace(5.0)
         self.reason = "미니맵 추적 재개"
+
+    def hold(self, *, reason: str = "지도 여는 중") -> None:
+        """큰 지도가 열리는 전환 프레임에서 이동량을 누적하지 않는다.
+
+        지도 열림 애니메이션은 미니맵 위를 지도 UI가 덮으면서 큰 화면 이동을
+        만든다. 이 프레임들을 LK가 지형 이동으로 오인하면 앱의 마커가 지도
+        열기 직전에 수십 px 밀려난다. dx/dy는 마지막 안정 위치에 그대로 두고
+        다음 월드 프레임에서 추적 기준만 새로 잡는다.
+        """
+        self.prev_gray = None
+        self.prev_shape = None
+        self._points = None
+        self._point_age = 0
+        self.failures = 0
+        self.blank_frames = 0
+        self.warmup = 2
+        self._scale_streak = 0
+        self._scale_suspect = False
+        self.last_frame_scale = None
+        self.reason = reason
 
     def _resume_grace_active(self) -> bool:
         return time.monotonic() < self.resume_grace_until
@@ -952,3 +982,126 @@ class MinimapScaleChecker:
         self._remember({"ok": True, "corrected": True, **payload, "trigger": trigger,
                         "reproj": result.get("reproj")})
         return payload
+
+
+def _masked_ncc(a: np.ndarray, b: np.ndarray, mask: np.ndarray) -> float:
+    """마스크 안 픽셀의 평균 제거 정규화 상관. 같은 지형이면 1에 가깝다."""
+    valid = mask > 0
+    if int(valid.sum()) < 100:
+        return 0.0
+    av = a[valid].astype(np.float32)
+    bv = b[valid].astype(np.float32)
+    av -= float(av.mean())
+    bv -= float(bv.mean())
+    den = float(np.sqrt((av * av).sum()) * np.sqrt((bv * bv).sum()))
+    if den <= 1e-6:
+        # 완전히 평평한 저텍스처 프레임. 값 자체가 같을 때만 동일 지형이다.
+        a0 = a[valid].astype(np.float32)
+        b0 = b[valid].astype(np.float32)
+        return 1.0 if float(np.mean(np.abs(a0 - b0))) <= 1e-6 else 0.0
+    return float((av * bv).sum() / den)
+
+
+def match_close_terrain(ref_gray: np.ndarray | None, cur_gray: np.ndarray | None) -> dict | None:
+    """지도 열기 직전과 닫힌 뒤 미니맵 지형이 같은 곳인지 확인한다.
+
+    같은 지형이면 SIFT 유사변환의 center_shift가 지도가 열린 동안(그리고 닫힌
+    직후 hold 동안) 플레이어가 움직인 양이다. 지형이 다르면 텔레포트다.
+
+    반환:
+      {"same": True, "method": ..., "scale": z, "center_shift": (sx, sy), ...}
+      {"same": False, ...}
+      None — 크기 불일치 등 비교 자체가 불가능.
+    """
+    if ref_gray is None or cur_gray is None or ref_gray.size == 0 or cur_gray.size == 0:
+        return None
+    if ref_gray.shape != cur_gray.shape:
+        return None
+    size = min(ref_gray.shape[:2])
+    if size < 40:
+        return None
+    mask = tracking_mask(size // 2)
+
+    # 1) SIFT 유사변환. 이동이 커도 대응점이 남아 있으면 정확하다.
+    checker = MinimapScaleChecker()
+    try:
+        result = checker._match_sift_images(
+            ref_gray, cur_gray,
+            min_inliers=CLOSE_MATCH_MIN_INLIERS,
+            max_reproj=CLOSE_MATCH_MAX_REPROJ,
+            max_rotation=CLOSE_MATCH_MAX_ROTATION,
+        )
+    except cv2.error:
+        result = None
+    if result is not None:
+        return {
+            "same": True,
+            "method": result["method"],
+            "scale": float(result["scale"]),
+            "center_shift": result["center_shift"],
+            "inliers": int(result["inliers"]),
+            "score": float(result["score"]),
+            "rotation": float(result["rotation"]),
+        }
+
+    ref = cv2.GaussianBlur(ref_gray, (3, 3), 0)
+    cur = cv2.GaussianBlur(cur_gray, (3, 3), 0)
+    # 2) 플레이어가 거의 움직이지 않은 경우: 마스크 안 픽셀이 거의 같다.
+    ncc = _masked_ncc(ref, cur, mask)
+    if ncc >= CLOSE_MATCH_STATIC_NCC:
+        return {
+            "same": True,
+            "method": "ncc",
+            "scale": 1.0,
+            "center_shift": (0.0, 0.0),
+            "inliers": 0,
+            "score": ncc,
+            "rotation": 0.0,
+        }
+
+    # 3) 저텍스처 지형에서 조금 움직인 경우: 위상상관으로 이동을 찾고
+    #    정렬 후 상관이 높을 때만 같은 지형으로 인정한다.
+    try:
+        window = cv2.createHanningWindow((ref.shape[1], ref.shape[0]), cv2.CV_32F)
+        (dx, dy), response = cv2.phaseCorrelate(
+            ref.astype(np.float32) * window,
+            cur.astype(np.float32) * window,
+        )
+    except cv2.error:
+        dx = dy = 0.0
+        response = 0.0
+    if (np.isfinite([dx, dy, response]).all()
+            and response >= CLOSE_MATCH_MIN_PHASE_RESPONSE
+            and math.hypot(float(dx), float(dy)) <= size * 0.45):
+        matrix = np.float32([[1, 0, -dx], [0, 1, -dy]])
+        aligned = cv2.warpAffine(cur, matrix, (cur.shape[1], cur.shape[0]),
+                                 flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        # 이동한 가장자리는 대응이 없으므로 마스크를 안쪽으로 줄인다.
+        border = max(4, int(math.ceil(math.hypot(float(dx), float(dy)))) + 4)
+        valid = mask.copy()
+        if border * 2 < size:
+            valid[:border, :] = 0
+            valid[-border:, :] = 0
+            valid[:, :border] = 0
+            valid[:, -border:] = 0
+        aligned_ncc = _masked_ncc(ref, aligned, valid)
+        if aligned_ncc >= CLOSE_MATCH_PHASE_NCC:
+            return {
+                "same": True,
+                "method": "phase",
+                "scale": 1.0,
+                "center_shift": (float(dx), float(dy)),
+                "inliers": 0,
+                "score": aligned_ncc,
+                "rotation": 0.0,
+            }
+
+    return {
+        "same": False,
+        "method": "none",
+        "scale": 1.0,
+        "center_shift": (0.0, 0.0),
+        "inliers": 0,
+        "score": ncc,
+        "rotation": 0.0,
+    }

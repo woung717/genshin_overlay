@@ -189,3 +189,55 @@ def test_set_reference_resets_spacing_for_immediate_first_attempt():
     second = cal.calibrate(frame, circle)
     assert second is not None and second["ok"] is False
     assert cal.attempts == 1  # attempts는 새 기준 기준으로 다시 센다.
+
+
+def test_accepts_untracked_movement_during_map_close_with_large_delta():
+    """지도가 닫힌 뒤 hold 동안 걸은 거리는 LK에 없어 delta가 커진다.
+
+    지형은 여전히 같은 큰 지도 기준 안에 있으므로, 측정된 현재 플레이어
+    중심을 받아들여야 한다. 예전에는 마커 반경 1.25배 제한 때문에 실패해
+    옛 앵커가 남았다.
+    """
+    big = _map_texture()
+    affine = [2.0, 0.0, 100.0, 0.0, 2.0, 100.0]
+    player = (700.0, 650.0)
+    target = (player[0] + 300.0, player[1] - 250.0)
+    radius = 180
+    cx, cy = 300, 300
+    true_scale = 1.5
+    k = true_scale / 2.0
+    model = np.array([[k, 0, target[0] - k * radius], [0, k, target[1] - k * radius]], np.float64)
+    mini = cv2.warpAffine(big, model, (radius * 2, radius * 2), flags=cv2.WARP_INVERSE_MAP)
+    frame = np.zeros_like(big)
+    frame[cy - radius:cy + radius, cx - radius:cx + radius] = mini
+
+    cal = MinimapCalibrator()
+    assert cal.set_reference(
+        frame_bgr=big, affine=affine, zoom=0.5, map_id=2, floor_id=None,
+        player={"x": player[0], "y": player[1], "radius": 28.0, "score": .9},
+        panel_rect=None, captured_at=1,
+    )
+    result = cal.calibrate(frame, {"x": cx, "y": cy, "radius": radius}, dx=0, dy=0)
+    assert result is not None and result["ok"] is True, result
+    assert abs(result["anchor_x"] - (target[0] * 2 + 100)) < 5
+    assert abs(result["anchor_y"] - (target[1] * 2 + 100)) < 5
+    # 추적되지 않은 이동량이 delta로 남아 앱이 측정 중심을 선택하게 한다.
+    assert result["delta"] is not None and result["delta"] > 100
+
+
+
+def test_max_attempts_override_ends_close_verification_early():
+    """지도 닫힘 확인 경로는 전체 예산(8회) 대신 지정한 4회에서 결론을 낸다."""
+    big = _map_texture()
+    clock = _FakeClock()
+    cal = MinimapCalibrator(max_attempts=8, retry_interval=0.0, clock=clock)
+    _set_reference(cal, big)
+    frame = np.zeros_like(big)
+    circle = {"x": 300, "y": 300, "radius": 180}
+    for _ in range(3):
+        result = cal.calibrate(frame, circle, max_attempts=4)
+        assert result is not None and result["ok"] is False
+        assert cal.has_reference
+    result = cal.calibrate(frame, circle, max_attempts=4)
+    assert result is not None and result["ok"] is False
+    assert not cal.has_reference

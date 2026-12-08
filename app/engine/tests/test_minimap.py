@@ -17,6 +17,7 @@ from minimap_tracker import (  # noqa: E402
     MinimapScaleChecker,
     MinimapTracker,
     detect_player_center,
+    match_close_terrain,
     minimap_circle,
 )
 
@@ -223,6 +224,28 @@ def test_resume_after_minimize_keeps_anchor_and_rebases_tracking_frame():
     assert abs(state["dx"] - dx) < 10 and abs(state["dy"] - dy) < 10
 
 
+def test_hold_keeps_track_and_discards_map_open_animation_frames():
+    """지도 열림 애니메이션 프레임은 이동량으로 누적하지 않는다."""
+    texture = _texture()
+    tracker = MinimapTracker()
+    for _ in range(3):
+        tracker.step(_frame_with_texture(texture, 0, 0))
+    tracker.step(_frame_with_texture(texture, 8, -5))
+    dx, dy, session = tracker.dx, tracker.dy, tracker.session
+
+    tracker.hold(reason="지도 여는 중")
+    assert tracker.dx == pytest.approx(dx) and tracker.dy == pytest.approx(dy)
+    assert tracker.session == session
+    assert tracker.prev_gray is None
+    assert tracker.reason == "지도 여는 중"
+
+    # 지도 UI가 미니맵을 덮으며 만든 큰 이동은 warmup 프레임에 흡수되고
+    # 앱에 전달되는 dx/dy에는 더해지지 않는다.
+    state = tracker.step(_frame_with_texture(texture, 80, -70))
+    assert state["dx"] == pytest.approx(dx, abs=.01)
+    assert state["dy"] == pytest.approx(dy, abs=.01)
+
+
 def test_resume_tolerates_long_black_screen_without_hiding_markers(monkeypatch):
     """복귀 직후 몇 초간 이어지는 검은 화면도 마커를 숨기지 않는다."""
     clock = [100.0]
@@ -426,3 +449,36 @@ def test_scale_checker_clear_drops_the_reference():
     assert checker.has_reference is True
     checker.clear('map_close')
     assert checker.has_reference is False
+
+
+def test_close_terrain_match_reports_movement_and_rejects_teleport():
+    texture = _texture()
+    ref = cv2.cvtColor(texture, cv2.COLOR_BGR2GRAY)
+    moved = cv2.warpAffine(
+        ref, np.float32([[1, 0, 7], [0, 1, -5]]), (ref.shape[1], ref.shape[0]),
+        borderMode=cv2.BORDER_REFLECT,
+    )
+    result = match_close_terrain(ref, moved)
+    assert result is not None and result["same"] is True
+    assert result["method"] == "sift"
+    assert result["inliers"] >= 18
+    assert result["center_shift"] == pytest.approx((7, -5), abs=1.5)
+
+    rng = np.random.default_rng(11)
+    other = cv2.resize(
+        rng.integers(0, 256, (ref.shape[0] // 2, ref.shape[1] // 2), dtype=np.uint8),
+        (ref.shape[1], ref.shape[0]), interpolation=cv2.INTER_CUBIC,
+    )
+    result = match_close_terrain(ref, other)
+    assert result is not None and result["same"] is False
+
+    # 크기가 다르면 비교 자체가 불가능하다(해상도 변경 등).
+    assert match_close_terrain(ref, ref[:100, :100]) is None
+
+
+def test_close_terrain_match_accepts_identical_low_texture_frames():
+    featureless = np.full((100, 100), 40, np.uint8)
+    result = match_close_terrain(featureless, featureless.copy())
+    assert result is not None and result["same"] is True
+    assert result["method"] == "ncc"
+    assert result["center_shift"] == (0.0, 0.0)

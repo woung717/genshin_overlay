@@ -134,13 +134,19 @@ class MinimapCalibrator:
         *,
         dx: float = 0.0,
         dy: float = 0.0,
+        max_attempts: int | None = None,
     ) -> dict | None:
         """미니맵 프레임과 보관한 큰 지도 프레임을 맞춘다. 성공하면 1회성.
 
         시도 간격(retry_interval)이 지나지 않은 호출은 시도하지 않고 None을
         돌려주며 재시도 예수도 쓰지 않는다. 예산을 다 쓰거나 permanent 실패면
         기준을 비운다(이후 앱은 (지도 ID, 층)에 저장된 과거 배율로 폴백한다).
+        max_attempts를 주면 이번 호출에 한해 더 짧은 예산을 쓴다(지도 닫힘
+        직후 위치 확인처럼 빨리 결론을 내려야 하는 경로).
         """
+        limit = self.max_attempts
+        if max_attempts is not None:
+            limit = max(1, min(limit, int(max_attempts)))
         ref = self.reference
         if ref is None:
             return None
@@ -164,7 +170,7 @@ class MinimapCalibrator:
             # 이 기준으로는 성공할 수 없는 실패(해상도 변경·기준 특징점 부족 등).
             # 재시도 예산을 낭비하지 않고 바로 기준을 비운다.
             self.reference = None
-        elif self.attempts >= self.max_attempts:
+        elif self.attempts >= limit:
             self.reference = None
         return result
 
@@ -323,7 +329,13 @@ class MinimapCalibrator:
                     # 실패하지 않게 한다.
                     expected_px = ppx - dx * k
                     expected_py = ppy - dy * k
-                    allowed = max(32.0, float(player.get("radius", bw * 0.0148)) * 1.25)
+                    # 지도가 열려 있는 동안 플레이어는 움직이지 않지만, 닫힌 뒤
+                    # 첫 미니맵 프레임까지의 이동은 LK가 놓칠 수 있다. 이 이동은
+                    # delta로 드러나므로, 작은 마커 반경 몇 배로 제한하지 않고
+                    # 기준 프레임 크기 안에서 허용한다. 지형 일치 품질(대응점·
+                    # 재투영·회전·신뢰도)은 아래 게이트가 계속 검사한다.
+                    allowed = max(64.0, float(player.get("radius", bw * 0.0148)) * 4.0,
+                                  0.4 * min(bw, bh))
                     if math.hypot(cbx - expected_px, cby - expected_py) > allowed:
                         reasons.append(
                             f"ms={mini_scale}:마커 거리 "
