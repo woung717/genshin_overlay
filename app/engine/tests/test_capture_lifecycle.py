@@ -362,6 +362,46 @@ def test_window_loss_still_resets_and_clears_state(monkeypatch):
     asyncio.run(case())
 
 
+def test_window_lost_after_minimize_keeps_map_state(monkeypatch):
+    """macOS가 최소화 창을 잠시 뒤 window_lost로 보고해도 같은 공백으로 본다.
+
+    이 경로에서 상태를 지우면 앱이 복귀 직후 큰 지도 대신 미니맵 마커를
+    표시한다. 최소화로 이미 일시정지된 뒤의 window_lost는 상태를 보존해야 한다.
+    """
+    monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE', raising=False)
+    async def case():
+        e, s, p, _ = prepared_engine()
+        try:
+            await e.handle_command({'v':2,'type':'app.select_window','pid':101,'window_id':'window-1'}, s)
+            await e.handle_command({'v':2,'type':'app.start_capture'}, s)
+            await e.step()
+            assert e.map_open and e.last_location
+            e.minimap_calibrator.reference = {'sentinel': 'map-frame'}
+            detector_resets = e.detector.resets
+
+            p.items = [replace(p.state, minimized=True)]
+            await e.step()
+            assert e._suspended and e.map_open
+            before = len(s.messages)
+
+            # 최소화된 창이 OS 창 목록에서 빠져 window_lost가 온다.
+            p.items = []
+            await e.step()
+            assert e._suspended and e.map_open and e.last_location is not None
+            assert e.minimap_calibrator.reference == {'sentinel': 'map-frame'}
+            assert e.detector.resets == detector_resets
+            assert not any(m.get('type') == 'engine.detection' for m in s.messages[before:])
+
+            p.items = [p.state]
+            await e.step()
+            assert not e._suspended and e.map_open and e.last_location is not None
+            assert any(m.get('type') == 'engine.detection' and m.get('map_open') is True
+                       and m.get('resumed') is True for m in s.messages[before:])
+            assert e.detector.resets == detector_resets
+        finally: await e.close()
+    asyncio.run(case())
+
+
 def test_minimize_preserves_minimap_calibration_when_big_map_is_closed(monkeypatch):
     """미니맵 추적 중 최소화해도 자동 보정 기준을 지우지 않는다(재방문 불필요)."""
     monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE', raising=False)

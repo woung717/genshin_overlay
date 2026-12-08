@@ -1,5 +1,19 @@
 import type { GameWindowMessage, RectF } from './protocol';
 
+/**
+ * 최소화 복귀 애니메이션 중 macOS는 실제 게임 창 대신 아주 작은(예: 111×155)
+ * content rect를 잠깐 보고한다. 이 값을 그대로 쓰면 배율(scale)이 16배까지
+ * 튀어 미니맵 원과 마커가 잘못 투영되고, 캡처 래스터 변경으로 로스터까지
+ * 비워진다. 게임 창으로 볼 수 있는 최소 크기·가로세로비만 통과시킨다.
+ */
+export function isPlausibleGameContent(rect: RectF): boolean {
+  if (![rect.width, rect.height].every(Number.isFinite)) return false;
+  if (rect.width < 320 || rect.height < 180) return false;
+  const aspect = rect.width / rect.height;
+  // Genshin supports 16:9, 16:10 and ultrawide windows; 11:9~4:1 is generous.
+  return aspect >= 1.1 && aspect <= 4;
+}
+
 /** Windows coordinates arrive physical, macOS Quartz coordinates arrive DIP.
  * Let Electron map the physical rectangle on the correct monitor. Dividing the
  * desktop origin by a monitor scale is incorrect on mixed-DPI desktops.

@@ -32,8 +32,30 @@ MAX_FAILURES = 3
 # 미니맵 화면이 연속으로 사라진 프레임 수. 텔레포트 로딩·컷신처럼 위치가 바뀌었을
 # 수 있는 공백은 앵커를 무효화해 옛 위치에 마커가 다시 나타나지 않게 한다.
 MAX_BLANK_FRAMES = 5
+# 큰 지도를 닫은 직후의 전환 유예. 지도 닫힘 애니메이션·검은 프레임·로딩이
+# 이어지는 동안 공백/점프를 확정하지 않아야 앱이 방금 표시한 미니맵 마커를
+# 곧바로 지우지 않는다. 유예가 끝난 뒤에도 공백이 이어지면 평소처럼 lost.
+POST_CLOSE_GRACE_SECONDS = 2.0
 # 큰 이동·텔레포트로 간주할 화면 반경 대비 이동량.
 MAX_JUMP_RATIO = 0.55
+
+# --- 동적 배율·위치 보정 ---------------------------------------------------
+# 표시 중 배율이 바뀌면 큰 지도를 다시 열지 않고 프레임 간 유사변환으로
+# 배율과 위치를 보정한다. fast guard는 매 프레임 싸게 트리거만 만들고,
+# 실제 보정은 주기 SIFT/ORB 체커가 단일 권한으로 계산한다.
+SCALE_GUARD_LOG_STREAK = 2
+SCALE_GUARD_LOG_EPS = 0.02
+SCALE_GUARD_JUMP = 0.15
+CHECK_INTERVAL_SECONDS = 1.5
+CHECK_MIN_INTERVAL_SECONDS = 0.75
+CHECK_MAX_REFERENCE_AGE_SECONDS = 5.0
+CHECK_RETRY_BACKOFF = (1.0, 2.0, 4.0, 5.0)
+CHECK_MIN_SCALE_EVENT = 0.03
+CHECK_MIN_POSITION_SHIFT_PX = 2.0
+CHECK_MAX_ROTATION = math.radians(2.0)
+CHECK_MAX_REPROJ = 1.5
+CHECK_MIN_SCALE = 0.25
+CHECK_MAX_SCALE = 4.0
 
 
 def minimap_circle(width: int, height: int) -> dict:
@@ -55,13 +77,20 @@ def _crop_bounds(circle: dict, width: int, height: int) -> tuple[int, int, int]:
     return x0, y0, min(x1 - x0, y1 - y0)
 
 
-def tracking_mask(radius: int) -> np.ndarray:
-    """원 안쪽에서 정지 UI를 제외한 특징점 마스크(자동 보정에서도 재사용)."""
+def tracking_mask(radius: int, player_center: tuple[float, float] | None = None) -> np.ndarray:
+    """원 안쪽에서 정지 UI를 제외한 특징점 마스크(자동 보정에서도 재사용).
+
+    player_center는 크롭 좌표(원 중심 기준)의 플레이어 화살표 위치다. 게임
+    미니맵은 플레이어를 항상 정확히 원 중심에 두지 않고 이동/시선에 따라
+    수십 px 안에서 밀려날 수 있으므로, 중앙 고정홀 대신 실제 화살표 위치를
+    가린다. None이면 기존처럼 크롭 중앙을 가린다.
+    """
     size = radius * 2
     mask = np.zeros((size, size), np.uint8)
     cv2.circle(mask, (radius, radius), max(8, int(radius * 0.84)), 255, -1)
     # 중앙 플레이어 화살표(카메라와 함께 회전하는 정지 UI)
-    cv2.circle(mask, (radius, radius), max(6, int(radius * 0.22)), 0, -1)
+    px, py = (radius, radius) if player_center is None else player_center
+    cv2.circle(mask, (int(round(px)), int(round(py))), max(6, int(radius * 0.24)), 0, -1)
     # 미니맵 위에 고정으로 겹치는 HUD 아이콘들(좌상 페이몬, 좌측 별, 우상 눈, 좌하 퀘스트, 상단 N)
     for fx, fy, fr in (
         (-0.95, -0.75, 0.40),   # 페이몬 메뉴
@@ -79,6 +108,64 @@ def tracking_mask(radius: int) -> np.ndarray:
             -1,
         )
     return mask
+
+
+def detect_player_center(frame_bgr, expected: dict | None = None) -> tuple[float, float] | None:
+    """월드 미니맵의 플레이어 화살표 받침(밝은 청록 원판) 중심을 찾는다.
+
+    게임 HUD의 미니맵 원은 해상도/UI 배율에 따라 공식 비율과 수십 px 어긋날 수
+    있고, 플레이어 화살표도 이동 중 원 중심에서 조금 밀려난다. 마커 투영은
+    '지형이 플레이어를 중심으로 그려지는 실제 화면 위치'가 필요하므로, 원판의
+    가장 큰 내접원(거리 변환 최댓값)을 찾아 그 중심을 돌려준다. 원판은 회전해도
+    모양이 같아 화살표 방향에 영향받지 않는다.
+
+    실패하면 None. 이 함수는 프레임 크기·UI 배율에 대한 가정을 하지 않고
+    expected 주변만 탐색하는 저비용 경로다(3456px 실캡처에서 <1ms).
+    """
+    if frame_bgr is None or frame_bgr.size == 0:
+        return None
+    h, w = frame_bgr.shape[:2]
+    if expected is None:
+        expected = minimap_circle(w, h)
+    ex, ey = float(expected["x"]), float(expected["y"])
+    radius = float(expected.get("radius") or w * RADIUS_RATIO)
+    span = max(72, int(round(radius * 0.85)))
+    x0, x1 = max(0, int(ex) - span), min(w, int(ex) + span)
+    y0, y1 = max(0, int(ey) - span), min(h, int(ey) + span)
+    if x1 - x0 < 48 or y1 - y0 < 48:
+        return None
+    hsv = cv2.cvtColor(frame_bgr[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
+    # 플레이어 받침은 밝은 청록/하늘색이다. 채도가 낮은 흰색(N·HUD 글자)과
+    # 어두운 지형/물은 제외한다.
+    mask = ((hsv[:, :, 0] >= 78) & (hsv[:, :, 0] <= 108)
+            & (hsv[:, :, 1] >= 24) & (hsv[:, :, 2] >= 168)).astype(np.uint8) * 255
+    if int(mask.sum()) < 120:
+        return None
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+    best = None
+    min_radius = max(6.0, radius * 0.055)
+    max_radius = radius * 0.22
+    for index in range(1, count):
+        area = int(stats[index, cv2.CC_STAT_AREA])
+        if area < 120:
+            continue
+        component = (labels == index).astype(np.uint8)
+        distance = cv2.distanceTransform(component, cv2.DIST_L2, 5)
+        _, peak, _, location = cv2.minMaxLoc(distance)
+        if not min_radius <= peak <= max_radius:
+            continue
+        cx, cy = location[0] + x0, location[1] + y0
+        # 실제 원판은 밝은 청록이 대부분을 채운다. 화살표만 있는 조각이나
+        # 얇은 테두리는 area가 내접원 넓이에 비해 너무 작다.
+        if area < math.pi * peak * peak * 0.55:
+            continue
+        score = peak - math.hypot(cx - ex, cy - ey) * 0.002
+        if best is None or score > best[0]:
+            best = (score, cx, cy)
+    if best is None:
+        return None
+    return float(best[1]), float(best[2])
 
 
 class MinimapTracker:
@@ -107,6 +194,34 @@ class MinimapTracker:
         self.warmup = 2
         self.resume_grace_until = 0.0
         self.reason = ""
+        # 플레이어 화살표 받침의 화면 좌표(마커 투영 기준). None이면 공식 비율.
+        self.center = None
+        self.center_source = "formula"
+        self.center_misses = 0
+        self.circle = None
+        # 플레이어 받침 검출은 진단/앵커 보조용이다. LK 마스크는 공식 원 중심
+        # 고정홀이 더 정확하고 빨라(실측 p95 4.70 vs 4.77px) 4프레임마다만 갱신한다.
+        self._center_tick = 0
+        # 이전 프레임의 추적 특징점 재사용(매 프레임 goodFeaturesToTrack 생략).
+        self._points = None
+        self._point_age = 0
+        # fast LK 유사변환 배율 guard. 보정을 직접 적용하지 않고 트리거만 만든다.
+        self._scale_streak = 0
+        self._scale_suspect = False
+        self.last_frame_scale = None
+        self.last_flow_inliers = 0
+        # 체커가 사용할 마지막 ROI(그레이스케일)와 크롭 기준. step()에서 갱신한다.
+        self.last_gray = None
+        self.last_crop_origin = (0, 0)
+
+    def grace(self, seconds: float) -> None:
+        """추적 공백·점프를 lost로 확정하지 않는 유예를 연장한다.
+
+        지도 닫힘 전환과 캡처 복귀처럼 곧 정상 월드 화면이 돌아오는 경계에서
+        사용한다. 여러 번 호출하면 더 늦은 시각이 유지된다.
+        """
+        until = time.monotonic() + max(0.0, float(seconds))
+        self.resume_grace_until = max(self.resume_grace_until, until)
 
     def resume(self) -> None:
         """캡처 일시정지(게임 창 최소화) 뒤 추적을 같은 세션으로 재개한다.
@@ -123,11 +238,71 @@ class MinimapTracker:
         # 복귀 직후에는 게임이 GPU 표면을 다시 그리느라 몇 초간 검은 화면/
         # 로딩 화면을 보여 줄 수 있다. 그 동안은 추적 공백이나 큰 점프로
         # 확정하지 않아 마커가 사라지지 않게 한다.
-        self.resume_grace_until = time.monotonic() + 5.0
+        self.grace(5.0)
         self.reason = "미니맵 추적 재개"
 
     def _resume_grace_active(self) -> bool:
         return time.monotonic() < self.resume_grace_until
+
+    def consume_scale_suspect(self) -> bool:
+        """fast guard가 표시한 '배율 변화 의심'을 한 번만 소비한다."""
+        suspect = bool(self._scale_suspect)
+        self._scale_suspect = False
+        return suspect
+
+    def rebase_after_correction(self, gray: np.ndarray | None = None) -> None:
+        """엔진 체커가 배율·위치를 보정한 직후 추적 기준을 새로 세운다.
+
+        보정 패킷은 dx/dy를 0으로 싣고, 앱도 track을 0으로 리셋한다. 다음
+        프레임의 LK가 옛 배율 기준점과 비교해 큰 점프/lost로 오인하지 않도록
+        현재 프레임을 새 기준으로 삼고 한 프레임 안정화한다.
+        """
+        self.dx = 0.0
+        self.dy = 0.0
+        if gray is not None:
+            self.prev_gray = gray
+            self.prev_shape = gray.shape
+        self._points = None
+        self._point_age = 0
+        self.failures = 0
+        self.blank_frames = 0
+        self.warmup = max(1, int(self.warmup))
+        self._scale_streak = 0
+        self._scale_suspect = False
+        self.last_frame_scale = None
+
+    def _update_center(self, frame_bgr, circle: dict) -> None:
+        """플레이어 받침 중심을 갱신한다.
+
+        받침은 이동/시선에 따라 미니맵 원 중심에서 수십 px 밀려날 수 있다.
+        실측 캘리브레이션(큰 지도 플레이어 ↔ 미니맵 지형)은 지형 중심이 공식
+        원 중심과 일치함을 보여 주므로, 마커 투영 원은 공식 값을 유지하고
+        받침 위치는 특징점 마스크(움직이는 화살표 제외)에만 쓴다.
+        """
+        detected = detect_player_center(frame_bgr, circle)
+        if detected is not None:
+            cx, cy = detected
+            if self.center is None or math.hypot(cx - self.center[0], cy - self.center[1]) > circle["radius"] * .5:
+                self.center = (cx, cy)
+            else:
+                # 받침 검출은 ±1~2px 흔들린다. 마스크가 화살표를 놓치지 않도록
+                # 0.4 비율로 가볍게 평활한다.
+                self.center = (self.center[0] * .6 + cx * .4, self.center[1] * .6 + cy * .4)
+            self.center_source = "player"
+            self.center_misses = 0
+        else:
+            self.center_misses += 1
+            if self.center_misses >= 8:
+                self.center = None
+                self.center_source = "formula"
+        self.circle = dict(circle)
+
+    def current_circle(self, width: int, height: int) -> dict:
+        """현재 프레임 기준 마커 투영 원(가능하면 실측 플레이어 중심)."""
+        circle = minimap_circle(width, height)
+        if self.circle is not None:
+            return dict(self.circle)
+        return circle
 
     def state(self, *, visible: bool | None = None, reason: str | None = None) -> dict:
         if visible is not None:
@@ -143,6 +318,9 @@ class MinimapTracker:
             "dx": round(self.dx, 3),
             "dy": round(self.dy, 3),
             "reason": self.reason,
+            "center": ({"x": round(self.center[0], 2), "y": round(self.center[1], 2),
+                        "source": self.center_source} if self.center else None),
+            "circle": dict(self.circle) if self.circle else None,
         }
 
     def _blank(self, reason: str) -> dict:
@@ -161,12 +339,20 @@ class MinimapTracker:
     def step(self, frame_bgr) -> dict:
         if frame_bgr is None or frame_bgr.size == 0:
             self.prev_gray = None
+            self.last_gray = None
             return self._blank("프레임 없음")
         h, w = frame_bgr.shape[:2]
         circle = minimap_circle(w, h)
+        self._center_tick += 1
+        if self._center_tick % 4 == 1:
+            self._update_center(frame_bgr, circle)
+        else:
+            # 해상도/UI 배율 변경은 매 프레임 반영하고, 비싼 받침 검출만 건너뛴다.
+            self.circle = dict(circle)
         x0, y0, size = _crop_bounds(circle, w, h)
         if size < 40:
             self.prev_gray = None
+            self.last_gray = None
             return self._blank("미니맵 영역 없음")
         crop = frame_bgr[y0:y0 + size, x0:x0 + size]
         gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
@@ -174,10 +360,16 @@ class MinimapTracker:
         # 완전히 검은 로딩 화면만 가려서 잘못된 이동을 누적하지 않는다.
         if float(gray.std()) < 6.0:
             self.prev_gray = None
+            self.last_gray = None
             return self._blank("미니맵 화면 없음")
         self.blank_frames = 0
+        self.last_gray = gray
+        self.last_crop_origin = (x0, y0)
 
         radius = size // 2
+        # 화살표 받침이 원 중심에서 수십 px 밀려도 고정홀(반지름 0.24r)이
+        # 화살표를 모두 덮는다. 받침 검출값으로 홀을 옮기면 지형 특징점이
+        # 잘려 누적 오차가 오히려 늘어나므로 마스크는 공식 중심을 쓴다.
         mask = tracking_mask(radius)
         if self.prev_gray is None or self.prev_shape != gray.shape:
             self.prev_gray = gray
@@ -226,42 +418,107 @@ class MinimapTracker:
         self.prev_gray = gray
         return self.state(visible=True, reason="미니맵 추적 중")
 
+    def _reusable_points(self, mask: np.ndarray) -> np.ndarray | None:
+        """직전 프레임에서 성공한 특징점을 다음 프레임 초기점으로 재사용한다.
+
+        미니맵은 20~30fps로 연속 프레임 간 이동이 작아, 한 번 잡은 코너는 몇
+        프레임 동안 유효하다. goodFeaturesToTrack(매 프레임 수 ms)을 생략하고
+        LK만 돌리는 경량 경로. 점이 마스크 밖으로 나가거나 너무 줄면 None을
+        돌려 호출부가 재검출하게 한다.
+        """
+        points = self._points
+        if points is None or len(points) < 48 or self._point_age >= 12:
+            return None
+        h, w = mask.shape
+        ix = np.clip(np.round(points[:, 0]).astype(int), 0, w - 1)
+        iy = np.clip(np.round(points[:, 1]).astype(int), 0, h - 1)
+        inside = (points[:, 0] >= 2) & (points[:, 0] < w - 2) & (points[:, 1] >= 2) & (points[:, 1] < h - 2)
+        keep = inside & (mask[iy, ix] > 0)
+        points = points[keep]
+        if len(points) < 40:
+            return None
+        self._point_age += 1
+        return points.reshape(-1, 1, 2).astype(np.float32)
+
+    def _update_scale_guard(self, src: np.ndarray, dst: np.ndarray) -> None:
+        """기존 LK 대응점으로 프레임 간 유사변환 배율을 추정한다(트리거 전용).
+
+        앱 배율/dx·dy는 건드리지 않는다. 순간 2×/3× 변경은 LK 자체가 실패하는
+        경우가 많아, 실패 횟수(failures)와 함께 체커 트리거로만 쓴다.
+        """
+        if len(src) < 12:
+            return
+        try:
+            model, _ = cv2.estimateAffinePartial2D(
+                src.astype(np.float32), dst.astype(np.float32),
+                method=cv2.RANSAC, ransacReprojThreshold=2.0,
+                maxIters=1000, confidence=0.99,
+            )
+        except cv2.error:
+            return
+        if model is None:
+            return
+        z = float(math.hypot(float(model[0, 0]), float(model[1, 0])))
+        if not math.isfinite(z) or z <= 0:
+            return
+        self.last_frame_scale = z
+        # 순간 점프는 한 프레임에서 바로, 완만한 줌은 2프레임 연속으로 감지한다.
+        if abs(z - 1.0) >= SCALE_GUARD_JUMP:
+            self._scale_streak = 0
+            self._scale_suspect = True
+        elif abs(math.log(z)) > SCALE_GUARD_LOG_EPS:
+            self._scale_streak += 1
+            if self._scale_streak >= SCALE_GUARD_LOG_STREAK:
+                self._scale_suspect = True
+        else:
+            self._scale_streak = 0
+
     def _flow_delta(self, gray: np.ndarray, mask: np.ndarray, radius: int) -> tuple[float, float] | None:
         prev = self.prev_gray
         if prev is None or prev.shape != gray.shape:
             return None
-        points = cv2.goodFeaturesToTrack(
-            prev,
-            maxCorners=320,
-            qualityLevel=0.01,
-            minDistance=7,
-            mask=mask,
-            blockSize=7,
-        )
-        if points is None or len(points) < 12:
+        points = self._reusable_points(mask)
+        if points is None:
             points = cv2.goodFeaturesToTrack(
                 prev,
-                maxCorners=500,
-                qualityLevel=0.003,
-                minDistance=5,
+                maxCorners=320,
+                qualityLevel=0.01,
+                minDistance=7,
                 mask=mask,
                 blockSize=7,
             )
-        if points is None or len(points) < 8:
-            return self._phase_delta(gray, radius)
+            self._point_age = 0
+            if points is None or len(points) < 12:
+                points = cv2.goodFeaturesToTrack(
+                    prev,
+                    maxCorners=500,
+                    qualityLevel=0.003,
+                    minDistance=5,
+                    mask=mask,
+                    blockSize=7,
+                )
+            if points is None or len(points) < 8:
+                self._points = None
+                # LK가 점을 못 잡으면 배율 변화일 수 있다. 체커가 확인한다.
+                self._scale_suspect = True
+                return self._phase_delta(gray, radius)
         p1, st1, _ = cv2.calcOpticalFlowPyrLK(
             prev, gray, points, None,
-            winSize=(21, 21), maxLevel=3,
-            criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01),
+            winSize=(15, 15), maxLevel=2,
+            criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 20, 0.01),
         )
         if p1 is None or st1 is None:
+            self._points = None
+            self._scale_suspect = True
             return None
         back, st2, _ = cv2.calcOpticalFlowPyrLK(
             gray, prev, p1, None,
-            winSize=(21, 21), maxLevel=3,
-            criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01),
+            winSize=(15, 15), maxLevel=2,
+            criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 20, 0.01),
         )
         if back is None or st2 is None:
+            self._points = None
+            self._scale_suspect = True
             return None
         q0 = points.reshape(-1, 2)
         q1 = p1.reshape(-1, 2)
@@ -273,19 +530,39 @@ class MinimapTracker:
             & np.isfinite(q1).all(axis=1)
         )
         if int(good.sum()) < 10:
+            self._points = None
+            self._scale_suspect = True
             return self._phase_delta(gray, radius)
         displacement = q1[good] - q0[good]
         median = np.median(displacement, axis=0)
         residual = np.linalg.norm(displacement - median, axis=1)
         inliers = residual <= 2.0
         if int(inliers.sum()) < 10 or inliers.mean() < 0.30:
+            self._points = None
+            self._scale_suspect = True
             return self._phase_delta(gray, radius)
         refined = np.median(displacement[inliers], axis=0)
         if not np.isfinite(refined).all():
+            self._points = None
+            self._scale_suspect = True
             return None
         # 이동량이 너무 크면 텔레포트/월드 전환일 수 있으므로 신뢰하지 않는다.
         if math.hypot(float(refined[0]), float(refined[1])) > radius * MAX_JUMP_RATIO:
+            self._points = None
+            self._scale_suspect = True
             return None
+        self.last_flow_inliers = int(inliers.sum())
+        # 배율 guard는 이동량 inlier로만 거르면 중심 근처 점만 남아 스케일이
+        # 1로 퇴화한다. 전후방 LK를 통과한 전체 대응점에 RANSAC을 적용한다.
+        self._update_scale_guard(q0[good], q1[good])
+        # 다음 프레임 초기점: 이번 프레임에서 일관되게 이동한 점만 남긴다.
+        kept = q1[good][inliers]
+        h, w = gray.shape
+        ix = np.clip(np.round(kept[:, 0]).astype(int), 0, w - 1)
+        iy = np.clip(np.round(kept[:, 1]).astype(int), 0, h - 1)
+        kept = kept[(mask[iy, ix] > 0) & (kept[:, 0] >= 2) & (kept[:, 0] < w - 2)
+                    & (kept[:, 1] >= 2) & (kept[:, 1] < h - 2)]
+        self._points = kept.astype(np.float32) if len(kept) >= 40 else None
         return float(refined[0]), float(refined[1])
 
     def _phase_delta(self, gray: np.ndarray, radius: int) -> tuple[float, float] | None:
@@ -312,3 +589,366 @@ class MinimapTracker:
         if math.hypot(dx, dy) > radius * MAX_JUMP_RATIO:
             return None
         return float(dx), float(dy)
+
+
+def _scale_about_center(gray: np.ndarray, z: float) -> np.ndarray:
+    """ROI 중심을 기준으로 z배 확대/축소한 그레이 이미지."""
+    h, w = gray.shape[:2]
+    cx, cy = w / 2.0, h / 2.0
+    matrix = np.array([[z, 0, cx * (1 - z)], [0, z, cy * (1 - z)]], np.float32)
+    return cv2.warpAffine(gray, matrix, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
+
+
+class MinimapScaleChecker:
+    """미니맵 프레임 간 유사변환으로 배율과 위치를 함께 계산하는 주기 체커.
+
+    fast LK guard는 '배율이 바뀌었을 수 있다'는 트리거만 만들고, 실제 보정
+    payload는 이 체커가 고신뢰 매칭에서만 만든다. 참조 프레임 R과 현재
+    프레임 C의 대응점으로
+
+        C = z·R(회전) + t
+
+    를 구해 배율 z와 중심 이동 center_shift를 얻는다. 앱은 현재 배율·앵커와
+    reference_track으로 보정된 플레이어 위치를 계산한다.
+
+    실패는 조용히 무시하고 backoff한다. 저텍스처 지형에서도 기존 추적을
+    깨뜨리지 않는 것이 우선이다.
+    """
+
+    def __init__(self, *, clock=time.monotonic) -> None:
+        self._clock = clock
+        self.reference: dict | None = None
+        self.last_result: dict | None = None
+        self.last_result_at = 0.0
+        self._last_check_at = -1e9
+        self._next_check_at = 0.0
+        self._failure_streak = 0
+        self._next_id = 1
+        self._sift = None
+        self._orb = None
+
+    @property
+    def has_reference(self) -> bool:
+        return self.reference is not None
+
+    def _remember(self, result: dict) -> None:
+        self.last_result = result
+        self.last_result_at = self._clock()
+
+    def clear(self, reason: str = "") -> None:
+        self.reference = None
+        self.last_result = None if not reason else {"ok": False, "reason": reason}
+        self.last_result_at = 0.0
+        # id는 미니맵 세션 동안 유지한다. 앱은 (session, id)로 중복 적용을 막는다.
+        self._failure_streak = 0
+        self._next_check_at = 0.0
+        self._last_check_at = -1e9
+
+    def set_reference(
+        self,
+        gray: np.ndarray,
+        *,
+        dx: float,
+        dy: float,
+        session: int,
+        map_id: int | None,
+        floor_id: int | None,
+        captured_at: int | float | None = None,
+    ) -> bool:
+        """현재 프레임을 다음 체크의 기준 프레임 R로 삼는다."""
+        if gray is None or gray.size == 0 or min(gray.shape[:2]) < 40:
+            return False
+        self.reference = {
+            "gray": gray,
+            "shape": gray.shape,
+            "dx": float(dx),
+            "dy": float(dy),
+            "session": int(session),
+            "map_id": map_id,
+            "floor_id": floor_id,
+            "captured_at": captured_at,
+            "created_at": self._clock(),
+            "sift": None,
+            "orb": {},
+        }
+        self._failure_streak = 0
+        self._next_check_at = self._clock() + CHECK_INTERVAL_SECONDS
+        return True
+
+    def _sift_detector(self):
+        if self._sift is None:
+            self._sift = cv2.SIFT_create(nfeatures=1500, contrastThreshold=0.01, edgeThreshold=12)
+        return self._sift
+
+    def _orb_detector(self):
+        if self._orb is None:
+            self._orb = cv2.ORB_create(nfeatures=1200, fastThreshold=12)
+        return self._orb
+
+    @staticmethod
+    def _min_inliers(size: int) -> int:
+        return 30 if size <= 240 else 40
+
+    def _ratio_good(self, pairs, ratio: float):
+        return [a for pair in pairs if len(pair) == 2 for a, b in [pair] if a.distance < ratio * b.distance]
+
+    @staticmethod
+    def _score(inliers: int, reproj: float, rotation: float) -> float:
+        return (
+            min(1.0, inliers / 60.0)
+            * max(0.0, 1.0 - reproj / 4.0)
+            * max(0.0, 1.0 - abs(math.degrees(rotation)) / 3.0)
+        )
+
+    def _sift_descriptors(self, gray: np.ndarray | None = None, cache: dict | None = None, key: str = "sift"):
+        source = cache if cache is not None else self.reference
+        if source is None:
+            return None, None
+        cached = source.get(key)
+        if cached is not None:
+            return cached
+        image = source["gray"] if gray is None else gray
+        radius = min(image.shape[:2]) // 2
+        keypoints, descriptors = self._sift_detector().detectAndCompute(image, tracking_mask(radius))
+        result = (keypoints, descriptors)
+        source[key] = result
+        return result
+
+    def _match_sift_images(self, ref_gray: np.ndarray, cur_gray: np.ndarray, ref_desc=None,
+                           *, min_inliers: int | None = None,
+                           max_reproj: float | None = None,
+                           max_rotation: float | None = None) -> dict | None:
+        """R→C 유사변환을 SIFT로 계산한다. 유효성 게이트를 통과할 때만 dict."""
+        size = min(cur_gray.shape[:2])
+        required = self._min_inliers(size) if min_inliers is None else max(8, int(min_inliers))
+        reproj_limit = CHECK_MAX_REPROJ if max_reproj is None else float(max_reproj)
+        rotation_limit = CHECK_MAX_ROTATION if max_rotation is None else float(max_rotation)
+        if ref_desc is None:
+            ref_desc = self._sift_detector().detectAndCompute(ref_gray, tracking_mask(size // 2))
+        cur_desc = self._sift_detector().detectAndCompute(cur_gray, tracking_mask(size // 2))
+        ka, da = ref_desc
+        kb, db = cur_desc
+        if da is None or db is None or len(ka) < 12 or len(kb) < 12:
+            return None
+        pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(db, da, k=2)
+        good = self._ratio_good(pairs, 0.75)
+        if len(good) < 10:
+            return None
+        src = np.float32([ka[m.trainIdx].pt for m in good]).reshape(-1, 2)
+        dst = np.float32([kb[m.queryIdx].pt for m in good]).reshape(-1, 2)
+        model, mask = cv2.estimateAffinePartial2D(
+            src, dst, method=cv2.RANSAC, ransacReprojThreshold=3.0,
+            maxIters=2000, confidence=0.995,
+        )
+        if model is None or mask is None:
+            return None
+        inliers = int(mask.ravel().sum())
+        if inliers < required:
+            return None
+        linear = model[:, :2]
+        z = float(math.hypot(float(linear[0, 0]), float(linear[1, 0])))
+        rotation = float(math.atan2(float(linear[1, 0]), float(linear[0, 0])))
+        if not math.isfinite(z) or not (CHECK_MIN_SCALE <= z <= CHECK_MAX_SCALE):
+            return None
+        if abs(rotation) > rotation_limit:
+            return None
+        center = np.array([size / 2.0, size / 2.0])
+        shift = linear @ center + model[:, 2] - center
+        if not np.isfinite(shift).all():
+            return None
+        projected = (model @ np.hstack([src, np.ones((len(src), 1))]).T).T
+        errors = np.linalg.norm(projected[:, :2] - dst, axis=1)[mask.ravel().astype(bool)]
+        reproj = float(np.median(errors)) if len(errors) else 999.0
+        if reproj > reproj_limit:
+            return None
+        return {
+            "method": "sift",
+            "scale": z,
+            "rotation": rotation,
+            "center_shift": (float(shift[0]), float(shift[1])),
+            "inliers": inliers,
+            "reproj": reproj,
+            "score": self._score(inliers, reproj, rotation),
+        }
+
+    def _match_sift(self, ref: dict, cur_gray: np.ndarray) -> dict | None:
+        ref_desc = self._sift_descriptors()
+        if ref_desc[0] is None:
+            return None
+        return self._match_sift_images(ref["gray"], cur_gray, ref_desc=ref_desc)
+
+    def _match_orb(self, ref: dict, cur_gray: np.ndarray) -> dict | None:
+        """1×/2×/3× 후보 검색. SIFT가 실패했을 때만 호출한다."""
+        size = min(cur_gray.shape[:2])
+        mask = tracking_mask(size // 2)
+        kb, db = self._orb_detector().detectAndCompute(cur_gray, mask)
+        if db is None or len(kb) < 12:
+            return None
+        candidates: list[dict] = []
+        for cand in (1, 2, 3):
+            cached = ref["orb"].get(cand)
+            if cached is None:
+                scaled = ref["gray"] if cand == 1 else _scale_about_center(ref["gray"], float(cand))
+                cached = self._orb_detector().detectAndCompute(scaled, mask)
+                ref["orb"][cand] = cached
+            ka, da = cached
+            if da is None or len(ka) < 12:
+                continue
+            pairs = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(db, da, k=2)
+            good = self._ratio_good(pairs, 0.75)
+            if len(good) < 10:
+                continue
+            src = np.float32([ka[m.trainIdx].pt for m in good]).reshape(-1, 2)
+            dst = np.float32([kb[m.queryIdx].pt for m in good]).reshape(-1, 2)
+            model, inlier_mask = cv2.estimateAffinePartial2D(
+                src, dst, method=cv2.RANSAC, ransacReprojThreshold=3.0,
+                maxIters=1500, confidence=0.995,
+            )
+            if model is None or inlier_mask is None:
+                continue
+            inliers = int(inlier_mask.ravel().sum())
+            if inliers < self._min_inliers(size) - 5:
+                continue
+            linear = model[:, :2]
+            model_scale = float(math.hypot(float(linear[0, 0]), float(linear[1, 0])))
+            rotation = float(math.atan2(float(linear[1, 0]), float(linear[0, 0])))
+            # 후보 배율로 이미 맞춘 프레임이므로 모델 배율은 1 근처여야 한다.
+            if not math.isfinite(model_scale) or abs(model_scale - 1.0) > .05:
+                continue
+            if abs(rotation) > math.radians(3.0):
+                continue
+            z = cand * model_scale
+            if not (CHECK_MIN_SCALE <= z <= CHECK_MAX_SCALE):
+                continue
+            center = np.array([size / 2.0, size / 2.0])
+            shift = linear @ center + model[:, 2] - center
+            if not np.isfinite(shift).all():
+                continue
+            projected = (model @ np.hstack([src, np.ones((len(src), 1))]).T).T
+            errors = np.linalg.norm(projected[:, :2] - dst, axis=1)[inlier_mask.ravel().astype(bool)]
+            reproj = float(np.median(errors)) if len(errors) else 999.0
+            if reproj > 3.0:
+                continue
+            candidates.append({
+                "method": "orb",
+                "candidate": cand,
+                "scale": z,
+                "rotation": rotation,
+                "center_shift": (float(shift[0]), float(shift[1])),
+                "inliers": inliers,
+                "reproj": reproj,
+                "score": self._score(inliers, reproj, rotation),
+            })
+        if not candidates:
+            return None
+        candidates.sort(key=lambda c: (c["inliers"], c["score"]), reverse=True)
+        best = candidates[0]
+        if len(candidates) > 1:
+            runner = candidates[1]
+            if best["inliers"] < runner["inliers"] * 1.5 and best["inliers"] - runner["inliers"] < 10:
+                return None
+        # 3× 후보는 같은 배율로 SIFT 정밀 위치 보정을 한 번 더 시도한다.
+        if best["candidate"] >= 2:
+            scaled_ref = _scale_about_center(ref["gray"], float(best["candidate"]))
+            precise = self._match_sift_images(
+                scaled_ref, cur_gray,
+                min_inliers=max(15, self._min_inliers(size) - 20),
+                max_reproj=2.0,
+                max_rotation=math.radians(3.0),
+            )
+            if precise is not None:
+                precise["scale"] = best["candidate"] * precise["scale"]
+                if CHECK_MIN_SCALE <= precise["scale"] <= CHECK_MAX_SCALE:
+                    precise["method"] = "sift" if best["candidate"] >= 3 else "orb"
+                    return precise
+        return best
+
+    def maybe_check(
+        self,
+        gray: np.ndarray,
+        *,
+        dx: float,
+        dy: float,
+        session: int,
+        map_id: int | None,
+        floor_id: int | None,
+        captured_at: int | float | None = None,
+        trigger: str = "periodic",
+    ) -> dict | None:
+        """주기/트리거 체크. 보정이 필요하면 payload를, 아니면 None을 돌려준다."""
+        if gray is None or gray.size == 0:
+            return None
+        now = self._clock()
+        ref = self.reference
+        if ref is None:
+            self.set_reference(gray, dx=dx, dy=dy, session=session,
+                               map_id=map_id, floor_id=floor_id, captured_at=captured_at)
+            return None
+        if (ref["shape"] != gray.shape or ref["session"] != int(session)
+                or (ref.get("map_id") is not None and map_id is not None and ref["map_id"] != map_id)
+                or (ref.get("floor_id") is not None and floor_id != ref.get("floor_id"))):
+            self.set_reference(gray, dx=dx, dy=dy, session=session,
+                               map_id=map_id, floor_id=floor_id, captured_at=captured_at)
+            return None
+        if now - self._last_check_at < CHECK_MIN_INTERVAL_SECONDS:
+            return None
+        if trigger != "fast_guard" and now < self._next_check_at:
+            return None
+        if (trigger == "fast_guard" and self._failure_streak > 0
+                and now < self._next_check_at
+                and now - self._last_check_at < CHECK_INTERVAL_SECONDS):
+            # 저텍스처에서 fast guard가 매 프레임 반복돼도 실패 backoff를
+            # 무시하지 않는다. 실제 배율 변화는 최대 1.5초 안에 다시 잡힌다.
+            return None
+        self._last_check_at = now
+        age = now - float(ref.get("created_at") or now)
+        result = None
+        try:
+            result = self._match_sift(ref, gray)
+            if result is None:
+                result = self._match_orb(ref, gray)
+        except cv2.error as exc:
+            self._remember({"ok": False, "reason": f"cv2:{type(exc).__name__}", "trigger": trigger})
+            result = None
+        if result is None:
+            self._failure_streak += 1
+            delay = CHECK_RETRY_BACKOFF[min(self._failure_streak - 1, len(CHECK_RETRY_BACKOFF) - 1)]
+            self._next_check_at = now + delay
+            self._remember({"ok": False, "reason": "match_failed", "trigger": trigger,
+                            "failures": self._failure_streak})
+            if age >= CHECK_MAX_REFERENCE_AGE_SECONDS:
+                self.set_reference(gray, dx=dx, dy=dy, session=session,
+                                   map_id=map_id, floor_id=floor_id, captured_at=captured_at)
+            return None
+        z = float(result["scale"])
+        sx, sy = result["center_shift"]
+        scale_event = abs(z - 1.0) >= CHECK_MIN_SCALE_EVENT
+        position_event = math.hypot(sx, sy) >= CHECK_MIN_POSITION_SHIFT_PX
+        if not scale_event and not position_event:
+            # 보정할 것이 없으면 참조를 현재로 옮겨 다음 구간을 짧게 유지한다.
+            self.set_reference(gray, dx=dx, dy=dy, session=session,
+                               map_id=map_id, floor_id=floor_id, captured_at=captured_at)
+            self._remember({"ok": True, "corrected": False, **result, "trigger": trigger})
+            return None
+        payload = {
+            "id": self._next_id,
+            "method": result["method"],
+            "scale_factor": round(z, 5),
+            "center_shift": [round(sx, 3), round(sy, 3)],
+            "reference_track": {"dx": round(float(ref["dx"]), 3), "dy": round(float(ref["dy"]), 3)},
+            "reference_session": int(ref["session"]),
+            "map_id": ref.get("map_id"),
+            "floor_id": ref.get("floor_id"),
+            "inliers": int(result["inliers"]),
+            "rotation": round(float(result["rotation"]), 5),
+            "score": round(float(result["score"]), 4),
+            "captured_at": captured_at,
+        }
+        self._next_id += 1
+        self._failure_streak = 0
+        # 엔진은 곧 dx/dy를 0으로 리셋하므로 새 참조의 track도 0으로 둔다.
+        self.set_reference(gray, dx=0.0, dy=0.0, session=session,
+                           map_id=map_id, floor_id=floor_id, captured_at=captured_at)
+        self._remember({"ok": True, "corrected": True, **payload, "trigger": trigger,
+                        "reproj": result.get("reproj")})
+        return payload

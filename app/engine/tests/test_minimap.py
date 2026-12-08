@@ -10,7 +10,15 @@ import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from minimap_tracker import MAX_BLANK_FRAMES, MAX_FAILURES, MinimapTracker, minimap_circle  # noqa: E402
+from minimap_tracker import (  # noqa: E402
+    MAX_BLANK_FRAMES,
+    MAX_FAILURES,
+    POST_CLOSE_GRACE_SECONDS,
+    MinimapScaleChecker,
+    MinimapTracker,
+    detect_player_center,
+    minimap_circle,
+)
 
 
 def _frame_with_texture(texture: np.ndarray, dx: float, dy: float, w: int = 1920, h: int = 1080) -> np.ndarray:
@@ -86,6 +94,51 @@ def test_reset_starts_a_new_tracking_session_for_anchor_rebasing():
     assert tracker.session == first + 2
 
 
+def _frame_with_player_base(base: tuple[int, int], *, w: int = 1920, h: int = 1080) -> np.ndarray:
+    """공식 원 중심과 다른 위치에 실제 플레이어 받침을 그린 월드 프레임."""
+    texture = _texture()
+    circle = minimap_circle(w, h)
+    r = int(round(circle["radius"]))
+    x0 = int(round(circle["x"])) - r
+    y0 = int(round(circle["y"])) - r
+    frame = np.zeros((h, w, 3), np.uint8)
+    frame[y0:y0 + r * 2, x0:x0 + r * 2] = texture[:r * 2, :r * 2]
+    # 받침(밝은 청록 원판) + 회전 화살표. 실캡처 색을 그대로 쓴다.
+    bx, by = base
+    cv2.circle(frame, (bx, by), max(6, int(r * .15)), (240, 242, 148), -1)
+    cv2.circle(frame, (bx, by), max(6, int(r * .15)), (255, 255, 255), 2)
+    cv2.fillPoly(frame, [np.array([[bx - 14, by - 22], [bx + 6, by - 34], [bx + 4, by - 12]], np.int32)], (219, 214, 32))
+    return frame
+
+
+def test_player_center_detects_the_bright_base_not_the_formula_center():
+    frame = _frame_with_player_base((188, 148))
+    center = detect_player_center(frame)
+    assert center is not None
+    assert center[0] == pytest.approx(188, abs=2)
+    assert center[1] == pytest.approx(148, abs=2)
+
+
+def test_player_center_is_none_without_a_player_base():
+    assert detect_player_center(np.zeros((1080, 1920, 3), np.uint8)) is None
+
+
+def test_tracker_reports_the_detected_player_center_for_mask_only():
+    frame = _frame_with_player_base((188, 148))
+    tracker = MinimapTracker()
+    state = None
+    for _ in range(3):
+        state = tracker.step(frame)
+    assert state is not None
+    # 투영 원은 지형 중심(공식)을 유지한다. 플레이어 받침은 마스크에만 쓴다.
+    base = minimap_circle(1920, 1080)
+    assert state["circle"]["x"] == pytest.approx(base["x"], abs=.5)
+    assert state["circle"]["y"] == pytest.approx(base["y"], abs=.5)
+    assert state["center"]["x"] == pytest.approx(188, abs=2)
+    assert state["center"]["y"] == pytest.approx(148, abs=2)
+    assert state["center"]["source"] == "player"
+
+
 def test_black_or_absent_minimap_is_hidden_without_claiming_a_position():
     tracker = MinimapTracker()
     state = tracker.step(np.zeros((1080, 1920, 3), np.uint8))
@@ -105,6 +158,26 @@ def test_long_minimap_absence_invalidates_the_old_anchor():
     state = tracker.step(frame)
     assert state["visible"] is True
     assert state["lost"] is True
+
+
+def test_post_close_grace_tolerates_transition_blackout(monkeypatch):
+    """지도 닫힘 직후 검은 전환 프레임이 이어져도 마커를 곧바로 지우지 않는다."""
+    clock = [100.0]
+    monkeypatch.setattr('minimap_tracker.time.monotonic', lambda: clock[0])
+    tracker = MinimapTracker()
+    tracker.reset(force_session=True)
+    tracker.grace(POST_CLOSE_GRACE_SECONDS)
+    tracker.visible = True
+    # 유예 동안에는 blank 프레임이 5개를 넘어도 lost로 확정하지 않는다.
+    for _ in range(MAX_BLANK_FRAMES + 4):
+        clock[0] += 0.2
+        state = tracker.step(np.zeros((1080, 1920, 3), np.uint8))
+        assert state["visible"] is True and state["lost"] is False
+    # 유예가 끝난 뒤에도 계속 검은 화면이면 평소처럼 숨긴다.
+    clock[0] = 102.1
+    for _ in range(MAX_BLANK_FRAMES):
+        state = tracker.step(np.zeros((1080, 1920, 3), np.uint8))
+    assert state["visible"] is False and state["lost"] is True
 
 
 def test_repeated_flow_failures_eventually_mark_tracking_lost():
@@ -165,3 +238,191 @@ def test_resume_tolerates_long_black_screen_without_hiding_markers(monkeypatch):
     clock[0] = 106.0
     state = tracker.step(np.zeros((1080, 1920, 3), np.uint8))
     assert state["visible"] is False and state["lost"] is False
+
+
+# --- 동적 배율·위치 보정 ---------------------------------------------------
+
+
+
+class _Clock:
+    def __init__(self, value: float = 100.0) -> None:
+        self.value = value
+
+    def __call__(self) -> float:
+        return self.value
+
+
+def _scale_roi(gray: np.ndarray, z: float) -> np.ndarray:
+    h, w = gray.shape[:2]
+    matrix = np.float32([[z, 0, w / 2 * (1 - z)], [0, z, h / 2 * (1 - z)]])
+    return cv2.warpAffine(gray, matrix, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
+
+
+FIXTURE_SEQUENCE = pathlib.Path(__file__).resolve().parents[3] / 'research/fixtures/live-2026-12-08/minimap/sequence'
+
+
+def _fixture_roi(name: str) -> np.ndarray:
+    """3456×2234 실캡처 픽스처의 미니맵 360×360 ROI."""
+    path = FIXTURE_SEQUENCE / name
+    if not path.exists():
+        pytest.skip(f'fixture 없음: {path}')
+    image = cv2.imread(str(path))
+    # 픽스처는 640×640 미니맵 크롭이다. 3456 기준 원 (302,225,r180)을 쓴다.
+    return cv2.cvtColor(image[45:405, 122:482], cv2.COLOR_BGR2GRAY)
+
+
+def test_fast_guard_does_not_flag_a_stationary_minimap():
+    texture = _texture()
+    tracker = MinimapTracker()
+    for _ in range(6):
+        tracker.step(_frame_with_texture(texture, 0, 0))
+    assert tracker.last_frame_scale == pytest.approx(1.0, abs=.03)
+    assert tracker.consume_scale_suspect() is False
+
+
+def _gray_roi(size: int = 200) -> np.ndarray:
+    return cv2.cvtColor(_texture()[:size, :size], cv2.COLOR_BGR2GRAY)
+
+
+def _frame_with_scaled_texture(texture: np.ndarray, z: float, w: int = 1920, h: int = 1080) -> np.ndarray:
+    circle = minimap_circle(w, h)
+    r = int(round(circle["radius"]))
+    x0 = int(round(circle["x"])) - r
+    y0 = int(round(circle["y"])) - r
+    frame = np.zeros((h, w, 3), np.uint8)
+    frame[y0:y0 + r * 2, x0:x0 + r * 2] = _scale_roi(texture[:r * 2, :r * 2], z)
+    center = (x0 + r, y0 + r)
+    cv2.circle(frame, center, max(6, int(r * .18)), (230, 230, 230), -1)
+    cv2.circle(frame, (x0 + int(r * .28), y0 + int(r * .25)), max(6, int(r * .2)), (120, 90, 60), -1)
+    return frame
+
+
+def test_fast_guard_flags_smooth_zoom_or_lk_fallback():
+    texture = _texture()
+    tracker = MinimapTracker()
+    for _ in range(3):
+        tracker.step(_frame_with_scaled_texture(texture, 1.0))
+    # LK가 추적 가능한 완만한 확대. 두 프레임 연속 |log z|가 임계값을 넘거나,
+    # LK 대응점이 부족해 phase 보조 경로로 떨어지면 의심으로 표시한다.
+    tracker.step(_frame_with_scaled_texture(texture, 1.08))
+    tracker.step(_frame_with_scaled_texture(texture, 1.17))
+    assert tracker.consume_scale_suspect() is True
+
+
+def test_fast_guard_estimates_per_frame_scale_from_correspondences():
+    tracker = MinimapTracker()
+    rng = np.random.default_rng(11)
+    src = rng.uniform(40, 160, (120, 2)).astype(np.float32)
+    center = np.array([100, 100], np.float32)
+    for z in (1.02, 1.08, 1.2):
+        dst = (src - center) * z + center
+        tracker._update_scale_guard(src, dst)
+        assert tracker.last_frame_scale == pytest.approx(z, abs=.01)
+
+
+def test_scale_checker_ignores_an_unchanged_minimap():
+    roi = _gray_roi()
+    clock = _Clock()
+    checker = MinimapScaleChecker(clock=clock)
+    assert checker.set_reference(roi, dx=0, dy=0, session=1, map_id=2, floor_id=None)
+    clock.value += 2.0
+    assert checker.maybe_check(roi, dx=0, dy=0, session=1, map_id=2, floor_id=None, trigger='periodic') is None
+    assert checker.last_result is not None
+    assert checker.last_result["ok"] is True and checker.last_result["corrected"] is False
+
+
+def test_scale_checker_detects_position_only_movement():
+    roi = _gray_roi()
+    moved = cv2.warpAffine(roi, np.float32([[1, 0, 20], [0, 1, -6]]), (200, 200), borderMode=cv2.BORDER_REFLECT)
+    clock = _Clock()
+    checker = MinimapScaleChecker(clock=clock)
+    checker.set_reference(roi, dx=0, dy=0, session=1, map_id=2, floor_id=None)
+    clock.value += 2.0
+    payload = checker.maybe_check(moved, dx=0, dy=0, session=1, map_id=2, floor_id=None, trigger='periodic')
+    assert payload is not None
+    assert payload["scale_factor"] == pytest.approx(1.0, abs=.02)
+    assert payload["center_shift"][0] == pytest.approx(20, abs=2)
+    assert payload["center_shift"][1] == pytest.approx(-6, abs=2)
+
+
+def test_scale_checker_reports_a_synthetic_2x_zoom():
+    roi = _gray_roi()
+    zoomed = _scale_roi(roi, 2.0)
+    clock = _Clock()
+    checker = MinimapScaleChecker(clock=clock)
+    checker.set_reference(roi, dx=0, dy=0, session=1, map_id=2, floor_id=None)
+    clock.value += 2.0
+    payload = checker.maybe_check(zoomed, dx=0, dy=0, session=1, map_id=2, floor_id=None, trigger='fast_guard')
+    assert payload is not None
+    assert payload["scale_factor"] == pytest.approx(2.0, abs=.03)
+    assert abs(payload["center_shift"][0]) < 2 and abs(payload["center_shift"][1]) < 2
+    assert payload["reference_track"] == {"dx": 0.0, "dy": 0.0}
+
+
+def test_scale_checker_matches_a_real_fixture_second_apart():
+    first = _fixture_roi('seq_0001.jpg')
+    second = _fixture_roi('seq_0021.jpg')
+    clock = _Clock()
+    checker = MinimapScaleChecker(clock=clock)
+    checker.set_reference(first, dx=0, dy=0, session=3, map_id=2, floor_id=None)
+    clock.value += 2.0
+    payload = checker.maybe_check(second, dx=0, dy=0, session=3, map_id=2, floor_id=None, trigger='periodic')
+    assert payload is not None
+    assert payload["method"] == 'sift'
+    assert payload["scale_factor"] == pytest.approx(1.0, abs=.01)
+    assert payload["inliers"] >= 100
+    assert payload["reference_session"] == 3
+
+
+def test_scale_checker_handles_a_real_fixture_3x_zoom_via_orb_fallback():
+    first = _fixture_roi('seq_0001.jpg')
+    second = _scale_roi(_fixture_roi('seq_0021.jpg'), 3.0)
+    clock = _Clock()
+    checker = MinimapScaleChecker(clock=clock)
+    checker.set_reference(first, dx=0, dy=0, session=4, map_id=2, floor_id=None)
+    clock.value += 2.0
+    payload = checker.maybe_check(second, dx=0, dy=0, session=4, map_id=2, floor_id=None, trigger='fast_guard')
+    assert payload is not None
+    assert payload["scale_factor"] == pytest.approx(3.0, abs=.05)
+    assert payload["inliers"] >= 20
+    assert payload["method"] in ('sift', 'orb')
+
+
+def test_scale_checker_resets_reference_on_shape_or_session_change():
+    roi = _gray_roi()
+    clock = _Clock()
+    checker = MinimapScaleChecker(clock=clock)
+    checker.set_reference(roi, dx=5, dy=-2, session=1, map_id=2, floor_id=None)
+    reference = checker.reference
+    clock.value += 2.0
+    assert checker.maybe_check(roi, dx=0, dy=0, session=2, map_id=2, floor_id=None) is None
+    assert checker.reference is not reference
+    assert checker.reference["session"] == 2
+    # 프레임 크기가 바뀌어도 이전 기준을 재사용하지 않는다.
+    reference = checker.reference
+    clock.value += 2.0
+    assert checker.maybe_check(roi[:160, :160], dx=0, dy=0, session=2, map_id=2, floor_id=None) is None
+    assert checker.reference is not reference
+
+
+def test_scale_checker_backs_off_when_matching_fails():
+    roi = _gray_roi()
+    noise = np.random.default_rng(3).integers(0, 256, (200, 200), dtype=np.uint8)
+    clock = _Clock()
+    checker = MinimapScaleChecker(clock=clock)
+    checker.set_reference(roi, dx=0, dy=0, session=1, map_id=2, floor_id=None)
+    clock.value += 2.0
+    assert checker.maybe_check(noise, dx=0, dy=0, session=1, map_id=2, floor_id=None, trigger='periodic') is None
+    assert checker.last_result["ok"] is False
+    assert checker.last_result["reason"] == 'match_failed'
+    # backoff 전에는 주기 체크를 다시 시도하지 않는다.
+    assert checker.maybe_check(noise, dx=0, dy=0, session=1, map_id=2, floor_id=None, trigger='periodic') is None
+
+
+def test_scale_checker_clear_drops_the_reference():
+    roi = _gray_roi()
+    checker = MinimapScaleChecker(clock=_Clock())
+    checker.set_reference(roi, dx=0, dy=0, session=1, map_id=2, floor_id=None)
+    assert checker.has_reference is True
+    checker.clear('map_close')
+    assert checker.has_reference is False

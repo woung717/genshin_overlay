@@ -3,10 +3,12 @@
 detector가 아직 계약 API(has_lock/precheck)를 갖추지 못했어도 검증할 수
 있도록 SpyDetector 스텁을 쓴다. 프레임·캡처는 전부 가짜다.
 """
+import asyncio
 import time
 from types import SimpleNamespace
 import numpy as np
 from engine_main import Engine
+from minimap_tracker import POST_CLOSE_GRACE_SECONDS
 
 FRAME = np.zeros((480, 800, 3), np.uint8)
 
@@ -18,6 +20,10 @@ class SpyDetector:
         self.has_lock = has_lock
         self.precheck_result = precheck
         self.detect_map_open = map_open
+        self.is_open = map_open
+        self.close_frames_required = 5
+        self.quick_close_result = False
+        self.quick_closes = 0
         self.open_streak = 0
         self.close_streak = 0
         self.detects = []
@@ -27,6 +33,10 @@ class SpyDetector:
     def precheck(self, frame_bgr, exclusions=()):
         self.prechecks.append((frame_bgr, exclusions))
         return self.precheck_result
+
+    def quick_close(self, frame_bgr, exclusions=()):
+        self.quick_closes += 1
+        return self.quick_close_result
 
     def detect(self, frame_bgr, exclusions=()):
         self.detects.append((frame_bgr, exclusions))
@@ -65,6 +75,23 @@ class FakeCapture:
 
     def capture(self):
         return FRAME, None
+
+
+class SpyMinimap:
+    """지도 닫힘 경계에서 reset/grace 호출만 기록하는 추적기 스텁."""
+
+    def __init__(self):
+        self.session = 1
+        self.resets = []
+        self.grace_calls = []
+
+    def reset(self, *, force_session=False):
+        self.resets.append(bool(force_session))
+        if force_session:
+            self.session += 1
+
+    def grace(self, seconds):
+        self.grace_calls.append(seconds)
 
 
 def idle_engine(spy, *, source="window", active_at=None, idle_polls=0):
@@ -113,10 +140,11 @@ def test_deep_idle_precheck_hit_returns_to_active_polling():
 def test_periodic_safety_net_detects_despite_closed_precheck():
     spy = SpyDetector(precheck=False, map_open=False)
     e = idle_engine(spy, idle_polls=3)
+    e._last_full_at = time.monotonic() - 10.0  # 안전망 주기 경과
     try:
         before = e._active_at
         packet = e._process([], None, False)
-        assert len(spy.detects) == 1                 # 4폴링째 안전망 전체 검사
+        assert len(spy.detects) == 1                 # 주기 안전망 전체 검사
         assert e._idle_polls == 4
         assert e._active_at == before               # 닫힘이면 폴링을 깨우지 않는다
         assert packet["detection"]["map_open"] is False
@@ -187,7 +215,7 @@ def test_frame_interval_follows_state_and_fixture_stays_fast():
         assert e._frame_interval() == 1 / 10          # 지도 열림 → 1/fps
         e.map_open = False
         e._minimap_live = True
-        assert e._frame_interval() == .1             # 미니맵 추적 중
+        assert e._frame_interval() == .05            # 미니맵 추적 중 20fps
         e._minimap_live = False
         e._active_at = time.monotonic() - 10.0
         assert e._frame_interval() == 1.0            # 절전 조건 → 1초 폴링
@@ -196,6 +224,158 @@ def test_frame_interval_follows_state_and_fixture_stays_fast():
         e.detector = SpyDetector(has_lock=True)
         e.source = "fixture"
         assert e._frame_interval() == .25            # fixture는 절전 폴링 없음
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_map_close_grants_post_close_minimap_grace():
+    """지도 닫힘 직후 추적기가 전환 프레임을 lost로 확정하지 않게 유예한다."""
+    spy = SpyDetector(map_open=False)
+    e = idle_engine(spy)
+    e.capture_enabled = True
+    e.map_open = True
+    e._last_detection = {"map_open": True, "method": "template_close", "score": .86,
+                         "open_frames": 4, "close_frames": 0, "masked_regions": [], "evidence": {}}
+    e.minimap = SpyMinimap()
+    try:
+        before = time.monotonic()
+        asyncio.run(e.step())
+        assert e.minimap.resets == [True]
+        assert e.minimap.grace_calls == [POST_CLOSE_GRACE_SECONDS]
+        assert e._map_close_hold_until > before
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_map_close_hold_suppresses_close_animation_reopen():
+    """닫힘 애니메이션 프레임의 열림 오탐을 새 지도 세션으로 확정하지 않는다."""
+    spy = SpyDetector(map_open=True)
+    e = idle_engine(spy)
+    e.map_open = False
+    e._last_detection = {"map_open": False, "method": "template_anchors", "score": .65,
+                         "open_frames": 0, "close_frames": 5, "masked_regions": [], "evidence": {}}
+    e._last_full_at = time.monotonic() - 10.0
+    e._map_close_hold_until = time.monotonic() + 1.0
+    try:
+        packet = e._process([], None, False)
+        assert packet["detection"]["map_open"] is False
+        assert packet["minimap"]["visible"] is False
+        assert spy.is_open is False
+        assert spy.open_streak == 0
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_map_close_hold_expires_and_allows_a_real_reopen():
+    spy = SpyDetector(map_open=True)
+    e = idle_engine(spy)
+    e.map_open = False
+    e._last_detection = {"map_open": False, "method": "template_anchors", "score": .65,
+                         "open_frames": 0, "close_frames": 5, "masked_regions": [], "evidence": {}}
+    e._last_full_at = time.monotonic() - 10.0
+    e._map_close_hold_until = time.monotonic() - 1.0
+    try:
+        packet = e._process([], None, False)
+        assert packet["detection"]["map_open"] is True
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_static_map_frame_skips_detect_and_motion():
+    """정지 큰 지도: 같은 프레임이면 detect/motion을 건너뛰고 확정 위치를 유지한다."""
+    spy = SpyDetector(map_open=True)
+    e = idle_engine(spy)
+    settled = {"map_id": 2, "affine": [1., 0., 0., 0., 1., 0.], "zoom": 1.,
+               "inliers": 30, "ratio": .9, "floor_id": None, "layer_known": True}
+    e.map_open = True
+    e._settled_location = settled
+    e._last_detection = {"map_open": True, "method": "template_close", "score": .86,
+                         "open_frames": 4, "close_frames": 0, "masked_regions": [], "evidence": {}}
+    e._last_map_full_at = time.monotonic()
+    e.frames.update(FRAME)  # 직전 프레임과 동일 → changed False
+    e.motion = SimpleNamespace(observe=lambda *a, **k: (_ for _ in ()).throw(AssertionError("motion 생략")))
+    try:
+        packet = e._process([], None, False)
+        assert not spy.detects and not spy.prechecks
+        assert packet.get("unchanged") is True
+        assert packet["location"] is settled
+        assert packet["detection"]["map_open"] is True
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_high_open_score_starts_transition_polling_before_confirm():
+    """열림 확정 전 고득점 프레임이 보이면 다음 폴링을 20fps로 당긴다."""
+    import asyncio
+
+    async def run():
+        e = Engine()
+        e.capture_enabled = True
+        e.source = "window"
+        e.detector = SimpleNamespace(open_score_required=.78)
+        e.matcher = object()
+        e._process = lambda *args: {
+            "detection": {"map_open": False, "score": .85, "close_frames": 0,
+                          "masked_regions": [], "evidence": {}},
+            "frame_size": [800, 480],
+        }
+        e._last_full_at = 0.0
+        before = time.monotonic()
+        try:
+            await e.step()
+            assert e._fast_until > before + .3
+            assert e._frame_interval() == .05
+        finally:
+            e._worker.shutdown(wait=False, cancel_futures=True)
+
+    asyncio.run(run())
+
+
+def test_first_quick_close_hides_markers_immediately():
+    """닫힘 앵커가 모두 사라진 첫 프레임에 전체 detect(수백 ms)를 기다리지 않는다."""
+    spy = SpyDetector(map_open=True)
+    spy.quick_close_result = True
+    e = idle_engine(spy)
+    e.map_open = True
+    e._last_detection = {"map_open": True, "method": "template_close", "score": .9,
+                         "open_frames": 4, "close_frames": 0,
+                         "masked_regions": [], "evidence": {}}
+    try:
+        packet = e._process([], None, False)
+        assert spy.quick_closes == 1
+        assert packet["detection"]["map_open"] is False
+        assert packet["detection"]["close_frames"] == spy.close_frames_required
+        assert spy.is_open is False and spy.close_streak == spy.close_frames_required
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_resume_hold_skips_quick_close_and_keeps_map_open():
+    """복귀 직후 검은/로딩 프레임이 quick_close로 지도를 닫지 않는다."""
+    spy = SpyDetector(map_open=True)
+    spy.quick_close_result = True
+    spy.detect_map_open = False  # 복귀 첫 전체 detect도 일시적으로 닫힘
+    e = idle_engine(spy)
+    e.map_open = True
+    e._last_detection = {"map_open": True, "method": "template_close", "score": .9,
+                         "open_frames": 4, "close_frames": 0,
+                         "masked_regions": [], "evidence": {}}
+    e._suspended = True
+    e._resume_capture()
+    try:
+        packet = e._process([], None, False)
+        assert spy.quick_closes == 0
+        assert packet["detection"]["map_open"] is True
+        assert packet["detection"]["close_frames"] == 0
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_transition_window_polls_at_20fps():
+    e = Engine()
+    try:
+        e._fast_until = time.monotonic() + .2
+        assert e._frame_interval() == .05
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)
 
@@ -251,5 +431,114 @@ def test_resume_hold_ignores_a_briefly_closed_look_right_after_restore():
         assert packet["detection"]["map_open"] is True
         assert packet["detection"]["close_frames"] == 0
         assert spy.is_open is True and spy.close_streak == 0
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+class VisibleMinimap:
+    """안정적으로 보이는 미니맵 상태를 돌려주는 추적기 스텁."""
+
+    def __init__(self):
+        self.session = 1
+        self.dx = 5.0
+        self.dy = -3.0
+        self.failures = 0
+        self.last_gray = np.zeros((100, 100), np.uint8)
+        self.rebased = []
+        self.suspect = True
+
+    def step(self, frame_bgr):
+        return {"visible": True, "lost": False, "warmup": 0, "dx": self.dx, "dy": self.dy,
+                "reason": "테스트", "circle": {"x": 100., "y": 100., "radius": 50.}}
+
+    def consume_scale_suspect(self):
+        return self.suspect
+
+    def rebase_after_correction(self, gray=None):
+        self.rebased.append(gray is not None)
+        self.dx = self.dy = 0.0
+
+
+class SpyScaleChecker:
+    def __init__(self, payload=None):
+        self.payload = payload
+        self.calls = []
+        self.cleared = []
+
+    def clear(self, reason=""):
+        self.cleared.append(reason)
+
+    def maybe_check(self, gray, **kwargs):
+        self.calls.append(kwargs)
+        return self.payload
+
+
+def minimap_engine(detector, *, map_open=False):
+    e = idle_engine(detector)
+    e.map_open = map_open
+    e.minimap = VisibleMinimap()
+    e.minimap_checker = SpyScaleChecker()
+    return e
+
+
+def test_periodic_scale_check_is_suppressed_during_map_close_holds():
+    spy = SpyDetector(map_open=False)
+    e = minimap_engine(spy)
+    try:
+        e._map_close_hold_until = time.monotonic() + 1.0
+        packet = e._process([], None, False)
+        assert packet["minimap"]["reason"] == "지도 닫힘 확인 중"
+        assert e.minimap_checker.calls == []
+        e._map_close_hold_until = 0.0
+        e._minimap_resume_at = time.monotonic() + 1.0
+        packet = e._process([], None, False)
+        assert packet["minimap"]["reason"] == "미니맵 준비 중"
+        assert e.minimap_checker.calls == []
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_periodic_scale_check_yields_to_big_map_calibration():
+    spy = SpyDetector(map_open=False)
+    e = minimap_engine(spy)
+    try:
+        e.minimap_calibrator.reference = {"map_id": 2}
+        # 재시도 간격 안에서는 calibrate가 None을 돌려주고 기준을 유지한다.
+        e.minimap_calibrator._last_attempt_at = time.monotonic()
+        e._process([], None, False)
+        assert e.minimap_checker.calls == []
+        assert "calibration_priority" in e.minimap_checker.cleared
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_fast_guard_triggers_the_scale_checker_once():
+    spy = SpyDetector(map_open=False)
+    e = minimap_engine(spy)
+    try:
+        e._process([], None, False)
+        assert len(e.minimap_checker.calls) == 1
+        call = e.minimap_checker.calls[0]
+        assert call["trigger"] == "fast_guard"
+        assert call["session"] == 1
+        assert call["dx"] == 5.0 and call["dy"] == -3.0
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_correction_packet_resets_track_and_rebases_tracker():
+    spy = SpyDetector(map_open=False)
+    e = minimap_engine(spy)
+    e.minimap_checker = SpyScaleChecker({
+        "id": 7, "method": "sift", "scale_factor": 2.0, "center_shift": [1.0, -2.0],
+        "reference_track": {"dx": 0.0, "dy": 0.0}, "reference_session": 1,
+        "map_id": 2, "floor_id": None, "inliers": 40, "rotation": 0.0,
+        "score": .9, "captured_at": 1,
+    })
+    try:
+        packet = e._process([], None, False)
+        assert packet["minimap"]["correction"]["id"] == 7
+        assert packet["minimap"]["dx"] == 0.0 and packet["minimap"]["dy"] == 0.0
+        assert e.minimap.rebased == [True]
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)

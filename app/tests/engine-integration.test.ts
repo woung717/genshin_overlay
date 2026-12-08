@@ -79,7 +79,7 @@ async function runEngineFixture(port: number, token: string, stderrOut: string[]
       fixture_dir: '',
       fixture_manifest: path.join(APP_ROOT, 'fixtures', 'manifest.json'),
       window_hint: 'Genshin Impact',
-      tracker: { open_frames: 2, close_frames: 2, open_score: 0.72, close_score: 0.7, max_fps_when_idle: 4 },
+      tracker: { open_frames: 2, close_frames: 2, open_score: 0.79, close_score: 0.72, max_fps_when_idle: 4 },
     },
   }));
   const waitFor = (pred: (m: TestMsg) => boolean, timeout = 15000): Promise<TestMsg> => new Promise((resolve, reject) => {

@@ -1,11 +1,11 @@
 {
   "meta": {
     "description": "git HEAD detector의 detect 출력 골든. test_detect_differential.py가 작업 디렉터리 detector로 같은 코퍼스를 돌려 이 골든과 비교한다.",
-    "head_commit": "6637576d90711cdea960d52be833b55b708cdf0b",
-    "detector_source": "HEAD:app/engine/detector.py",
-    "detector_sha256": "2580e5b71272299018459b2962dd79811bc16eac7cf6c22357ba5a9c22da1e15",
+    "head_commit": "(--detector 파일 지정)",
+    "detector_source": "app/engine/detector.py",
+    "detector_sha256": "40c6b312120f6dac869a4e5afc68b40f4884f65960c6255d082d65df051b7381",
     "case_count": 31,
-    "generated_at": "2026-12-07T20:21:58",
+    "generated_at": "2026-12-08T12:08:02",
     "rounding": "score/좌표는 소수 3자리 반올림(플랫폼 부동소수 노이즈 방지)"
   },
   "cases": [
@@ -187,7 +187,7 @@
     {
       "id": "open_a_02",
       "note": "표준 map_open 풀스윕 — 4프레임째 열림 확정",
-      "map_open": false,
+      "map_open": true,
       "method": "template_close",
       "score": 0.963,
       "open_frames": 2,
@@ -218,7 +218,7 @@
     {
       "id": "open_a_03",
       "note": "표준 map_open 풀스윕 — 4프레임째 열림 확정",
-      "map_open": false,
+      "map_open": true,
       "method": "template_close",
       "score": 0.963,
       "open_frames": 3,

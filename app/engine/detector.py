@@ -59,6 +59,12 @@ class MapUiDetector:
         # 있다 — 이 지속 규칙이 없으면 닫힘이 영원히 확정되지 않는다).
         self.neutral_streak = 0
         self.neutral_frames_required = 6  # 실사용 지도 폴링(10fps) 기준 약 0.6초
+        # 고신뢰 열림 빠른 경로: 지도 열림 애니메이션이 끝나면 점수가 0.795 이상으로
+        # 안정된다(실캡처 3456px 기준 0.80~0.86, 패널 0.98). 이 점수가 2프레임
+        # 연속이면 기존 4프레임을 기다리지 않고 연다. 월드 HUD 오탐은 0.6 미만이라
+        # 두 프레임 연속 고신뢰가 나오지 않는다.
+        self.strong_open_streak = 0
+        self._strong_open_score = .795
         self.is_open = False
         self.templates = self.bases  # compatibility: immutable base grayscale templates
         self._scaled = {}
@@ -92,6 +98,7 @@ class MapUiDetector:
     def reset(self):
         # 잠금(self._lock)은 스트릭 상태와 별개로 유지한다.
         self.open_streak = self.close_streak = self.neutral_streak = 0
+        self.strong_open_streak = 0
         self.is_open = False
         self._hits.clear()
         self._hit_scales.clear()
@@ -392,21 +399,89 @@ class MapUiDetector:
                     best = float(score)
         return best >= self._precheck_trigger
 
+    def quick_close(self, frame_bgr, exclusions=()) -> bool:
+        """지도 열림 상태에서 '닫힘 증거'만 싸게 확인한다.
+
+        전체 detect는 닫힘 프레임(월드)에서 수백 ms가 걸린다. 지도가 열려 있는
+        동안 마지막 detect의 앵커 캐시(닫기·톱니·별)를 작은 창에서 다시 확인해,
+        모두 사라졌고 상세 패널도 없으면 True를 돌려 호출부가 즉시 마커를
+        숨기게 한다. 닫힘 상태 확정(히스테리시스)은 기존 detect가 계속 담당한다.
+
+        판단 재료가 없으면(캐시 없음·해상도 변경) False(fail-open)를 돌려
+        전체 detect 경로로 되돌린다.
+        """
+        if frame_bgr is None or frame_bgr.size == 0:
+            return False
+        cached = [(name, hit) for name, hit in self._hits.items()
+                  if hit[:2] == self._prep_shape(frame_bgr) and name in self.bases]
+        close_hit = self._hits.get("map_close")
+        if not close_hit or close_hit[:2] != self._prep_shape(frame_bgr):
+            return False
+        gray, down = self._prep_gray(frame_bgr)
+        h, w = gray.shape
+        usable = cv2.resize(make_mask(frame_bgr.shape, exclusions), (w, h), interpolation=cv2.INTER_NEAREST)
+        unmasked = usable.all()
+        content = None if unmasked else _exclusions_key(exclusions)
+        found = 0.0
+        for name, hit in cached:
+            _, _, cx, cy, tw, th = hit
+            key = (name, tw, th)
+            template = self._scaled.get(key)
+            if template is None:
+                continue
+            bx0, by0 = max(0, cx - 5), max(0, cy - 5)
+            bx1, by1 = min(w, cx + tw + 5), min(h, cy + th + 5)
+            if bx1 - bx0 < tw or by1 - by0 < th:
+                continue
+            response = cv2.matchTemplate(gray[by0:by1, bx0:bx1], template, cv2.TM_CCOEFF_NORMED)
+            self._apply_exclusions(response, usable, bx0, by0, bx1, by1, tw, th, unmasked, content)
+            _, score, _, _ = cv2.minMaxLoc(response)
+            if np.isfinite(score) and score > found:
+                found = float(score)
+        if found >= self.close_score_required:
+            return False
+        # 상세 패널의 반전 글리프/본체가 있으면 지도는 여전히 열려 있다.
+        inv_close, _, _ = self._match_inverted_close(gray, usable, down, unmasked, content)
+        if inv_close >= self.close_score_required:
+            return False
+        if self._panel_body_rect(gray) is not None:
+            return False
+        return True
+
+    @staticmethod
+    def _prep_shape(frame_bgr) -> tuple[int, int]:
+        h, w = frame_bgr.shape[:2]
+        down = min(1., 1600 / w)
+        return (round(w * down), round(h * down))
+
     def _update_streaks(self, score):
         if score >= self.open_score_required:
-            self.open_streak += 1; self.close_streak = 0; self.neutral_streak = 0
+            self.open_streak += 1
+            self.close_streak = 0
+            self.neutral_streak = 0
+            if score >= self._strong_open_score:
+                self.strong_open_streak += 1
+            else:
+                self.strong_open_streak = 0
         elif score < self.close_score_required:
             self.close_streak += 1; self.open_streak = 0; self.neutral_streak = 0
+            self.strong_open_streak = 0
         else:
             # 중간대: 열림 확정은 아니지만 이 상태가 지속되면 닫힘 지지로 인정한다.
             # 잠깐(애니메이션·패널 전환)은 기존처럼 상태를 유지한다.
             self.open_streak = 0
+            self.strong_open_streak = 0
             self.neutral_streak += 1
             if self.neutral_streak >= self.neutral_frames_required:
                 self.close_streak += 1
-        if not self.is_open and self.open_streak >= self.open_frames_required:
-            self.is_open = True
-        elif self.is_open and self.close_streak >= self.close_frames_required:
+        if not self.is_open:
+            # 고신뢰 2프레임 빠른 열림. 기존 open_frames_required(기본 4)는 그대로
+            # 두어 애매한 점수(0.78~0.82)만으로는 열리지 않게 한다. 호출부가
+            # open_frames_required를 3 이하로 명시하면 그 계약을 우선한다.
+            fast = self.open_frames_required >= 4 and self.strong_open_streak >= 2
+            if self.open_streak >= self.open_frames_required or fast:
+                self.is_open = True
+        elif self.close_streak >= self.close_frames_required:
             self.is_open = False
 
     def _update_lock(self, lock_scale, panel_rect, inv_close, inv_scale, w, h):

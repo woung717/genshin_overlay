@@ -153,6 +153,9 @@ class AtlasMatcher:
         self._anchor_worker = None
         self._pending_anchor = None
         self._anchor_matcher = None
+        # 지도 전역 인덱스와 층 인덱스는 서로 독립이다. 첫 인식(수백 ms)에서
+        # 두 FLANN/RANSAC을 병렬로 돌려 첫 마커 표시를 앞당긴다.
+        self._index_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="atlas-index")
         self.reanchor_count = 0
         self._epoch = 0
         self.reset()
@@ -268,13 +271,28 @@ class AtlasMatcher:
                 self.reset(); return None
             qp = np.float32([k.pt for k in kp])
             des = np.ascontiguousarray(des, dtype=np.float32)
-            result = None
-            if self._local is not None:
-                pts, tree = self._local
-                result = self._match_index(qp, des, pts, tree, gray.shape[1], gray.shape[0])
-            if result is None:
-                result = self._match_index(qp, des, self.map_pts, self.surface_tree, gray.shape[1], gray.shape[0])
-            floor = self._match_index(qp, des, self.floor_pts, self.floor_tree, gray.shape[1], gray.shape[0]) if self.floor_tree and not surface_only else None
+
+            def match_map():
+                found = None
+                if self._local is not None:
+                    pts, tree = self._local
+                    found = self._match_index(qp, des, pts, tree, gray.shape[1], gray.shape[0])
+                if found is None:
+                    found = self._match_index(qp, des, self.map_pts, self.surface_tree,
+                                             gray.shape[1], gray.shape[0])
+                return found
+
+            if self.floor_tree and not surface_only:
+                # 전역 지도/층 후보는 같은 query descriptor를 읽기만 하므로
+                # 병렬 실행해도 결과가 같다. 층 판별이 지도 인식보다 오래
+                # 걸려도 첫 표시가 그만큼 늦어지지 않는다.
+                map_future = self._index_pool.submit(match_map)
+                floor_future = self._index_pool.submit(
+                    self._match_index, qp, des, self.floor_pts, self.floor_tree,
+                    gray.shape[1], gray.shape[0])
+                result, floor = map_future.result(), floor_future.result()
+            else:
+                result, floor = match_map(), None
             hint = floor or result
             resolved = self.floor_resolver.resolve(qp, des, hint, gray.shape[1], gray.shape[0], floor_hint) if self.floor_resolver and not surface_only else None
             if floor_hint is not None:
@@ -387,6 +405,9 @@ class AtlasMatcher:
         if self._anchor_worker:
             self._anchor_worker.shutdown(wait=False,cancel_futures=True)
             self._anchor_worker=None
+        if getattr(self, "_index_pool", None):
+            self._index_pool.shutdown(wait=False,cancel_futures=True)
+            self._index_pool=None
 
     def match_floor(self, frame_bgr):
         # Compatibility for old callers. A blank frame cannot identify a layer.

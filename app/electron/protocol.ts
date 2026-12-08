@@ -103,6 +103,34 @@ export interface MinimapCalibrationMessage {
   floor_id?: number | null;
 }
 
+/**
+ * 미니맵이 표시된 상태에서 엔진 주기 체커가 계산한 배율·위치 보정.
+ * 참조 프레임 R과 현재 프레임 C의 유사변환에서 배율(z)과 중심 이동량을 함께
+ * 얻는다. 앱은 현재 앵커·배율·reference_track으로 보정된 플레이어 위치를
+ * 계산해 앵커를 원자적으로 교체한다.
+ */
+export interface MinimapCorrectionMessage {
+  /** 엔진 미니맵 세션 내 단조 증가 id. 같은 id는 1회만 적용한다. */
+  id: number;
+  method: 'sift' | 'orb';
+  /** 참조 프레임 R → 현재 프레임 C 지형 확대율. 2× 확대면 2에 가깝다. */
+  scale_factor: number;
+  /** R 중심이 C에서 이동한 capture px. [dx, dy] */
+  center_shift: [number, number];
+  /** 참조 프레임을 만들 때 엔진이 누적한 dx/dy. */
+  reference_track: { dx: number; dy: number };
+  /** 참조 프레임의 엔진 세션. 현재 세션과 다르면 적용하지 않는다. */
+  reference_session: number;
+  /** 보정을 계산한 지도/층. 모르면 null(앱 앵커 범위를 그대로 쓴다). */
+  map_id?: number | null;
+  floor_id?: number | null;
+  inliers: number;
+  /** 라디안. 미니맵은 북쪽 고정이라 작아야 한다. */
+  rotation: number;
+  score: number;
+  captured_at?: number;
+}
+
 export interface MinimapMessage {
   v: typeof PROTOCOL_VERSION;
   type: 'engine.minimap';
@@ -122,6 +150,8 @@ export interface MinimapMessage {
   reason?: string;
   /** 큰 지도 이미지로 계산한 자동 배율/기준 보정(1회성). */
   calibration?: MinimapCalibrationMessage;
+  /** 표시 중 배율 변화/위치 오차를 주기 체커가 보정한 결과(1회성). */
+  correction?: MinimapCorrectionMessage;
 }
 
 export interface StatusMessage {
@@ -326,6 +356,22 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
           if (c.floor_id !== null && (!Number.isSafeInteger(c.floor_id) || Number(c.floor_id) <= 0)) return fail('minimap calibration floor invalid');
           if (!isFiniteNumber(c.dx) || !isFiniteNumber(c.dy)) return fail('minimap calibration track invalid');
         } else if (typeof c.reason !== 'string') return fail('minimap calibration reason invalid');
+      }
+      if (m.correction !== undefined) {
+        const c = m.correction as Record<string, unknown> | null;
+        if (!c || typeof c !== 'object') return fail('minimap correction invalid');
+        if (!Number.isSafeInteger(c.id) || Number(c.id) <= 0) return fail('minimap correction id invalid');
+        if (c.method !== 'sift' && c.method !== 'orb') return fail('minimap correction method invalid');
+        if (!isFiniteNumber(c.scale_factor) || Number(c.scale_factor) < .25 || Number(c.scale_factor) > 4) return fail('minimap correction scale invalid');
+        if (!Array.isArray(c.center_shift) || c.center_shift.length !== 2 || !c.center_shift.every(isFiniteNumber)) return fail('minimap correction shift invalid');
+        const ref = c.reference_track as Record<string, unknown> | null;
+        if (!ref || typeof ref !== 'object' || !isFiniteNumber(ref.dx) || !isFiniteNumber(ref.dy)) return fail('minimap correction reference track invalid');
+        if (!Number.isSafeInteger(c.reference_session) || Number(c.reference_session) < 0) return fail('minimap correction session invalid');
+        if (c.map_id !== undefined && c.map_id !== null && (!Number.isSafeInteger(c.map_id) || Number(c.map_id) <= 0)) return fail('minimap correction map invalid');
+        if (c.floor_id !== undefined && c.floor_id !== null && (!Number.isSafeInteger(c.floor_id) || Number(c.floor_id) <= 0)) return fail('minimap correction floor invalid');
+        if (!Number.isSafeInteger(c.inliers) || Number(c.inliers) < 0) return fail('minimap correction inliers invalid');
+        if (!isFiniteNumber(c.rotation) || !isFiniteNumber(c.score)) return fail('minimap correction metrics invalid');
+        if (c.captured_at !== undefined && (!isFiniteNumber(c.captured_at) || Number(c.captured_at) <= 0)) return fail('minimap correction timestamp invalid');
       }
       break;
     }

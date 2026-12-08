@@ -41,6 +41,7 @@ def test_detail_panel_ignores_small_map_ui_anchors():
 def test_detector_opens_with_hysteresis():
     det = MapUiDetector(str(TEMPLATES))
     det.expand_templates()
+    det._strong_open_score = 2.0  # 4프레임 기본 히스테리시스 경로만 검증
     fixture = FixtureSource(str(pathlib.Path(__file__).parents[1]), str(ATLAS), str(TEMPLATES), None)
     open_frame = fixture.make_frame({"scene": "map_open", "w": 1920, "h": 1080, "zoom": 3.0, "center_atlas": [10300.0, 4680.0]})
     closed_frame = fixture.make_frame({"scene": "closed", "w": 1920, "h": 1080})

@@ -46,6 +46,8 @@ export interface MinimapState {
   enabled: boolean;
   /** 큰 지도 이미지로 배율·기준을 자동 보정할지. */
   auto: boolean;
+  /** 표시 중 배율 변화/위치 오차를 주기 체커로 보정할지(기본 true). */
+  dynamicScale?: boolean;
   calibration?: MinimapCalibrationState | null;
   /** 미니맵 마커가 실제로 표시 중. */
   active: boolean;

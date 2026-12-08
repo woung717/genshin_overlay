@@ -50,6 +50,7 @@ function sanitizeMinimap(v: unknown): MinimapState {
   return {
     enabled: m.enabled !== false,
     auto: m.auto !== false,
+    dynamicScale: m.dynamicScale !== false,
     calibration,
     active: Boolean(m.active),
     anchored: Boolean(m.anchored),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anchorFromMinimapCalibration, centerAnchorAgrees, insideMinimapCircle, minimapAffine, minimapCircleToDip, minimapMarkerShift, minimapPose, minimapScaleFromReference, minimapScaleKey, minimapScaleToReference, minimapStoredScale, playerFromMinimapTrack, rebaseMinimapAnchor } from '../electron/minimap';
+import { anchorFromMinimapCalibration, anchorWithMinimapScale, centerAnchorAgrees, insideMinimapCircle, minimapAffine, minimapCircleToDip, minimapCorrectionAccepted, minimapCorrectionPose, minimapMarkerShift, minimapPose, minimapScaleFromReference, minimapScaleKey, minimapScaleToReference, minimapStoredScale, playerFromMinimapTrack, rebaseMinimapAnchor, rescaleMinimapCircle, rescaleMinimapTrack, snapMinimapScaleFactor, snapMinimapScaleLevel } from '../electron/minimap';
 import { projectMarkerDip, projectMarkerPx } from '../electron/projection';
 
 const circle = { x: 320, y: 250, radius: 200 };
@@ -122,6 +122,24 @@ describe('minimap anchor/tracking math', () => {
     expect(minimapScaleToReference(Number.NaN, 1920)).toBeNull();
   });
 
+  it('keeps the atlas player position when only the capture width changes', () => {
+    const anchor = { mapId: 2, x: 1000, y: 2000 };
+    const oldTrack = { dx: 10, dy: -4 };
+    const oldScale = 0.834;
+    const newScale = 1.668;
+    const newTrack = rescaleMinimapTrack(oldTrack, 1920, 960);
+    expect(newTrack).toEqual({ dx: 5, dy: -2 });
+    expect(playerFromMinimapTrack(anchor, newTrack!, newScale))
+      .toEqual(playerFromMinimapTrack(anchor, oldTrack, oldScale));
+    expect(rescaleMinimapTrack(oldTrack, 0, 960)).toBeNull();
+    expect(rescaleMinimapTrack(oldTrack, 1920, 0)).toBeNull();
+  });
+
+  it('rescales the minimap circle with the capture width', () => {
+    expect(rescaleMinimapCircle(circle, 1920, 960)).toEqual({ x: 160, y: 125, radius: 100 });
+    expect(rescaleMinimapCircle(circle, 1920, 0)).toBeNull();
+  });
+
   it('stores minimap scales per map and underground floor', () => {
     expect(minimapScaleKey(2, null)).toBe('2');
     expect(minimapScaleKey(2, 0)).toBe('2');
@@ -134,5 +152,97 @@ describe('minimap anchor/tracking math', () => {
     expect(minimapStoredScale({}, 2, 349)).toBeNull();
     expect(minimapStoredScale({ '2:349': 0 }, 2, 349)).toBeNull();
     expect(minimapStoredScale({ '2': -1 }, 2, null)).toBeNull();
+  });
+});
+
+describe('minimap dynamic scale correction math', () => {
+  it('recomputes the anchor and track from a reference frame correction', () => {
+    const anchor = { mapId: 2, floor: 349, x: 1000, y: 2000 };
+    const referenceTrack = { dx: 10, dy: -4 };
+    const corrected = minimapCorrectionPose(anchor, referenceTrack, 2, {
+      scaleFactor: 2,
+      centerShift: [12, -6],
+    });
+    expect(corrected).not.toBeNull();
+    // 참조 프레임 플레이어 = 980,2008. 새 배율 1에서 중심이 (12,-6) 흐르면
+    // 플레이어는 그 반대 방향으로 이동한다.
+    expect(corrected!.anchor).toEqual({ mapId: 2, floor: 349, x: 968, y: 2014 });
+    expect(corrected!.track).toEqual({ dx: 0, dy: 0 });
+    expect(corrected!.scale).toBe(1);
+    // 보정 직후 표시 위치는 새 앵커 그대로다.
+    expect(playerFromMinimapTrack(corrected!.anchor, corrected!.track, corrected!.scale)).toEqual({ x: 968, y: 2014 });
+  });
+
+  it('applies position-only corrections without changing scale', () => {
+    const corrected = minimapCorrectionPose({ mapId: 2, x: 1000, y: 2000 }, { dx: 0, dy: 0 }, 2, {
+      scaleFactor: 1,
+      centerShift: [10, 5],
+    });
+    expect(corrected!.scale).toBe(2);
+    expect(corrected!.anchor.x).toBeCloseTo(980);
+    expect(corrected!.anchor.y).toBeCloseTo(1990);
+  });
+
+  it('keeps the player position when only the zoom changes around the center', () => {
+    const corrected = minimapCorrectionPose({ mapId: 2, x: 1000, y: 2000 }, { dx: 0, dy: 0 }, 2, {
+      scaleFactor: 2,
+      centerShift: [0, 0],
+    });
+    expect(corrected!.scale).toBe(1);
+    expect(corrected!.anchor.x).toBeCloseTo(1000);
+    expect(corrected!.anchor.y).toBeCloseTo(2000);
+  });
+
+  it('rejects bogus correction payloads instead of moving markers', () => {
+    const anchor = { mapId: 2, x: 1000, y: 2000 };
+    const track = { dx: 0, dy: 0 };
+    expect(minimapCorrectionPose(anchor, track, 2, { scaleFactor: .1, centerShift: [0, 0] })).toBeNull();
+    expect(minimapCorrectionPose(anchor, track, 2, { scaleFactor: 5, centerShift: [0, 0] })).toBeNull();
+    expect(minimapCorrectionPose(anchor, track, 2, { scaleFactor: 1, centerShift: [NaN, 0] })).toBeNull();
+    expect(minimapCorrectionPose(anchor, track, 2, { scaleFactor: 1, centerShift: [500, 0], maxCenterShift: 100 })).toBeNull();
+    expect(minimapCorrectionPose({ mapId: 0, x: 1, y: 2 }, track, 2, { scaleFactor: 1, centerShift: [0, 0] })).toBeNull();
+    expect(minimapCorrectionPose(anchor, track, 0, { scaleFactor: 1, centerShift: [0, 0] })).toBeNull();
+  });
+
+  it('snaps measured scale factors onto the observed 1x/2x/3x ladder', () => {
+    expect(snapMinimapScaleFactor(1.001)).toBe(1);
+    expect(snapMinimapScaleFactor(2.001)).toBe(2);
+    expect(snapMinimapScaleFactor(1.98)).toBe(2);
+    expect(snapMinimapScaleFactor(1 / 3 + .004)).toBeCloseTo(1 / 3, 6);
+    expect(snapMinimapScaleFactor(.49)).toBe(.5);
+    // 레벨에서 3% 넘게 벗어나면 연속값을 유지한다.
+    expect(snapMinimapScaleFactor(2.2)).toBe(2.2);
+    expect(snapMinimapScaleFactor(0)).toBeNull();
+    expect(snapMinimapScaleFactor(Number.NaN)).toBeNull();
+  });
+
+  it('snaps absolute scales against a known 1x reference scale', () => {
+    expect(snapMinimapScaleLevel(0.4166, 0.833)).toBe(0.833 / 2);
+    expect(snapMinimapScaleLevel(0.278, 0.833)).toBe(0.833 / 3);
+    expect(snapMinimapScaleLevel(0.82, 0.833)).toBe(0.833);
+    expect(snapMinimapScaleLevel(0.5, 0.833)).toBe(0.5);
+    expect(snapMinimapScaleLevel(0.5, null)).toBe(0.5);
+    expect(snapMinimapScaleLevel(0, 0.833)).toBeNull();
+  });
+
+  it('preserves the current player when only the scale is updated', () => {
+    const anchor = { mapId: 2, floor: 349, x: 1000, y: 2000 };
+    const track = { dx: 10, dy: -4 };
+    const next = anchorWithMinimapScale(anchor, track, 2, 1);
+    expect(next).toEqual({ mapId: 2, floor: 349, x: 980, y: 2008 });
+    expect(playerFromMinimapTrack(next!, { dx: 0, dy: 0 }, 1)).toEqual({ x: 980, y: 2008 });
+    expect(anchorWithMinimapScale(anchor, track, 2, 0)).toBeNull();
+  });
+
+  it('applies each correction id once per engine session', () => {
+    expect(minimapCorrectionAccepted(-1, -1, 7, 1)).toBe(true);
+    expect(minimapCorrectionAccepted(7, 1, 7, 2)).toBe(true);
+    // 같은 id 재전송은 무시한다.
+    expect(minimapCorrectionAccepted(7, 2, 7, 2)).toBe(false);
+    expect(minimapCorrectionAccepted(7, 2, 7, 1)).toBe(false);
+    // 새 세션은 id 공간이 다시 시작한다.
+    expect(minimapCorrectionAccepted(7, 9, 8, 1)).toBe(true);
+    expect(minimapCorrectionAccepted(7, 9, 8, 0)).toBe(false);
+    expect(minimapCorrectionAccepted(7, 9, -1, 1)).toBe(false);
   });
 });

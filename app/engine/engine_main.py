@@ -19,13 +19,19 @@ from server import EngineServer
 from detector import MapUiDetector
 from matcher import AtlasMatcher
 from motion_gate import MotionGate, same_map_view
-from minimap_tracker import MinimapTracker, minimap_circle
+from frame_gate import FrameGate
+from minimap_tracker import POST_CLOSE_GRACE_SECONDS, MinimapScaleChecker, MinimapTracker, minimap_circle
 from minimap_calibrator import MinimapCalibrator
 from player_marker import find_player_marker
 from capture import WindowCapture, CaptureUnavailable
 from fixture_source import FixtureSource
 
 PROTOCOL_V = 2
+
+# 지도 닫힘 직후 열림 오탐 유예. 닫힘 애니메이션이 화면에 남아 있는 동안
+# full detect가 지도 UI를 다시 '열림'으로 읽으면 앱이 방금 표시한 미니맵
+# 마커를 지운다. 실측 로그에서 닫힘 0.6~1.7초 뒤 재열림이 반복됐다.
+MAP_CLOSE_OPEN_HOLD_SECONDS = 2.5
 
 
 def log(msg):
@@ -130,6 +136,14 @@ class Engine:
         # 보정기 기본 재시도 예산(0.8초 간격, 최대 8회)으로 여유를 둔다. 실패가
         # 줄어야 게임 미니맵 확대 상태가 바뀐 세션에서도 실측 배율이 적용된다.
         self.minimap_calibrator = MinimapCalibrator()
+        # 표시 중 배율·위치 보정 체커. 큰 지도 자동 보정이 우선이며, 지도
+        # 열림/닫힘/복귀 유예 동안에는 참조 프레임을 폐기한다.
+        self.minimap_checker = MinimapScaleChecker()
+        self._minimap_check_log_at = 0.0
+        # 미니맵 보정 payload에 실을 마지막 지도/층 범위. 큰 지도 인식이나
+        # 수동 층 선택에서 갱신하고, 모르면 None으로 보낸다.
+        self._minimap_map_id: int | None = None
+        self._minimap_floor_id: int | None = None
         self._marker_retry_at = 0.0
         self._marker_retries = 0
         self._minimap_sig = None
@@ -138,6 +152,13 @@ class Engine:
         # 절전 프리게이트 상태: 마지막 활성 프레임 시각과 절전 폴링 카운터.
         self._active_at = 0.0
         self._idle_polls = 0
+        # 정지 프레임 힌트. 큰 지도 정지 화면에서 detect/motion을 건너뛴다.
+        self.frames = FrameGate()
+        self._last_full_at = time.monotonic()
+        self._last_map_full_at = 0.0
+        # 지도 열림/닫힘 전환 동안 폴링을 20fps로 단축한다.
+        self._fast_until = 0.0
+        self._last_detection = None
         # 게임 창 최소화/숨김처럼 곧 돌아올 수 있는 캡처 공백. 이때는 검출기
         # 스트릭·스케일 잠금·미니맵 추적/보정 기준을 지우지 않고, 복귀 첫
         # 프레임에서 같은 세션으로 이어서 마커가 즉시 다시 보이게 한다.
@@ -145,6 +166,8 @@ class Engine:
         self._suspended_reason = ""
         # 복귀 직후 검은/로딩 프레임을 지도 닫힘으로 확정하지 않는 유예.
         self._resume_open_hold_until = 0.0
+        # 방금 닫힌 지도의 닫힘 애니메이션을 새 열림으로 오인하지 않는 유예.
+        self._map_close_hold_until = 0.0
 
     async def work(self, fn, *args):
         return await asyncio.get_running_loop().run_in_executor(self._worker, fn, *args)
@@ -222,13 +245,20 @@ class Engine:
         if self.matcher: self.matcher.reset()
         self.minimap.reset()
         self.minimap_calibrator.clear()
+        self.minimap_checker.clear("reset")
         self._marker_retry_at = 0.0
         self._marker_retries = 0
         self._minimap_resume_at = 0.0
         self._idle_polls = 0
+        self._last_full_at = 0.0
+        self._last_map_full_at = 0.0
+        self._fast_until = 0.0
+        self.frames.reset()
+        self._last_detection = None
         self._suspended = False
         self._suspended_reason = ""
         self._resume_open_hold_until = 0.0
+        self._map_close_hold_until = 0.0
 
     @staticmethod
     def _unavailable_reason(state):
@@ -248,7 +278,14 @@ class Engine:
         """
         if bool(getattr(state, "minimized", False)):
             return True
-        return self._unavailable_reason(state) in ("minimized", "not_visible", "inactive", "empty_rect")
+        reason = self._unavailable_reason(state)
+        if reason in ("minimized", "not_visible", "inactive", "empty_rect"):
+            return True
+        # macOS는 최소화된 창을 몇 초 뒤 창 목록에서 제거해 window_lost로
+        # 보고할 수 있다. 이미 최소화·숨김으로 일시정지 중이면 같은 공백의
+        # 연장으로 보고 지도/미니맵 상태를 유지한다. 진짜 창 소실은
+        # 일시정지 없이 window_lost가 먼저 오므로 기존처럼 초기화된다.
+        return reason == "window_lost" and self._suspended
 
     def _keep_suspended_on_capture_error(self, state):
         """이미 일시정지 중이면 복귀 중 캡처 오류(빈 프레임 등)도 상태를 지우지 않는다.
@@ -284,8 +321,12 @@ class Engine:
             # 최소화 동안 화면이 바뀌었더라도(검은 화면·로딩) 이를 큰 이동으로
             # 누적하지 않는다. dx/dy와 세션은 유지해 앱의 앵커가 그대로 이어진다.
             self.minimap.resume()
+            self.minimap_checker.clear("resume")
         self._active_at = time.monotonic()
         self._idle_polls = 0
+        self.frames.reset()
+        self._last_full_at = 0.0
+        self._last_map_full_at = 0.0
         self._resume_open_hold_until = time.monotonic() + 1.0
         log("capture resumed: 지도/미니맵 상태 유지")
         return True
@@ -297,6 +338,10 @@ class Engine:
         self._location_view=None
         self._last_match_attempt=-1e9
         self.minimap.reset()
+        self.minimap_checker.clear("invalidate_view")
+        self.frames.reset()
+        self._last_full_at=0.0
+        self._last_map_full_at=0.0
 
     async def invalidate(self, reason, *, window=False):
         self.generation += 1
@@ -306,8 +351,10 @@ class Engine:
         self._suspended = False
         self._suspended_reason = ""
         self._resume_open_hold_until = 0.0
+        self._map_close_hold_until = 0.0
         self.minimap.reset()
         self.minimap_calibrator.clear()
+        self.minimap_checker.clear("invalidate")
         self._minimap_sig = None
         self._minimap_resume_at = 0.0
         await self.broadcast({"type": "engine.detection", "map_open": False, "method": "template_anchors", "score": 0., "open_frames": 0, "close_frames": 0, "masked_regions": []})
@@ -324,7 +371,7 @@ class Engine:
                 "inliers": 0, "score": 0., "floor_id": None, "map_id": None,
                 "layer_known": False, "seeded": False, "reason": reason}
 
-    def minimap_message(self, *, visible, lost, circle=None, dx=0., dy=0., reason=None, captured_at=None, calibration=None):
+    def minimap_message(self, *, visible, lost, circle=None, dx=0., dy=0., reason=None, captured_at=None, calibration=None, correction=None):
         if circle is None:
             circle = {"x": 0., "y": 0., "radius": 0.}
         msg = {"type": "engine.minimap", "visible": bool(visible), "lost": bool(lost),
@@ -336,6 +383,8 @@ class Engine:
             msg["captured_at"] = captured_at
         if calibration is not None:
             msg["calibration"] = calibration
+        if correction is not None:
+            msg["correction"] = correction
         return msg
 
     async def handle_command(self, cmd, socket):
@@ -434,6 +483,8 @@ class Engine:
             if mid is not None and (not isinstance(mid, int) or mid <= 0): raise ValueError("invalid map_id")
             self.floor_hint, self.map_hint = fid, mid
             self.surface_only = cmd.get("mode") == "surface"
+            self._minimap_map_id = mid
+            self._minimap_floor_id = fid
             await self.invalidate("manual_layer_changed")
             await self.work(self._reset)
             return
@@ -481,23 +532,100 @@ class Engine:
         isolated = self.source == "fixture" or bool(getattr(self.capture.provider, "isolated", False)) or bool(self.config.get("capture_excludes_overlay", False))
         exclusions_detect = () if isolated else excluded
         now_mono = time.monotonic()
+        # 변화 없는 프레임 힌트. 큰 지도 정지 화면에서 detect/motion을 건너뛴다.
+        # fixture는 결정적 테스트 소스라 항상 전체 경로를 돈다.
+        changed = self.frames.update(frame) if self.source == "window" else True
+        static_map = (self.source == "window" and self.map_open
+                      and self._settled_location is not None and not changed
+                      and now_mono - self._last_map_full_at < .5)
+        if static_map:
+            # 정지 지도: 마지막 검출 결과를 그대로 유지한다. 0.5초마다 아래 전체
+            # 경로가 한 번씩 돌아 패널 전환/느린 변화/지도 닫힘을 확인한다.
+            base = self._last_detection or {}
+            detection = {**base, "map_open": True, "close_frames": 0,
+                         "open_frames": getattr(self.detector, "open_streak", 0),
+                         "method": base.get("method", "template_anchors"),
+                         "score": float(base.get("score", self.last_detection_score)),
+                         "masked_regions": list(base.get("masked_regions", [])),
+                         "evidence": dict(base.get("evidence", {}))}
+            packet = {"window": window, "detection": detection, "location": self._settled_location,
+                      "frame_size": [w, h], "captured_at": captured_at, "resumed": resumed,
+                      "unchanged": True,
+                      "timings": {"capture_ms": (capture_done - begun) * 1000,
+                                  "detect_ms": 0.0, "match_ms": 0.0}}
+            self.minimap.reset()
+            packet["minimap"] = self.minimap_message(
+                visible=False, lost=False, circle=minimap_circle(w, h),
+                reason="지도 정지", captured_at=captured_at,
+            )
+            return packet
+        # 지도 열림 중 닫힘 증거만 싸게 확인: 전체 detect(수백 ms)를 기다리지
+        # 않고 첫 증거 소실 프레임에 마커를 숨긴다. 닫힘 상태 확정은 기존
+        # 히스테리시스가 이어서 담당한다.
+        quick_closed = False
+        if (self.source == "window" and self.map_open and changed
+                and self._last_detection is not None
+                and now_mono >= self._resume_open_hold_until):
+            # 복귀 직후 1초는 검은/로딩 프레임을 닫힘으로 확정하지 않는다.
+            # 전체 detect의 hold 가드와 같은 이유로 quick_close도 건너뛴다.
+            quick = getattr(self.detector, "quick_close", None)
+            if callable(quick):
+                try:
+                    quick_closed = bool(quick(frame, exclusions_detect))
+                except Exception:
+                    quick_closed = False
         # 절전(딥 아이들): window 소스에서만. fixture는 결정적 셀프테스트 소스라 그대로 둔다.
         deep = (self.source == "window" and not self.map_open
                 and getattr(self.detector, "has_lock", False)
                 and now_mono - self._active_at >= 2.0)
         full_reason = "active"
-        if not deep:
-            self._idle_polls = 0
-        else:
+        if quick_closed:
+            # 첫 고신뢰 닫힘 증거(닫기·톱니·별 앵커가 모두 사라지고 상세 패널도
+            # 없음)에서 바로 숨긴다. 상세 패널 전환은 quick_close가 반전 글리프/
+            # 패널 본체로 걸러 내므로 한 프레임만으로도 오탐이 낮다. 기존 닫힘
+            # 히스테리시스는 다음 전체 detect를 위한 내부 상태로만 채운다.
+            base = self._last_detection or {}
+            required = max(1, int(getattr(self.detector, "close_frames_required", 1)))
+            if hasattr(self.detector, "close_streak"):
+                self.detector.close_streak = required
+            if hasattr(self.detector, "open_streak"):
+                self.detector.open_streak = 0
+            if hasattr(self.detector, "is_open"):
+                self.detector.is_open = False
+            detection = {**base, "map_open": False, "close_frames": required,
+                         "open_frames": 0,
+                         "masked_regions": list(base.get("masked_regions", [])),
+                         "evidence": dict(base.get("evidence", {}))}
+            self._last_detection = detection
+        elif deep:
             self._idle_polls += 1
-            if self._idle_polls % 4 == 0:
-                full_reason = "periodic"       # 4폴링마다 안전망 전체 detect
-            elif self.detector.precheck(frame, exclusions_detect):
+            # 미니맵 이동 중에는 20fps 폴링이므로 안전망 전체 detect를 2초에 한 번만
+            # 돌린다. 저가 precheck는 화면이 실제로 바뀐 프레임에서만 호출한다.
+            safety = 2.0 if self._minimap_live else 4.0
+            if now_mono - self._last_full_at >= safety:
+                full_reason = "periodic"
+            elif changed and self.detector.precheck(frame, exclusions_detect):
                 full_reason = "precheck"
             else:
-                full_reason = None             # 저가 검사만으로 닫힘 유지
-        if full_reason is not None:
+                full_reason = None             # 저가 검사/정지 힌트로 닫힘 유지
+        elif (self.source == "window" and not self.map_open
+              and not getattr(self.detector, "has_lock", False)
+              and hasattr(self.detector, "precheck")):
+            # 첫 지도 열기 전에는 잠금이 없어 precheck가 fail-open이다. 매 프레임
+            # 전체 detect(수백 ms)를 돌리지 않고 3폴링마다 확인해 첫 열림을 잡는다.
+            # precheck가 없는 구형 detector는 계약대로 절전하지 않는다.
+            self._idle_polls += 1
+            full_reason = "periodic" if self._idle_polls % 3 == 0 else None
+        else:
+            self._idle_polls = 0
+        if quick_closed:
+            pass  # 위에서 만든 닫힘 증거 detection을 그대로 쓴다.
+        elif full_reason is not None:
+            self._last_full_at = now_mono
             detection = self.detector.detect(frame, exclusions_detect)
+            if self.map_open:
+                self._last_map_full_at = now_mono
+            self._last_detection = detection
             if (not detection["map_open"] and self.map_open
                     and now_mono < self._resume_open_hold_until):
                 # 최소화에서 돌아온 직후의 검은/로딩 프레임으로 지도가 닫혔다고
@@ -509,17 +637,31 @@ class Engine:
                     self.detector.is_open = True
                 if hasattr(self.detector, "close_streak"):
                     self.detector.close_streak = 0
+            if detection["map_open"] and now_mono < self._map_close_hold_until:
+                # 방금 닫힌 지도의 애니메이션 프레임을 새 열림으로 확정하지 않는다.
+                # 이 오탐이 앱의 미니맵 마커를 지우고, 다시 닫힘/열림을 반복시켰다.
+                detection = {**detection, "map_open": False, "open_frames": 0,
+                             "close_frames": max(1, int(getattr(self.detector, "close_frames_required", 1))),
+                             "masked_regions": [], "evidence": {}}
+                self._last_detection = detection
+                if hasattr(self.detector, "is_open"):
+                    self.detector.is_open = False
+                if hasattr(self.detector, "open_streak"):
+                    self.detector.open_streak = 0
+                if hasattr(self.detector, "strong_open_streak"):
+                    self.detector.strong_open_streak = 0
+                log("map open suppressed during close hold "
+                    f"score={float(detection.get('score', 0.0)):.3f} "
+                    f"method={detection.get('method')} remaining={self._map_close_hold_until - now_mono:.2f}s")
             if detection["map_open"] or full_reason == "precheck":
                 # 실제 열림 또는 precheck 힌트(오탐 포함) 후에는 0.25s 폴링으로 빠르게 수렴.
                 # 열림이 아니면 2초 후 다시 절전된다.
                 self._active_at = now_mono
-            if full_reason == "active" and detection["map_open"]:
-                self._active_at = now_mono
         else:
             # 스트릭/상태를 건드리지 않는 합성 닫힘 결과 — 이 프레임은 detect를 돌리지 않았다.
             detection = {"map_open": False, "method": "template_anchors", "score": 0.0,
-                         "open_frames": self.detector.open_streak,
-                         "close_frames": self.detector.close_streak,
+                         "open_frames": getattr(self.detector, "open_streak", 0),
+                         "close_frames": getattr(self.detector, "close_streak", 0),
                          "masked_regions": [], "evidence": {}}
         detected_at=time.perf_counter()
         packet={"window":window,"detection":detection,"location":None,"frame_size":[w,h],"captured_at":captured_at,
@@ -527,6 +669,7 @@ class Engine:
         if detection["map_open"] and not self.map_open:
             # 새 큰 지도 세션. 이전 세션의 기준 프레임으로 미니맵을 보정하지 않는다.
             self.minimap_calibrator.clear()
+            self.minimap_checker.clear("map_open")
             self._location_view = None
             self._marker_retry_at = 0.0
             self._marker_retries = 0
@@ -544,6 +687,13 @@ class Engine:
         if not detection["map_open"]:
             self.matcher.reset();self.motion.reset();self._settled_location=None;self._location_view=None
             self._last_match_attempt=-1e9
+            if time.monotonic() < self._map_close_hold_until:
+                # 닫힘 애니메이션 프레임을 미니맵 추적 기준으로 쓰지 않는다.
+                packet["minimap"] = self.minimap_message(
+                    visible=False, lost=False, circle=minimap_circle(w, h),
+                    reason="지도 닫힘 확인 중", captured_at=packet.get("captured_at"),
+                )
+                return packet
             if time.monotonic() < self._minimap_resume_at:
                 # The big-map close animation still shows map UI in the corner.
                 # Do not use those frames as the minimap tracking baseline.
@@ -553,15 +703,20 @@ class Engine:
                 )
                 return packet
             mm = self.minimap.step(frame)
+            mm_circle = mm.get("circle") or minimap_circle(w, h)
             packet["minimap"] = self.minimap_message(
                 visible=mm["visible"], lost=mm["lost"], dx=mm["dx"], dy=mm["dy"],
-                circle=minimap_circle(w, h), reason=mm.get("reason"),
+                circle=mm_circle, reason=mm.get("reason"),
                 captured_at=packet.get("captured_at"),
             )
+            # fast guard가 표시한 배율 변화 의심은 매 프레임 소비한다. 큰 지도
+            # 자동 보정 중에는 체커 기준을 폐기하고 트리거만 버린다.
+            scale_suspect = self.minimap.consume_scale_suspect()
             if mm["visible"] and not mm["lost"] and not mm.get("warmup") and self.minimap_calibrator.has_reference:
+                self.minimap_checker.clear("calibration_priority")
                 try:
                     calibration = self.minimap_calibrator.calibrate(
-                        frame, minimap_circle(w, h), dx=mm["dx"], dy=mm["dy"],
+                        frame, mm_circle, dx=mm["dx"], dy=mm["dy"],
                     )
                 except Exception as exc:
                     # 자동 보정 실패가 캡처 전체를 무효화하지 않게 한다.
@@ -578,9 +733,54 @@ class Engine:
                     # 실패해도 재시도 횟수를 모두 쓴 경우에만 앱에 알린다.
                     if calibration.get("ok") or not self.minimap_calibrator.has_reference:
                         packet["minimap"]["calibration"] = calibration
+                    if calibration.get("ok"):
+                        self._minimap_map_id = calibration.get("map_id", self._minimap_map_id)
+                        self._minimap_floor_id = calibration.get("floor_id", self._minimap_floor_id)
+            if (mm["visible"] and not mm["lost"] and not mm.get("warmup")
+                    and not self.minimap_calibrator.has_reference):
+                if scale_suspect:
+                    trigger = "fast_guard"
+                elif self.minimap.failures >= 2:
+                    trigger = "tracking_failure"
+                else:
+                    trigger = "periodic"
+                correction = self.minimap_checker.maybe_check(
+                    self.minimap.last_gray,
+                    dx=self.minimap.dx, dy=self.minimap.dy,
+                    session=self.minimap.session,
+                    map_id=self._minimap_map_id, floor_id=self._minimap_floor_id,
+                    captured_at=packet.get("captured_at"), trigger=trigger,
+                )
+                if correction is not None:
+                    packet["minimap"]["correction"] = correction
+                    # 엔진도 보정 직후 dx/dy를 0에서 다시 누적하고 LK 기준을
+                    # 현재 프레임으로 교체한다. 앱은 track=0으로 원자 적용한다.
+                    self.minimap.rebase_after_correction(self.minimap.last_gray)
+                    packet["minimap"]["dx"] = 0.0
+                    packet["minimap"]["dy"] = 0.0
+                    packet["minimap"]["reason"] = "미니맵 배율·위치 보정"
+                    log(
+                        "minimap scale correction "
+                        f"id={correction['id']} method={correction['method']} "
+                        f"z={correction['scale_factor']} shift={correction['center_shift']} "
+                        f"inliers={correction['inliers']} rot={correction['rotation']} "
+                        f"trigger={trigger} session={self.minimap.session}"
+                    )
+                result = getattr(self.minimap_checker, "last_result", None)
+                check_at = float(getattr(self.minimap_checker, "last_result_at", 0.0) or 0.0)
+                if result is not None and check_at and check_at != self._minimap_check_log_at:
+                    self._minimap_check_log_at = check_at
+                    log(
+                        "minimap scale check "
+                        f"ok={result.get('ok')} corrected={result.get('corrected')} "
+                        f"method={result.get('method', '-')} z={result.get('scale', '-')} "
+                        f"inliers={result.get('inliers', '-')} trigger={trigger}"
+                        + (f" reason={result.get('reason')}" if result.get("reason") else "")
+                    )
             return packet
         # The minimap is the world-view HUD; once the big map opens it is gone.
         self.minimap.reset()
+        self.minimap_checker.clear("map_open")
         packet["minimap"] = self.minimap_message(visible=False, lost=False, circle=minimap_circle(w, h),
                                                 reason="지도 열림", captured_at=packet.get("captured_at"))
         if detection.get("close_frames",0)>0:
@@ -669,6 +869,10 @@ class Engine:
             floor_id = location.get("floor_id")
             if not isinstance(floor_id, int) or isinstance(floor_id, bool) or floor_id <= 0:
                 floor_id = None
+            if (self._minimap_map_id, self._minimap_floor_id) != (location.get("map_id"), floor_id):
+                self._minimap_map_id = location.get("map_id")
+                self._minimap_floor_id = floor_id
+                self.minimap_checker.clear("scope")
             panel_rect = detail_panel(detection.get("masked_regions", []), w, h)
             ref = self.minimap_calibrator.reference
             if ref is not None and (ref.get("map_id") != location.get("map_id")
@@ -746,6 +950,15 @@ class Engine:
             return
         self.timings=packet.get("timings",{})
         det = packet["detection"]
+        opening_score = (self.source == "window" and not self.map_open
+                         and float(det.get("score", 0.0))
+                         >= float(getattr(self.detector, "open_score_required", 1.0)))
+        if (det["map_open"] != self.map_open or det.get("close_frames", 0) > 0
+                or resume or opening_score):
+            # 지도 열림/닫힘/패널 전환은 짧은 20fps 폴링으로 수렴시킨다.
+            # 10fps 한 프레임(100ms)을 기다리면 숨김·초기 표시 목표를 놓친다.
+            # 열림 확정 전이라도 고득점 프레임이 보이면 다음 프레임을 빨리 본다.
+            self._fast_until = time.monotonic() + .5
         frame_w, frame_h = packet.get("frame_size", [0, 0])
         panel_sig = panel_signature(det.get("masked_regions", []), frame_w, frame_h)
         if det["map_open"] != self.map_open or panel_sig != self._panel_sig or resume:
@@ -755,8 +968,19 @@ class Engine:
             if was_open and not det["map_open"]:
                 # Force a new session so the app rebases its old anchor with the
                 # last accumulated movement before the first fresh minimap frame.
+                # 닫힘 애니메이션·검은 프레임이 끝날 때까지는 추적 공백을 lost로
+                # 확정하지 않는다. 그렇지 않으면 앱이 방금 표시한 미니맵 마커를
+                # 1초 안에 지워 버린다.
                 self.minimap.reset(force_session=True)
+                self.minimap_checker.clear("map_close")
+                self.minimap.grace(POST_CLOSE_GRACE_SECONDS)
                 self._minimap_resume_at = time.monotonic() + .35
+                # 닫힘 애니메이션이 끝나기 전의 '열림'은 새 지도 세션이 아니다.
+                self._map_close_hold_until = time.monotonic() + MAP_CLOSE_OPEN_HOLD_SECONDS
+            log("map transition "
+                f"{'open' if was_open else 'closed'}->{'open' if det['map_open'] else 'closed'} "
+                f"score={float(det.get('score', 0.0)):.3f} method={det.get('method')} "
+                f"open_frames={det.get('open_frames')} close_frames={det.get('close_frames')}")
             payload = {"type": "engine.detection", **det}
             if resume:
                 # 앱이 복귀 첫 검출을 '새 지도 세션'으로 오인해 마커를 비우지
@@ -766,13 +990,19 @@ class Engine:
         mm = packet.get("minimap")
         if mm:
             calibration = mm.get("calibration")
-            sig = (self.minimap.session, mm["visible"], mm["lost"], round(mm["dx"], 1), round(mm["dy"], 1), mm.get("reason"), bool(calibration))
+            correction = mm.get("correction")
+            circle = mm.get("circle") or {}
+            sig = (self.minimap.session, mm["visible"], mm["lost"], round(mm["dx"], 1), round(mm["dy"], 1),
+                   round(float(circle.get("x", 0)), 1), round(float(circle.get("y", 0)), 1),
+                   round(float(circle.get("radius", 0)), 1), mm.get("reason"), bool(calibration),
+                   correction.get("id") if correction else None)
             if sig != self._minimap_sig or resume:
                 self._minimap_sig = sig
                 await self.broadcast(self.minimap_message(
                     visible=mm["visible"], lost=mm["lost"], circle=mm["circle"],
                     dx=mm["dx"], dy=mm["dy"], reason=mm.get("reason"),
                     captured_at=mm.get("captured_at"), calibration=calibration,
+                    correction=correction,
                 ))
             self._minimap_live = bool(mm["visible"] and not mm["lost"] and not self.map_open)
         else:
@@ -826,16 +1056,25 @@ class Engine:
 
     def _frame_interval(self) -> float:
         """run_loop 폴링 간격. 화면 상태별로 간격을 정한다."""
+        if time.monotonic() < self._fast_until:
+            # 지도 열림/닫힘 전환 직후: 숨김과 첫 마커가 빨리 나오도록 20fps.
+            return .05
+        if time.monotonic() < self._map_close_hold_until:
+            # 닫힘 애니메이션 동안 열림 오탐을 빨리 지나가고, 실제 재개방도
+            # 유예가 끝나는 즉시 잡을 수 있게 10fps를 유지한다.
+            return .1
         if self._suspended:
             # 최소화 중에도 10fps로 창 상태를 확인해 복귀를 빠르게 감지한다.
             # 캡처 실패는 프레임 처리 없이 즉시 반환하므로 비용이 작다.
             return .1
         if self.map_open:
             # 큰 지도는 마커가 고정되는 정지 화면이라 기본 10fps로 충분하다.
+            # 정지 프레임 게이트가 실제 detect/motion 비용을 생략한다.
             return 1 / max(1, float(self.config.get("fps", 10)))
         if self._minimap_live:
-            # 미니맵 이동 추적은 절전 폴링보다 빠른 10fps가 필요하다.
-            return .1
+            # 미니맵 이동 추적은 20fps로 올려 following 지연을 줄인다. 특징점
+            # 재사용 + 작은 LK 창으로 프레임당 비용을 낮춘다.
+            return .05
         if (self.source == "window" and getattr(self.detector, "has_lock", False)
                 and time.monotonic() - self._active_at >= 2.0):
             return 1.0

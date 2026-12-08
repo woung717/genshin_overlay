@@ -226,6 +226,28 @@ def test_neutral_band_close_requires_persistence():
 
 
 @requires
+def test_strong_open_score_opens_in_two_frames():
+    """고신뢰(0.795+) 점수 2프레임이면 기존 4프레임을 기다리지 않는다.
+
+    실캡처 3456px 지도 열림은 0.80~0.86으로 안정되고 월드 HUD 오탐은 0.6
+    미만이므로, 두 프레임 연속 고신뢰는 열림으로 확정해도 안전하다. 애매한
+    점수(0.78~0.795)는 기존 4프레임 계약을 유지한다.
+    """
+    det = MapUiDetector(TEMPLATES)
+    det._update_streaks(0.83)
+    assert not det.is_open  # 1프레임만으로는 열지 않는다
+    det._update_streaks(0.83)
+    assert det.is_open
+
+    slow = MapUiDetector(TEMPLATES)
+    for _ in range(3):
+        slow._update_streaks(0.79)  # open_score_required(0.78) 이상이지만 고신뢰 미만
+    assert not slow.is_open
+    slow._update_streaks(0.79)
+    assert slow.is_open  # 기존 open_frames_required(4) 경로
+
+
+@requires
 def test_lock_updates_only_when_map_confirmed_open():
     """닫힘(월드) 프레임의 단일 앵커 오탐은 스케일 잠금을 오염시키지 않는다."""
     det = MapUiDetector(TEMPLATES)
