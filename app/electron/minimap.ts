@@ -120,8 +120,6 @@ export function minimapCorrectionAccepted(lastSession: number, lastId: number, s
   return session !== lastSession || id > lastId;
 }
 
-export type MinimapCorrectionMode = 'full' | 'scale-only' | 'ignore';
-
 /**
  * 엔진 주기 체커가 보낸 배율·위치 보정을 현재 앵커에 적용한다.
  *
@@ -162,98 +160,6 @@ export function minimapCorrectionPose(
     track: { dx: 0, dy: 0 },
     scale: sNew,
   };
-}
-
-/** atlas 절대 앵커 후보의 최소 품질. 엔진 임계값과 맞춘다. */
-export const MINIMAP_ABSOLUTE_MIN_INLIERS = 32;
-export const MINIMAP_ABSOLUTE_MIN_SCORE = .55;
-export const MINIMAP_ABSOLUTE_MAX_ROTATION = Math.PI * 2 / 180;
-/** 위치 drift에서 상대 SIFT와 atlas 절대 매칭이 일치해야 하는 거리. */
-export const MINIMAP_ABSOLUTE_DRIFT_AGREE_PX = 8;
-/** 절대 앵커가 현재 배율과 같다고 볼 상대 오차. */
-export const MINIMAP_ABSOLUTE_SCALE_TOLERANCE = .03;
-
-/** atlas 직접 매칭으로 얻은 절대 앵커 후보의 앱 측 표현. */
-export interface MinimapAbsoluteAnchor {
-  mapId: number;
-  floor: number | null;
-  x: number;
-  y: number;
-  /** atlas px / capture px */
-  scale: number;
-  inliers: number;
-  score: number;
-  /** 라디안 */
-  rotation: number;
-  kind: 'drift' | 'bootstrap' | 'reanchor';
-  stable: boolean;
-}
-
-/** 절대 앵커 후보가 최소 품질을 넘는지 확인하고 atlas 앵커로 변환한다. */
-export function minimapAbsoluteAnchorPose(input: MinimapAbsoluteAnchor): MinimapAnchor | null {
-  if (!Number.isSafeInteger(input.mapId) || input.mapId <= 0) return null;
-  if (input.floor !== null && (!Number.isSafeInteger(input.floor) || input.floor <= 0)) return null;
-  if (!finite(input.x) || !finite(input.y) || !finite(input.scale) || input.scale <= 0) return null;
-  if (!Number.isSafeInteger(input.inliers) || input.inliers < 0) return null;
-  if (!finite(input.score) || !finite(input.rotation)) return null;
-  if (Math.abs(input.rotation) > MINIMAP_ABSOLUTE_MAX_ROTATION) return null;
-  if (input.inliers < MINIMAP_ABSOLUTE_MIN_INLIERS) return null;
-  if (input.score < MINIMAP_ABSOLUTE_MIN_SCORE) return null;
-  return { mapId: input.mapId, floor: input.floor, x: input.x, y: input.y };
-}
-
-/**
- * 배율 변화 없는 위치 보정에서 절대 atlas 후보를 채택할지 판단한다.
- *
- * 체커의 상대 SIFT 결과(`relative`)와 atlas 직접 매칭 결과가 8 atlas px
- * 안에서 일치해야 한다. 두 독립 측정이 같은 위치를 가리키므로 단발
- * 후보라도 안전하게 앵커를 교체할 수 있다. 불일치하면 기존 상대 보정을
- * 그대로 쓰게 null을 돌려준다.
- */
-export function minimapAbsoluteDriftAnchor(
-  anchor: MinimapAnchor,
-  scale: number,
-  relative: { anchor: MinimapAnchor } | null,
-  absolute: MinimapAbsoluteAnchor,
-  positionOnly: boolean,
-  tolerance = MINIMAP_ABSOLUTE_DRIFT_AGREE_PX,
-): MinimapAnchor | null {
-  if (!positionOnly || absolute.kind !== 'drift') return null;
-  if (!relative) return null;
-  if (absolute.mapId !== anchor.mapId || (absolute.floor ?? null) !== (anchor.floor ?? null)) return null;
-  if (!finite(scale) || scale <= 0 || !finite(absolute.scale) || absolute.scale <= 0) return null;
-  if (Math.abs(absolute.scale / scale - 1) > MINIMAP_ABSOLUTE_SCALE_TOLERANCE) return null;
-  const pose = minimapAbsoluteAnchorPose(absolute);
-  if (!pose) return null;
-  if (!finite(relative.anchor.x) || !finite(relative.anchor.y)) return null;
-  if (!finite(tolerance) || tolerance < 0) return null;
-  const distance = Math.hypot(pose.x - relative.anchor.x, pose.y - relative.anchor.y);
-  if (distance > tolerance) return null;
-  return pose;
-}
-
-/**
- * 엔진 보정 패킷을 현재 앵커 출처에 따라 어떻게 적용할지 결정한다.
- *
- * - manual: 사용자가 직접 잡은 위치는 건드리지 않는다. 배율만 바꾼다.
- * - player: 큰 지도 플레이어에서 막 잡은 기준은 위치가 정확하므로 배율 변경
- *   때는 위치를 보존한다. 하지만 배율 변화가 없는 위치 보정은 걸어다니며
- *   쌓인 LK drift를 바로잡는 것이므로 적용한다. (이 경로를 막으면 큰 지도
- *   자동 보정이 실패한 세션에서 마커가 계속 밀린다.)
- * - auto/center/알 수 없음: 배율과 위치를 함께 보정한다.
- */
-export function minimapCorrectionMode(
-  source: 'player' | 'center' | 'manual' | 'auto' | null | undefined,
-  scaleFactor: number,
-  positionCorrection = false,
-): MinimapCorrectionMode {
-  if (!finite(scaleFactor) || scaleFactor <= 0) return 'ignore';
-  const scaleChanged = Math.abs(scaleFactor - 1) > 1e-6;
-  if (source === 'manual') return scaleChanged ? 'scale-only' : 'ignore';
-  // player 기준도 위치 drift가 함께 계산된 보정이면 위치를 적용한다.
-  // 순수 줌(위치 보정 없음)일 때만 기존처럼 플레이어 위치를 보존한다.
-  if (source === 'player' && scaleChanged && !positionCorrection) return 'scale-only';
-  return 'full';
 }
 
 /** 미니맵 배율 레벨로 인정하는 확대 비율(1×/2×/3× 및 축소). */

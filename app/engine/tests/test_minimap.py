@@ -343,107 +343,6 @@ def test_scale_checker_detects_position_only_movement():
     assert payload["scale_factor"] == pytest.approx(1.0, abs=.02)
     assert payload["center_shift"][0] == pytest.approx(20, abs=2)
     assert payload["center_shift"][1] == pytest.approx(-6, abs=2)
-    assert payload["position_correction"] is True
-
-
-def test_scale_checker_does_not_correct_normal_movement():
-    """LK와 SIFT가 같은 이동을 보면 1.5초마다 재기준화할 필요가 없다."""
-    roi = _gray_roi()
-    clock = _Clock()
-    checker = MinimapScaleChecker(clock=clock)
-    checker.set_reference(roi, dx=0, dy=0, session=1, map_id=2, floor_id=None)
-    first = cv2.warpAffine(roi, np.float32([[1, 0, 5], [0, 1, 0]]), (200, 200), borderMode=cv2.BORDER_REFLECT)
-    clock.value += 2.0
-    assert checker.maybe_check(first, dx=5, dy=0, session=1, map_id=2, floor_id=None,
-                               trigger='periodic') is None
-    second = cv2.warpAffine(roi, np.float32([[1, 0, 10], [0, 1, 0]]), (200, 200), borderMode=cv2.BORDER_REFLECT)
-    clock.value += 2.0
-    assert checker.maybe_check(second, dx=10, dy=0, session=1, map_id=2, floor_id=None,
-                               trigger='periodic') is None
-    assert checker.last_result["corrected"] is False
-
-
-def test_scale_checker_accumulates_slow_position_drift():
-    """구간당 1px씩 숨은 LK 오차도 참조를 넘겨 누적해 보정한다."""
-    roi = _gray_roi()
-    clock = _Clock()
-    checker = MinimapScaleChecker(clock=clock)
-    checker.set_reference(roi, dx=0, dy=0, session=1, map_id=2, floor_id=None)
-    first = cv2.warpAffine(roi, np.float32([[1, 0, 2], [0, 1, 0]]), (200, 200), borderMode=cv2.BORDER_REFLECT)
-    clock.value += 2.0
-    # LK는 1px만 누적했지만 SIFT는 2px 이동을 봤다: 오차 1px는 아직 임계값 아래.
-    assert checker.maybe_check(first, dx=1, dy=0, session=1, map_id=2, floor_id=None,
-                               trigger='periodic') is None
-    assert checker.last_result["corrected"] is False
-    assert checker.last_result["drift"][0] == pytest.approx(1.0, abs=.15)
-    second = cv2.warpAffine(roi, np.float32([[1, 0, 4], [0, 1, 0]]), (200, 200), borderMode=cv2.BORDER_REFLECT)
-    clock.value += 2.0
-    # 두 번째 구간에서 누적 오차 2px → 이전 구간 오차까지 합친 3px 이동을 보정한다.
-    payload = checker.maybe_check(second, dx=2, dy=0, session=1, map_id=2, floor_id=None,
-                                  trigger='periodic')
-    assert payload is not None
-    assert payload["scale_factor"] == pytest.approx(1.0, abs=.01)
-    assert payload["center_shift"][0] == pytest.approx(3.0, abs=.2)
-    assert payload["reference_track"]["dx"] == pytest.approx(1.0, abs=.01)
-    assert checker.last_result["corrected"] is True
-
-
-def test_scale_checker_defers_then_applies_accumulated_drift():
-    """큰 지도 보정 중에는 기준만 유지하고, 끝난 뒤 누적 drift를 한 번에 보낸다."""
-    roi = _gray_roi()
-    moved = cv2.warpAffine(roi, np.float32([[1, 0, 20], [0, 1, -6]]), (200, 200), borderMode=cv2.BORDER_REFLECT)
-    clock = _Clock()
-    checker = MinimapScaleChecker(clock=clock)
-    checker.set_reference(roi, dx=0, dy=0, session=1, map_id=2, floor_id=None)
-    clock.value += 2.0
-    assert checker.maybe_check(moved, dx=0, dy=0, session=1, map_id=2, floor_id=None,
-                               trigger='periodic', defer=True) is None
-    assert checker.last_result["corrected"] is False
-    assert checker.last_result["deferred"] is True
-    assert checker.has_reference is True
-    clock.value += 2.0
-    payload = checker.maybe_check(moved, dx=0, dy=0, session=1, map_id=2, floor_id=None,
-                                  trigger='periodic')
-    assert payload is not None
-    assert payload["scale_factor"] == pytest.approx(1.0, abs=.01)
-    assert payload["center_shift"][0] == pytest.approx(20, abs=2)
-    assert payload["center_shift"][1] == pytest.approx(-6, abs=2)
-    assert payload["position_correction"] is True
-
-
-def test_scale_checker_accumulates_slow_scale_drift():
-    """참조를 매번 옮겨도 1.5초당 1%씩 변하는 완만한 줌을 놓치지 않는다."""
-    roi = _gray_roi()
-    clock = _Clock()
-    checker = MinimapScaleChecker(clock=clock)
-    checker.set_reference(roi, dx=0, dy=0, session=1, map_id=2, floor_id=None)
-    zoomed = _scale_roi(roi, 1.02)
-    clock.value += 2.0
-    assert checker.maybe_check(zoomed, dx=0, dy=0, session=1, map_id=2, floor_id=None,
-                               trigger='periodic') is None
-    assert checker.last_result["corrected"] is False
-    assert checker.last_result["pending_scale"] == pytest.approx(1.02, abs=.002)
-    zoomed_twice = _scale_roi(zoomed, 1.02)
-    clock.value += 2.0
-    payload = checker.maybe_check(zoomed_twice, dx=0, dy=0, session=1, map_id=2, floor_id=None,
-                                  trigger='periodic')
-    assert payload is not None
-    assert payload["scale_factor"] == pytest.approx(1.0404, abs=.003)
-
-
-def test_scale_checker_external_reference_resets_accumulators():
-    roi = _gray_roi()
-    clock = _Clock()
-    checker = MinimapScaleChecker(clock=clock)
-    checker.set_reference(roi, dx=0, dy=0, session=1, map_id=2, floor_id=None)
-    moved = cv2.warpAffine(roi, np.float32([[1, 0, 2], [0, 1, 0]]), (200, 200), borderMode=cv2.BORDER_REFLECT)
-    clock.value += 2.0
-    assert checker.maybe_check(moved, dx=1, dy=0, session=1, map_id=2, floor_id=None,
-                               trigger='periodic') is None
-    assert checker._drift[0] > 0
-    checker.set_reference(moved, dx=1, dy=0, session=1, map_id=2, floor_id=None)
-    assert checker._drift == [0.0, 0.0]
-    assert checker._pending_scale == 1.0
 
 
 def test_scale_checker_reports_a_synthetic_2x_zoom():
@@ -457,7 +356,6 @@ def test_scale_checker_reports_a_synthetic_2x_zoom():
     assert payload is not None
     assert payload["scale_factor"] == pytest.approx(2.0, abs=.03)
     assert abs(payload["center_shift"][0]) < 2 and abs(payload["center_shift"][1]) < 2
-    assert payload["position_correction"] is False
     assert payload["reference_track"] == {"dx": 0.0, "dy": 0.0}
 
 

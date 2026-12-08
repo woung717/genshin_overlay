@@ -132,10 +132,6 @@ export class EngineClient {
     this.command({ v: PROTOCOL_VERSION, type: 'app.set_layer', mode, floor_id, map_id });
   }
 
-  setMinimapAnchor(anchored: boolean, enabled = true, mapId: number | null = null, floorId: number | null = null): void {
-    this.command({ v: PROTOCOL_VERSION, type: 'app.minimap_anchor', anchored, enabled, map_id: mapId, floor_id: floorId });
-  }
-
   listWindows(): void {
     this.command({ v: PROTOCOL_VERSION, type: 'app.list_windows' });
   }

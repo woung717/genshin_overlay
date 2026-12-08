@@ -51,12 +51,7 @@ CHECK_MIN_INTERVAL_SECONDS = 0.75
 CHECK_MAX_REFERENCE_AGE_SECONDS = 5.0
 CHECK_RETRY_BACKOFF = (1.0, 2.0, 4.0, 5.0)
 CHECK_MIN_SCALE_EVENT = 0.03
-# 위치 보정은 '프레임 전체 이동량'이 아니라 'LK 누적 이동량과 SIFT 이동량의
-# 차이'가 이만큼 쌓였을 때 보낸다. 이동 중에는 LK와 SIFT가 같은 실제 이동을
-# 보므로 보정이 필요 없고, LK가 조금씩 과소/과대 누적하는 drift만 걸러진다.
-CHECK_MIN_POSITION_ERROR_PX = 1.25
-# 이전 이름(외부 참조 호환). 새 판정은 CHECK_MIN_POSITION_ERROR_PX를 쓴다.
-CHECK_MIN_POSITION_SHIFT_PX = CHECK_MIN_POSITION_ERROR_PX
+CHECK_MIN_POSITION_SHIFT_PX = 2.0
 CHECK_MAX_ROTATION = math.radians(2.0)
 CHECK_MAX_REPROJ = 1.5
 CHECK_MIN_SCALE = 0.25
@@ -618,12 +613,6 @@ class MinimapScaleChecker:
 
     실패는 조용히 무시하고 backoff한다. 저텍스처 지형에서도 기존 추적을
     깨뜨리지 않는 것이 우선이다.
-
-    위치 보정 판정은 `center_shift` 자체가 아니라 `center_shift - LK 이동량`
-    (추적 오차)으로 한다. 참조 프레임을 매 체크마다 현재로 옮기면 1.5초마다
-    1px씩 쌓이는 느린 drift가 임계값 아래로 숨어 영원히 보정되지 않는다.
-    그래서 오차를 `_drift`에 누적하고, 참조를 갱신해도 누적값은 유지한다.
-    배율도 같은 이유로 `_pending_scale`에 누적해 완만한 줌 변경을 놓치지 않는다.
     """
 
     def __init__(self, *, clock=time.monotonic) -> None:
@@ -637,12 +626,6 @@ class MinimapScaleChecker:
         self._next_id = 1
         self._sift = None
         self._orb = None
-        self._reset_accumulators()
-
-    def _reset_accumulators(self) -> None:
-        """마지막으로 적용한 보정 이후의 누적 추적 오차/배율 변화."""
-        self._drift = [0.0, 0.0]
-        self._pending_scale = 1.0
 
     @property
     def has_reference(self) -> bool:
@@ -660,7 +643,6 @@ class MinimapScaleChecker:
         self._failure_streak = 0
         self._next_check_at = 0.0
         self._last_check_at = -1e9
-        self._reset_accumulators()
 
     def set_reference(
         self,
@@ -672,15 +654,8 @@ class MinimapScaleChecker:
         map_id: int | None,
         floor_id: int | None,
         captured_at: int | float | None = None,
-        preserve_accumulators: bool = False,
     ) -> bool:
-        """현재 프레임을 다음 체크의 기준 프레임 R로 삼는다.
-
-        `preserve_accumulators`는 체크가 보정 없이 끝나 참조만 앞으로 옮길 때
-        쓴다. 느린 drift를 다음 구간까지 이어서 판정하기 위해서다. 세션/지도/
-        해상도 변경처럼 외부에서 기준을 새로 잡는 경우에는 기본값(False)으로
-        누적값을 버린다.
-        """
+        """현재 프레임을 다음 체크의 기준 프레임 R로 삼는다."""
         if gray is None or gray.size == 0 or min(gray.shape[:2]) < 40:
             return False
         self.reference = {
@@ -698,8 +673,6 @@ class MinimapScaleChecker:
         }
         self._failure_streak = 0
         self._next_check_at = self._clock() + CHECK_INTERVAL_SECONDS
-        if not preserve_accumulators:
-            self._reset_accumulators()
         return True
 
     def _sift_detector(self):
@@ -901,14 +874,8 @@ class MinimapScaleChecker:
         floor_id: int | None,
         captured_at: int | float | None = None,
         trigger: str = "periodic",
-        defer: bool = False,
     ) -> dict | None:
-        """주기/트리거 체크. 보정이 필요하면 payload를, 아니면 None을 돌려준다.
-
-        `defer=True`는 큰 지도 자동 보정이 dx/dy를 기준으로 위치를 검증하는
-        동안 쓴다. 체커는 기준/누적만 갱신하고 payload를 내보내지 않는다.
-        큰 지도 보정이 끝난 뒤 첫 체크에서 그동안 쌓인 drift를 한 번에 보정한다.
-        """
+        """주기/트리거 체크. 보정이 필요하면 payload를, 아니면 None을 돌려준다."""
         if gray is None or gray.size == 0:
             return None
         now = self._clock()
@@ -917,21 +884,15 @@ class MinimapScaleChecker:
             self.set_reference(gray, dx=dx, dy=dy, session=session,
                                map_id=map_id, floor_id=floor_id, captured_at=captured_at)
             return None
-        # 지도/층 scope는 양방향으로 비교한다. 지상(None)↔지하(양수) 전환도
-        # 기준 프레임을 새로 잡아야 이전 층에서 계산한 보정이 섞이지 않는다.
         if (ref["shape"] != gray.shape or ref["session"] != int(session)
-                or ref.get("map_id") != map_id
-                or (ref.get("floor_id") or None) != (floor_id or None)):
+                or (ref.get("map_id") is not None and map_id is not None and ref["map_id"] != map_id)
+                or (ref.get("floor_id") is not None and floor_id != ref.get("floor_id"))):
             self.set_reference(gray, dx=dx, dy=dy, session=session,
                                map_id=map_id, floor_id=floor_id, captured_at=captured_at)
             return None
         if now - self._last_check_at < CHECK_MIN_INTERVAL_SECONDS:
             return None
         if trigger != "fast_guard" and now < self._next_check_at:
-            return None
-        if defer and now < self._next_check_at:
-            # defer 중 fast guard가 매 프레임 반복되어도 SIFT를 1.5초보다
-            # 자주 돌리지 않는다. 기준/누적은 계속 유지한다.
             return None
         if (trigger == "fast_guard" and self._failure_streak > 0
                 and now < self._next_check_at
@@ -961,67 +922,19 @@ class MinimapScaleChecker:
             return None
         z = float(result["scale"])
         sx, sy = result["center_shift"]
-        # 참조 프레임 이후 LK가 누적한 이동량과 SIFT가 본 실제 지형 이동량의
-        # 차이가 추적 오차다. 순수 이동은 두 값이 같으므로 보정하지 않는다.
-        tracked_x = float(dx) - float(ref["dx"])
-        tracked_y = float(dy) - float(ref["dy"])
-        error_x = float(sx) - tracked_x
-        error_y = float(sy) - tracked_y
-        pending_scale = self._pending_scale * z
-        if not math.isfinite(pending_scale) or not (CHECK_MIN_SCALE <= pending_scale <= CHECK_MAX_SCALE):
-            # 누적 배율이 유효 범위를 벗어났다. 잘못된 참조/누적을 이어 가지 않는다.
+        scale_event = abs(z - 1.0) >= CHECK_MIN_SCALE_EVENT
+        position_event = math.hypot(sx, sy) >= CHECK_MIN_POSITION_SHIFT_PX
+        if not scale_event and not position_event:
+            # 보정할 것이 없으면 참조를 현재로 옮겨 다음 구간을 짧게 유지한다.
             self.set_reference(gray, dx=dx, dy=dy, session=session,
                                map_id=map_id, floor_id=floor_id, captured_at=captured_at)
-            self._remember({"ok": True, "corrected": False, "reason": "scale_out_of_range",
-                            **result, "trigger": trigger})
+            self._remember({"ok": True, "corrected": False, **result, "trigger": trigger})
             return None
-        drift_x = self._drift[0] + error_x
-        drift_y = self._drift[1] + error_y
-        scale_event = abs(pending_scale - 1.0) >= CHECK_MIN_SCALE_EVENT
-        position_event = math.hypot(drift_x, drift_y) >= CHECK_MIN_POSITION_ERROR_PX
-        if defer:
-            # 큰 지도 보정 중에는 dx/dy를 리셋하는 payload를 내보내지 않는다.
-            # 대신 기준을 현재로 옮기며 drift/배율 누적은 그대로 유지한다.
-            self._drift = [drift_x, drift_y]
-            self._pending_scale = pending_scale
-            self.set_reference(gray, dx=dx, dy=dy, session=session,
-                               map_id=map_id, floor_id=floor_id, captured_at=captured_at,
-                               preserve_accumulators=True)
-            self._remember({"ok": True, "corrected": False,
-                            "deferred": bool(scale_event or position_event),
-                            **result, "trigger": trigger,
-                            "drift": [round(drift_x, 3), round(drift_y, 3)],
-                            "pending_scale": round(pending_scale, 5)})
-            return None
-        if not scale_event and not position_event:
-            # 보정할 것이 없어도 참조만 앞으로 옮기고 누적 오차는 유지한다.
-            # 이렇게 해야 1.5초마다 1px씩 쌓이는 느린 drift도 임계값에 닿는다.
-            self._drift = [drift_x, drift_y]
-            self._pending_scale = pending_scale
-            self.set_reference(gray, dx=dx, dy=dy, session=session,
-                               map_id=map_id, floor_id=floor_id, captured_at=captured_at,
-                               preserve_accumulators=True)
-            self._remember({"ok": True, "corrected": False, **result, "trigger": trigger,
-                            "drift": [round(drift_x, 3), round(drift_y, 3)],
-                            "pending_scale": round(pending_scale, 5)})
-            return None
-        if scale_event:
-            # 이전 구간의 drift는 당시 capture 배율 기준이다. 새 배율로 환산해
-            # 현재 center_shift에 더하면 앱의 p_ref 오차까지 함께 보정된다.
-            factor = pending_scale
-            effective_x = float(sx) + self._drift[0] / pending_scale
-            effective_y = float(sy) + self._drift[1] / pending_scale
-        else:
-            # 앱 배율은 그대로 두고 누적 위치 오차만 적용한다.
-            factor = 1.0
-            effective_x = float(sx) + self._drift[0]
-            effective_y = float(sy) + self._drift[1]
         payload = {
             "id": self._next_id,
             "method": result["method"],
-            "scale_factor": round(factor, 5),
-            "center_shift": [round(effective_x, 3), round(effective_y, 3)],
-            "position_correction": bool(position_event),
+            "scale_factor": round(z, 5),
+            "center_shift": [round(sx, 3), round(sy, 3)],
             "reference_track": {"dx": round(float(ref["dx"]), 3), "dy": round(float(ref["dy"]), 3)},
             "reference_session": int(ref["session"]),
             "map_id": ref.get("map_id"),
@@ -1036,11 +949,6 @@ class MinimapScaleChecker:
         # 엔진은 곧 dx/dy를 0으로 리셋하므로 새 참조의 track도 0으로 둔다.
         self.set_reference(gray, dx=0.0, dy=0.0, session=session,
                            map_id=map_id, floor_id=floor_id, captured_at=captured_at)
-        if not scale_event:
-            # 위치만 보정했으므로 앱 배율과 실제 배율의 차이는 이어서 판정한다.
-            self._pending_scale = pending_scale
         self._remember({"ok": True, "corrected": True, **payload, "trigger": trigger,
-                        "drift": [round(effective_x - float(sx), 3),
-                                  round(effective_y - float(sy), 3)],
                         "reproj": result.get("reproj")})
         return payload

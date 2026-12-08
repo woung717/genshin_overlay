@@ -443,17 +443,12 @@ class VisibleMinimap:
         self.dx = 5.0
         self.dy = -3.0
         self.failures = 0
-        self.visible = True
-        self.lost = False
-        self.warmup = 0
         self.last_gray = np.zeros((100, 100), np.uint8)
-        self.last_crop_origin = (0, 0)
         self.rebased = []
         self.suspect = True
 
     def step(self, frame_bgr):
-        return {"visible": self.visible, "lost": self.lost, "warmup": self.warmup,
-                "dx": self.dx, "dy": self.dy,
+        return {"visible": True, "lost": False, "warmup": 0, "dx": self.dx, "dy": self.dy,
                 "reason": "테스트", "circle": {"x": 100., "y": 100., "radius": 50.}}
 
     def consume_scale_suspect(self):
@@ -478,44 +473,11 @@ class SpyScaleChecker:
         return self.payload
 
 
-class SpyAnchorFinder:
-    def __init__(self, *, drift=None, scheduled=None):
-        self.drift = drift
-        self.scheduled = scheduled
-        self.drift_calls = []
-        self.scheduled_calls = []
-        self.cleared = []
-        self.anchored = False
-        self.enabled = True
-        self.noted = 0
-
-    def clear(self, reason=""):
-        self.cleared.append(reason)
-
-    def set_anchored(self, anchored):
-        self.anchored = bool(anchored)
-
-    def set_enabled(self, enabled):
-        self.enabled = bool(enabled)
-
-    def note_anchor_applied(self):
-        self.noted += 1
-
-    def find_now(self, gray, **kwargs):
-        self.drift_calls.append(kwargs)
-        return self.drift
-
-    def maybe_find(self, gray, **kwargs):
-        self.scheduled_calls.append(kwargs)
-        return self.scheduled
-
-
 def minimap_engine(detector, *, map_open=False):
     e = idle_engine(detector)
     e.map_open = map_open
     e.minimap = VisibleMinimap()
     e.minimap_checker = SpyScaleChecker()
-    e.minimap_anchor_finder = SpyAnchorFinder()
     return e
 
 
@@ -536,67 +498,16 @@ def test_periodic_scale_check_is_suppressed_during_map_close_holds():
         e._worker.shutdown(wait=False, cancel_futures=True)
 
 
-def test_periodic_scale_check_defers_to_big_map_calibration():
+def test_periodic_scale_check_yields_to_big_map_calibration():
     spy = SpyDetector(map_open=False)
     e = minimap_engine(spy)
     try:
         e.minimap_calibrator.reference = {"map_id": 2}
         # 재시도 간격 안에서는 calibrate가 None을 돌려주고 기준을 유지한다.
         e.minimap_calibrator._last_attempt_at = time.monotonic()
-        packet = e._process([], None, False)
-        # 체커는 기준/누적을 유지한 채 defer 모드로만 호출된다. dx/dy를
-        # 리셋하는 보정 payload는 큰 지도 보정이 끝날 때까지 나가면 안 된다.
-        assert len(e.minimap_checker.calls) == 1
-        assert e.minimap_checker.calls[0]["defer"] is True
-        assert "correction" not in packet["minimap"]
-        # 큰 지도 보정이 우선이다. 절대 앵커 스캔도 defer 동안 쉬어야 한다.
-        assert e.minimap_anchor_finder.drift_calls == []
-        assert e.minimap_anchor_finder.scheduled_calls == []
-    finally:
-        e._worker.shutdown(wait=False, cancel_futures=True)
-
-
-def test_deferred_correction_never_resets_track_during_calibration():
-    spy = SpyDetector(map_open=False)
-    e = minimap_engine(spy)
-    e.minimap_checker = SpyScaleChecker({
-        "id": 7, "method": "sift", "scale_factor": 1.0, "center_shift": [5.0, 0.0],
-        "reference_track": {"dx": 0.0, "dy": 0.0}, "reference_session": 1,
-        "map_id": 2, "floor_id": None, "inliers": 40, "rotation": 0.0,
-        "score": .9, "captured_at": 1,
-    })
-    try:
-        e.minimap_calibrator.reference = {"map_id": 2}
-        e.minimap_calibrator._last_attempt_at = time.monotonic()
-        packet = e._process([], None, False)
-        assert e.minimap_checker.calls[0]["defer"] is True
-        assert "correction" not in packet["minimap"]
-        assert e.minimap.rebased == []
-        # 큰 지도 보정이 기준을 비우면 다음 프레임부터 정상 적용한다.
-        e.minimap_calibrator.clear()
-        e.minimap_checker.calls.clear()
-        packet = e._process([], None, False)
-        assert e.minimap_checker.calls[0]["defer"] is False
-        assert packet["minimap"]["correction"]["id"] == 7
-        assert e.minimap.rebased == [True]
-    finally:
-        e._worker.shutdown(wait=False, cancel_futures=True)
-
-
-def test_successful_big_map_calibration_resets_the_checker(monkeypatch):
-    spy = SpyDetector(map_open=False)
-    e = minimap_engine(spy)
-    try:
-        e.minimap_calibrator.reference = {"map_id": 2}
-        monkeypatch.setattr(
-            e.minimap_calibrator, "calibrate",
-            lambda *args, **kwargs: {"ok": True, "scale": 0.834, "map_id": 2,
-                                     "floor_id": None, "inliers": 50, "score": .7},
-        )
-        packet = e._process([], None, False)
-        assert "calibration_applied" in e.minimap_checker.cleared
-        assert packet["minimap"]["calibration"]["ok"] is True
+        e._process([], None, False)
         assert e.minimap_checker.calls == []
+        assert "calibration_priority" in e.minimap_checker.cleared
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)
 
@@ -629,119 +540,5 @@ def test_correction_packet_resets_track_and_rebases_tracker():
         assert packet["minimap"]["correction"]["id"] == 7
         assert packet["minimap"]["dx"] == 0.0 and packet["minimap"]["dy"] == 0.0
         assert e.minimap.rebased == [True]
-    finally:
-        e._worker.shutdown(wait=False, cancel_futures=True)
-
-
-def test_position_only_correction_also_asks_for_an_absolute_drift_candidate():
-    spy = SpyDetector(map_open=False)
-    e = minimap_engine(spy)
-    absolute = {
-        "method": "sift", "kind": "drift", "map_id": 2, "floor_id": None,
-        "x": 11634.7, "y": 8029.6, "scale": .463, "inliers": 52,
-        "score": .88, "rotation": .0006, "stable": False, "captured_at": 2,
-    }
-    e._app_anchor_known = True
-    e.minimap_anchor_finder = SpyAnchorFinder(drift=absolute)
-    e.minimap_anchor_finder.set_anchored(True)
-    e.minimap_checker = SpyScaleChecker({
-        "id": 8, "method": "sift", "scale_factor": 1.0, "center_shift": [1.0, -2.0],
-        "position_correction": True,
-        "reference_track": {"dx": 0.0, "dy": 0.0}, "reference_session": 1,
-        "map_id": 2, "floor_id": None, "inliers": 40, "rotation": 0.0,
-        "score": .9, "captured_at": 2,
-    })
-    try:
-        packet = e._process([], None, False)
-        assert packet["minimap"]["correction"]["id"] == 8
-        assert packet["minimap"]["absolute"] == absolute
-        assert len(e.minimap_anchor_finder.drift_calls) == 1
-        assert e.minimap_anchor_finder.scheduled_calls == []
-    finally:
-        e._worker.shutdown(wait=False, cancel_futures=True)
-
-
-def test_scale_change_correction_does_not_use_the_absolute_drift_path():
-    spy = SpyDetector(map_open=False)
-    e = minimap_engine(spy)
-    e.minimap_checker = SpyScaleChecker({
-        "id": 9, "method": "sift", "scale_factor": 2.0, "center_shift": [1.0, -2.0],
-        "position_correction": True,
-        "reference_track": {"dx": 0.0, "dy": 0.0}, "reference_session": 1,
-        "map_id": 2, "floor_id": None, "inliers": 40, "rotation": 0.0,
-        "score": .9, "captured_at": 3,
-    })
-    try:
-        packet = e._process([], None, False)
-        assert packet["minimap"]["correction"]["id"] == 9
-        assert "absolute" not in packet["minimap"]
-        assert e.minimap_anchor_finder.drift_calls == []
-    finally:
-        e._worker.shutdown(wait=False, cancel_futures=True)
-
-
-def test_stable_absolute_anchor_resets_track_and_rebases_tracker():
-    spy = SpyDetector(map_open=False)
-    e = minimap_engine(spy)
-    absolute = {
-        "method": "sift", "kind": "bootstrap", "map_id": 2, "floor_id": None,
-        "x": 11634.7, "y": 8029.6, "scale": .463, "inliers": 52,
-        "score": .88, "rotation": .0006, "stable": True, "captured_at": 4,
-    }
-    e.minimap_anchor_finder = SpyAnchorFinder(scheduled=absolute)
-    try:
-        packet = e._process([], None, False)
-        assert packet["minimap"]["absolute"] == absolute
-        assert packet["minimap"]["dx"] == 0.0 and packet["minimap"]["dy"] == 0.0
-        assert "absolute_anchor" in e.minimap_checker.cleared
-        assert e.minimap.rebased == [True]
-    finally:
-        e._worker.shutdown(wait=False, cancel_futures=True)
-
-
-def test_lost_tracking_recovers_from_a_stable_absolute_anchor():
-    spy = SpyDetector(map_open=False)
-    e = minimap_engine(spy)
-    e.minimap.lost = True
-    e.minimap.failures = 3
-    absolute = {
-        "method": "sift", "kind": "bootstrap", "map_id": 2, "floor_id": None,
-        "x": 11634.7, "y": 8029.6, "scale": .463, "inliers": 52,
-        "score": .88, "rotation": .0006, "stable": True, "captured_at": 5,
-    }
-    e.minimap_anchor_finder = SpyAnchorFinder(scheduled=absolute)
-    try:
-        packet = e._process([], None, False)
-        assert packet["minimap"]["lost"] is False
-        assert packet["minimap"]["absolute"] == absolute
-        assert packet["minimap"]["reason"] == "절대 앵커 복구"
-        assert packet["minimap"]["dx"] == 0.0 and packet["minimap"]["dy"] == 0.0
-        assert e.minimap.rebased == [True]
-        assert e.minimap.lost is False
-        assert "absolute_recovery" in e.minimap_checker.cleared
-        assert e.minimap_anchor_finder.anchored is False
-    finally:
-        e._worker.shutdown(wait=False, cancel_futures=True)
-
-
-def test_minimap_anchor_command_updates_the_finder():
-    spy = SpyDetector(map_open=False)
-    e = minimap_engine(spy)
-    try:
-        asyncio.run(e.handle_command({
-            "v": 2, "type": "app.minimap_anchor", "anchored": True,
-            "enabled": True, "map_id": 2, "floor_id": None,
-        }, None))
-        assert e._app_anchor_known is True
-        assert e.minimap_anchor_finder.anchored is True
-        assert (e._minimap_map_id, e._minimap_floor_id) == (2, None)
-        asyncio.run(e.handle_command({
-            "v": 2, "type": "app.minimap_anchor", "anchored": False,
-            "enabled": False, "map_id": None, "floor_id": None,
-        }, None))
-        assert e._app_anchor_known is False
-        assert e.minimap_anchor_finder.anchored is False
-        assert e.minimap_anchor_finder.enabled is False
-        assert (e._minimap_map_id, e._minimap_floor_id) == (None, None)
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)
