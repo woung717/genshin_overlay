@@ -52,7 +52,17 @@ CONFIRM_MAX_ATLAS_PX = 8.0
 CONFIRM_MAX_SCALE_RATIO = 0.02
 
 DEFAULT_MAX_ENTRIES = 256
+DEFAULT_MAX_BYTES = 64 * 1024 * 1024
 RATIO_TEST = 0.75
+
+# 추적 중 경로 키프레임 저장 간격. 정지 상태에서도 2초에 1회, 이동 중에는
+# atlas 80px마다 후보를 만든다. dedupe가 같은 장소 반복 저장을 막는다.
+TRACK_MIN_INTERVAL_SECONDS = 2.0
+TRACK_MIN_ATLAS_PX = 80.0
+
+# 절대 위치가 검증된 앵커 출처. manual은 사용자가 지정한 추정값이고 place는
+# 캐시 복원 결과이므로 경로 저장에 쓰지 않는다(자기 강화 방지).
+TRACK_WRITE_SOURCES = frozenset(("player", "center", "auto"))
 
 
 def _finite(value) -> bool:
@@ -164,9 +174,11 @@ class MinimapPlaceCache:
     비어 있으며, 캐시 매칭으로 복원한 앵커는 다시 쓰지 않는다(자기 강화 방지).
     """
 
-    def __init__(self, *, max_entries: int = DEFAULT_MAX_ENTRIES, clock=time.time) -> None:
+    def __init__(self, *, max_entries: int = DEFAULT_MAX_ENTRIES,
+                 max_bytes: int = DEFAULT_MAX_BYTES, clock=time.time) -> None:
         self.entries: list[PlaceKeyframe] = []
         self.max_entries = max(1, int(max_entries))
+        self.max_bytes = max(1, int(max_bytes))
         self._clock = clock
         self._sift = None
         self.last_reason = ""
@@ -220,12 +232,38 @@ class MinimapPlaceCache:
             return entry
         return None
 
+    @staticmethod
+    def _entry_bytes(entry: PlaceKeyframe) -> int:
+        points = len(entry.keypoints) if entry.keypoints is not None else 0
+        descriptors = len(entry.descriptors) if entry.descriptors is not None else 0
+        return points * 8 + descriptors * 128 * 4 + 2048
+
     def _prune(self) -> None:
-        if len(self.entries) <= self.max_entries:
+        if not self.entries:
             return
-        self.entries.sort(key=lambda e: (e.last_used_at, e.created_at))
-        del self.entries[:len(self.entries) - self.max_entries]
+        changed = False
+        if len(self.entries) > self.max_entries:
+            self.entries.sort(key=lambda e: (e.last_used_at, e.created_at))
+            del self.entries[:len(self.entries) - self.max_entries]
+            changed = True
+        total = sum(self._entry_bytes(entry) for entry in self.entries)
+        if total > self.max_bytes:
+            self.entries.sort(key=lambda e: (e.last_used_at, e.created_at))
+            while len(self.entries) > 1 and total > self.max_bytes:
+                removed = self.entries.pop(0)
+                total -= self._entry_bytes(removed)
+                changed = True
+        if changed:
+            self._index_dirty = True
+
+    def replace_entries(self, entries) -> None:
+        """디스크에서 읽은 키프레임으로 세션 캐시를 교체한다."""
+        self.entries = list(entries)
+        self._prune()
         self._index_dirty = True
+        self._flann = None
+        self._desc_entry = np.empty(0, np.int32)
+        self._desc_local = np.empty(0, np.int32)
 
     def add_crop(
         self,
@@ -252,11 +290,18 @@ class MinimapPlaceCache:
             return None
         if not _finite(center_atlas[0]) or not _finite(center_atlas[1]):
             return None
-        if not _finite(inliers) or int(inliers) < ADD_MIN_INLIERS:
-            return None
-        if not _finite(score) or float(score) < ADD_MIN_SCORE:
-            return None
-        if not _finite(rotation) or abs(float(rotation)) > ADD_MAX_ROTATION:
+        source = str(source)
+        # tracking 키프레임은 큰 지도 보정 inliers/score가 없다. 대신 호출부가
+        # 추적이 정상(lost/warmup 아님)일 때만 넘긴다. 나머지 경로는 기존
+        # 절대 위치 품질 게이트를 그대로 적용한다.
+        if source != "tracking":
+            if not _finite(inliers) or int(inliers) < ADD_MIN_INLIERS:
+                return None
+            if not _finite(score) or float(score) < ADD_MIN_SCORE:
+                return None
+            if not _finite(rotation) or abs(float(rotation)) > ADD_MAX_ROTATION:
+                return None
+        elif not _finite(rotation) or abs(float(rotation)) > ADD_MAX_ROTATION:
             return None
         gray = _square(_prepare_gray(crop))
         if gray is None:
@@ -279,6 +324,9 @@ class MinimapPlaceCache:
         )
         if existing is not None:
             existing.last_used_at = now
+            # 검증된 보정 키프레임을 추적 키프레임이 덮지 않는다.
+            if source == "tracking" and existing.source != "tracking":
+                return None
             better = (int(inliers) >= existing.inliers + 6 and float(score) >= existing.score - 0.02)
             if not better:
                 return None

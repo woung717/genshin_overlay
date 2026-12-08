@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import math
 import sys
 import pathlib
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -200,6 +203,200 @@ def test_place_ack_resets_lost_tracking_baseline():
         _close(engine)
 
 
+def test_tracking_path_writes_keyframes_with_interval_and_dedupe():
+    texture = _texture()
+    engine = _engine_with_cache(texture)
+    try:
+        engine._minimap_anchor = {
+            "x": 1000.0, "y": 2000.0, "scale": 0.833, "map_id": 2,
+            "floor_id": None, "source": "auto", "scale_verified": True,
+            "dx": 0.0, "dy": 0.0, "session": 5,
+        }
+        engine._minimap_anchor_track_valid = True
+        mm = {"visible": True, "lost": False, "warmup": 0}
+        entry = engine._maybe_add_minimap_place_from_tracking(
+            mm, capture_width=1920, now=100.0,
+        )
+        assert entry is not None and entry.source == "tracking"
+        assert entry.atlas_x == 1000.0 and entry.atlas_y == 2000.0
+        # 2초/80 atlas px 이내는 SIFT를 다시 돌리지 않는다.
+        assert engine._maybe_add_minimap_place_from_tracking(
+            mm, capture_width=1920, now=101.0,
+        ) is None
+        # 같은 장소에서 시간이 지나도 dedupe되어 새 항목이 생기지 않는다.
+        assert engine._maybe_add_minimap_place_from_tracking(
+            mm, capture_width=1920, now=103.0,
+        ) is None
+        assert len(engine.minimap_places.entries) == 1
+        # 80 atlas px 이상 이동하면 경로 키프레임 후보를 만든다.
+        engine.minimap.dx = -200.0
+        moved = engine._maybe_add_minimap_place_from_tracking(
+            mm, capture_width=1920, now=103.1,
+        )
+        assert moved is not None
+        assert moved.atlas_x == 1000.0 + 200.0 * 0.833
+        assert len(engine.minimap_places.entries) == 2
+    finally:
+        _close(engine)
+
+
+def test_tracking_path_skips_manual_place_and_unverified_scale():
+    texture = _texture()
+    engine = _engine_with_cache(texture)
+    try:
+        mm = {"visible": True, "lost": False, "warmup": 0}
+        base = {
+            "x": 1000.0, "y": 2000.0, "scale": 0.833, "map_id": 2,
+            "floor_id": None, "dx": 0.0, "dy": 0.0, "session": 5,
+            "scale_verified": True,
+        }
+        for source, verified in (("manual", True), ("place", True), ("auto", False)):
+            engine._minimap_anchor = {**base, "source": source, "scale_verified": verified}
+            engine._minimap_anchor_track_valid = True
+            assert engine._maybe_add_minimap_place_from_tracking(
+                mm, capture_width=1920, now=100.0,
+            ) is None
+        assert engine.minimap_places.entries == []
+    finally:
+        _close(engine)
+
+
+def test_map_anchor_writes_last_world_frame_before_map_open():
+    texture = _texture()
+    engine = _engine_with_cache(texture)
+    try:
+        engine.frame_size = [1920, 1080]
+        engine._minimap_close_guard = {"gray": texture}
+        entry = engine._add_minimap_place_from_map_anchor({
+            "x": 1200.0, "y": 2200.0, "scale": 0.833, "map_id": 2,
+            "floor_id": None, "source": "player", "scale_verified": True,
+        })
+        assert entry is not None
+        assert entry.atlas_x == 1200.0 and entry.atlas_y == 2200.0
+        assert entry.source == "tracking"
+    finally:
+        _close(engine)
+
+
+def test_unattached_app_can_restore_from_cache_without_lost(tmp_path):
+    texture = _texture()
+    engine = _engine_with_cache(texture)
+    try:
+        entry = engine.minimap_places.add_crop(
+            texture, center_atlas=(1000.0, 2000.0), scale=0.833, capture_width=1920,
+            map_id=2, floor_id=None, source="calibration",
+            inliers=74, score=0.87, rotation=0.0004,
+        )
+        assert entry is not None
+        engine._minimap_anchor_known = True
+        engine._minimap_anchor = None
+        mm = {"visible": True, "lost": False, "warmup": 0}
+        assert engine._minimap_place_poll(mm, 1, capture_width=1920, now=100.0) is None
+        assert engine._minimap_place_candidate is not None
+        place = engine._minimap_place_poll(mm, 1, capture_width=1920, now=100.7)
+        assert place is not None and place["cache_id"] == entry.id
+    finally:
+        _close(engine)
+
+
+def test_enable_toggle_loads_and_clears_the_disk_cache(tmp_path):
+    from minimap_place_store import MinimapPlaceStore
+
+    texture = _texture()
+    seed = MinimapPlaceCache()
+    entry = seed.add_crop(
+        texture, center_atlas=(1000.0, 2000.0), scale=0.833, capture_width=1920,
+        map_id=2, floor_id=None, source="calibration",
+        inliers=74, score=0.87, rotation=0.0004,
+    )
+    assert entry is not None
+    store = MinimapPlaceStore(tmp_path, "stamp-test")
+    assert store.save(seed.entries, data_ids=(entry.id,))
+
+    engine = Engine()
+    try:
+        engine._minimap_place_stamp = "stamp-test"
+        engine._minimap_place_dir = str(tmp_path)
+        engine.minimap_places_store = MinimapPlaceStore(tmp_path, "stamp-test")
+        engine._minimap_place_enabled = False
+        engine._set_minimap_place_enabled(True)
+        assert engine._minimap_place_loaded is True
+        assert [item.id for item in engine.minimap_places.entries] == [entry.id]
+        engine._set_minimap_place_enabled(False)
+        assert engine.minimap_places.entries == []
+        assert engine._minimap_place_loaded is False
+    finally:
+        _close(engine)
+
+
+def test_anchor_command_records_tracking_baseline_for_path_writes():
+    engine = _engine_with_cache(_texture())
+    try:
+        engine.minimap.dx, engine.minimap.dy = 12.0, -4.0
+        asyncio.run(engine.handle_command({
+            "v": 2, "type": "app.minimap_anchor", "anchored": True,
+            "enabled": True, "map_id": 2, "floor_id": None,
+            "x": 1000.0, "y": 2000.0, "scale": 0.833,
+            "scale_verified": True, "source": "auto",
+        }, None))
+        anchor = engine._minimap_anchor
+        assert anchor is not None
+        assert anchor["dx"] == 12.0 and anchor["dy"] == -4.0
+        assert anchor["session"] == engine.minimap.session
+        assert anchor["scale_verified"] is True
+        assert engine._minimap_anchor_track_valid is True
+        assert engine._minimap_anchor_player() == (1000.0, 2000.0)
+        engine.minimap.dx += 100.0
+        assert abs(engine._minimap_anchor_player()[0] - (1000.0 - 100.0 * 0.833)) < 1e-9
+    finally:
+        _close(engine)
+
+
+def test_configure_loads_the_disk_cache_for_the_current_atlas_stamp(tmp_path):
+    from minimap_place_store import MinimapPlaceStore
+
+    base = pathlib.Path(__file__).resolve().parents[2] / "game-data"
+    stamp = np.array([7, 8, 9], np.uint8)
+    index = tmp_path / "map.npz"
+    np.savez(
+        index,
+        stamp=stamp,
+        pts=np.float32([[10000.0, 4500.0], [10010.0, 4510.0]]),
+        des=np.random.default_rng(3).random((2, 128), dtype=np.float32),
+    )
+    catalog = tmp_path / "regions.json"
+    catalog.write_text(json.dumps({"regions": []}), encoding="utf-8")
+    stamp_hash = hashlib.sha1(stamp.tobytes()).hexdigest()
+
+    texture = _texture()
+    seed = MinimapPlaceCache()
+    entry = seed.add_crop(
+        texture, center_atlas=(1000.0, 2000.0), scale=0.833, capture_width=1920,
+        map_id=2, floor_id=None, source="calibration",
+        inliers=74, score=0.87, rotation=0.0004,
+    )
+    assert entry is not None
+    places = tmp_path / "places"
+    assert MinimapPlaceStore(places, stamp_hash).save(seed.entries, data_ids=(entry.id,))
+
+    engine = Engine(capture_factory=lambda _: SimpleNamespace(close=lambda: None))
+    try:
+        engine._configure({
+            "template_dir": str(base / "templates"),
+            "index_paths": {"map": str(index)},
+            "map_regions_path": str(catalog),
+            "minimap_place_cache": True,
+            "minimap_place_dir": str(places),
+        })
+        assert engine._minimap_place_stamp == stamp_hash
+        assert engine._minimap_place_loaded is True
+        assert [item.id for item in engine.minimap_places.entries] == [entry.id]
+    finally:
+        if engine.matcher:
+            engine.matcher.close()
+        _close(engine)
+
+
 def test_place_ack_rejects_invalid_state_without_mutating_tracking():
     engine = _engine_with_cache(_texture())
     try:
@@ -210,6 +407,7 @@ def test_place_ack_rejects_invalid_state_without_mutating_tracking():
             {"anchored": True, "x": 1.0, "y": 1.0, "scale": 0.0, "map_id": 2},
             {"anchored": False, "enabled": "yes"},
             {"anchored": True, "x": 1.0, "y": 1.0, "scale": 1.0, "source": "hack"},
+            {"anchored": True, "x": 1.0, "y": 1.0, "scale": 1.0, "scale_verified": "yes"},
         ):
             try:
                 asyncio.run(engine.handle_command({

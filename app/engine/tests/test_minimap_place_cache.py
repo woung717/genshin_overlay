@@ -167,6 +167,51 @@ def test_lru_prunes_oldest_entries():
     assert (1000, 1000) not in centers
 
 
+def test_tracking_keyframe_skips_absolute_quality_gates():
+    cache = MinimapPlaceCache()
+    entry = _add(cache, _texture(), source="tracking", inliers=0, score=0.0, rotation=0.0)
+    assert entry is not None
+    assert entry.source == "tracking"
+    # 추적 키프레임은 같은 장소의 보정 키프레임을 덮지 않는다.
+    calibration = _add(cache, _texture(), x=1002.0, y=2001.0)
+    assert calibration is not None
+    assert len(cache.entries) == 1
+    assert cache.entries[0].source == "calibration"
+    assert _add(cache, _texture(), source="tracking", inliers=0, score=0.0, rotation=0.0) is None
+
+
+def test_calibration_keyframe_replaces_tracking_at_same_place():
+    cache = MinimapPlaceCache()
+    assert _add(cache, _texture(), source="tracking", inliers=0, score=0.0, rotation=0.0) is not None
+    calibration = _add(cache, _texture(), x=1001.0, y=1999.0)
+    assert calibration is not None
+    assert calibration.source == "calibration"
+    assert len(cache.entries) == 1
+
+
+def test_max_bytes_prunes_oldest_entries():
+    clock = {"now": 1.0}
+    cache = MinimapPlaceCache(max_entries=10, max_bytes=350_000, clock=lambda: clock["now"])
+    _add(cache, _texture(1), x=1000.0, y=1000.0)
+    clock["now"] = 2.0
+    _add(cache, _texture(2), x=3000.0, y=3000.0)
+    clock["now"] = 3.0
+    _add(cache, _texture(3), x=5000.0, y=5000.0)
+    assert len(cache.entries) < 3
+    assert all(cache._entry_bytes(entry) <= cache.max_bytes for entry in cache.entries)
+
+
+def test_replace_entries_drops_stale_index():
+    cache = MinimapPlaceCache()
+    entry = _add(cache, _texture())
+    assert cache.match(_texture(), map_id=2, capture_width=1920) is not None
+    cache.replace_entries([])
+    assert cache.match(_texture(), map_id=2, capture_width=1920) is None
+    assert cache.last_reason == "no_entries"
+    replaced = _add(cache, _texture(), source="tracking", inliers=0, score=0.0, rotation=0.0)
+    assert replaced is not None and replaced.id != entry.id
+
+
 def test_add_rejects_failed_quality_gates():
     texture = _texture()
     cache = MinimapPlaceCache()

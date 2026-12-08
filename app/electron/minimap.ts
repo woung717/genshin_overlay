@@ -109,6 +109,23 @@ export function minimapStoredScale(
 }
 
 /**
+ * 현재 앵커의 배율을 엔진 추적 경로 키프레임에 써도 되는지 판단한다.
+ * 자동 보정/장소 캐시가 만든 배율이거나, 지도/층별 저장값이 있으면 검증된
+ * 절대 배율이다. 저장값 없는 기본 1.0은 절대 배율이 아니므로 경로 저장에
+ * 쓰면 잘못된 atlas 위치를 캐시에 남길 수 있다.
+ */
+export function minimapScaleVerified(
+  source: 'player' | 'center' | 'manual' | 'auto' | 'place' | null | undefined,
+  scaleByMap: Readonly<Record<string, number>>,
+  mapId: number | null | undefined,
+  floor: number | null | undefined,
+): boolean {
+  if (source === 'auto' || source === 'place') return true;
+  if (mapId === null || mapId === undefined || !Number.isSafeInteger(mapId) || mapId <= 0) return false;
+  return minimapStoredScale(scaleByMap, mapId, floor) !== null;
+}
+
+/**
  * 동적 보정 id가 아직 적용되지 않은 것인지 판단한다. 엔진은 미니맵 세션
  * 안에서 id를 단조 증가시키므로, 세션이 같으면 더 큰 id만 받는다. 새 세션은
  * id 공간이 다시 시작하므로 세션 변경 시 허용한다.

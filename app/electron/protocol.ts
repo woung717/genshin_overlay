@@ -193,6 +193,8 @@ export interface MinimapAnchorCommand {
   x?: number;
   y?: number;
   scale?: number;
+  /** 이 배율이 큰 지도 자동 보정/저장값으로 검증됐는지. */
+  scale_verified?: boolean;
   source?: 'player' | 'center' | 'manual' | 'auto' | 'place';
 }
 
@@ -230,6 +232,17 @@ export interface StatusMessage {
   state: 'starting' | 'idle' | 'capturing' | 'primary_ok' | 'tracking' | 'map_open_no_position' | 'failed';
   detail: string;
   fps: number;
+  /** 장소 캐시 진단(엔진 로그/개발 상태 표시용). */
+  minimap_place?: MinimapPlaceStats;
+}
+
+export interface MinimapPlaceStats {
+  entries: number;
+  lookups: number;
+  hits: number;
+  restores: number;
+  last_reason?: string;
+  disk?: boolean;
 }
 
 export interface ErrorMessage {
@@ -305,8 +318,10 @@ export interface ConfigureCommand {
     window_hint?: string;
     map_regions_path?: string;
     capture_excludes_overlay?: boolean;
-    /** 검증된 미니맵 장소 키프레임 캐시(Phase 1: 세션 메모리) 사용 여부. */
+    /** 검증된 미니맵 장소 키프레임 캐시 사용 여부. */
     minimap_place_cache?: boolean;
+    /** 장소 캐시 디스크 경로(앱 데이터 디렉터리 하위). */
+    minimap_place_dir?: string;
     tracker: { open_frames: number; close_frames: number; open_score: number; close_score: number; max_fps_when_idle: number };
   };
 }

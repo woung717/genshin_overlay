@@ -35,10 +35,10 @@ import { SpatialCache } from './spatial-cache';
 import {gameHudExclusions,markerVisible,panelExclusionFromCapture,type Exclusion} from './marker-visibility';
 import {regionLabelEnabled,setRegionLabels} from './region-filters';
 import {MarkerZoomSizer,markerMetrics,minimapMarkerMetrics} from './marker-sizing';
-import {anchorFromMinimapCalibration,calibrationPlayer,centerAnchorAgrees,insideMinimapCircle,minimapCircleToDip,minimapCloseVerificationPose,minimapCorrectionAccepted,minimapCorrectionPose,minimapMarkerShift,minimapPlaceAccepted,minimapPlacePose,minimapPose,minimapScaleFromReference,minimapScaleKey,minimapScaleToReference,minimapStoredScale,playerFromMinimapTrack,rebaseMinimapAnchor,rescaleMinimapCircle,rescaleMinimapTrack,snapMinimapScaleFactor,type MinimapAnchor,type MinimapCircle,type MinimapPlace,type MinimapTrack} from './minimap';
+import {anchorFromMinimapCalibration,calibrationPlayer,centerAnchorAgrees,insideMinimapCircle,minimapCircleToDip,minimapCloseVerificationPose,minimapCorrectionAccepted,minimapCorrectionPose,minimapMarkerShift,minimapPlaceAccepted,minimapPlacePose,minimapPose,minimapScaleFromReference,minimapScaleVerified,minimapScaleKey,minimapScaleToReference,minimapStoredScale,playerFromMinimapTrack,rebaseMinimapAnchor,rescaleMinimapCircle,rescaleMinimapTrack,snapMinimapScaleFactor,type MinimapAnchor,type MinimapCircle,type MinimapPlace,type MinimapTrack} from './minimap';
 import {overlayWindowOptions,protectOverlayActivation,shouldRaiseSettingsOnActivation} from './overlay-window';
 import {installNativeHost} from './portable-extension';
-import { PROTOCOL_VERSION, BRIDGE_PONG, type EngineMessage, type EngineCommand, type GameWindowMessage, type LocationMessage, type DetectionMessage, type MinimapMessage, type MinimapCorrectionMessage, type MinimapCloseVerificationMessage, type MinimapPlaceMessage, type MinimapAnchorCommand, type HoyolabFocusResponse } from './protocol';
+import { PROTOCOL_VERSION, BRIDGE_PONG, type EngineMessage, type EngineCommand, type GameWindowMessage, type LocationMessage, type DetectionMessage, type MinimapMessage, type MinimapCorrectionMessage, type MinimapCloseVerificationMessage, type MinimapPlaceMessage, type MinimapAnchorCommand, type MinimapPlaceStats, type HoyolabFocusResponse } from './protocol';
 import { startBridgeHeartbeat } from './bridge-heartbeat';
 
 const APP_ROOT = path.resolve(__dirname, '..', '..'); // dist/main → app
@@ -129,6 +129,9 @@ let minimapCircleCapture: MinimapCircle | null = null;
 let minimapCircleDip: MinimapCircle | null = null;
 let minimapVisible = false;
 let minimapLost = false;
+/** 엔진이 보고한 장소 캐시 진단(설정 창 표시용). */
+let minimapPlaceStats: MinimapPlaceStats | null = null;
+let minimapPlaceStatsSignature = '';
 /** 엔진 추적 세션. 캡처 재개 등으로 dx·dy 기준이 0으로 돌아가면 앵커를 재기준화한다. */
 let minimapSession = -1;
 /** 세션이 먼저 바뀌고 미니맵이 아직 숨겨져 있을 때(지도 닫힘 쿨다운) 재기준화를 보류한다. */
@@ -682,6 +685,7 @@ function currentEngineConfig() {
     window_hint: windowTitleHint,
     capture_excludes_overlay: process.platform === 'win32',
     minimap_place_cache: minimapSettings().placeCache,
+    minimap_place_dir: path.join(userDataDir, 'minimap-places'),
     map_regions_path: path.join(APP_ROOT, 'engine', 'map_regions.json'),
     // 0.72는 월드 HUD의 닫기·기어 아이콘 부분 일치(실측 0.72~0.782)까지
     // 지도 열림으로 확정해, 캐릭터 이동 중 마커가 반복해서 숨겨졌다.
@@ -713,6 +717,14 @@ function onEngineMessage(msg: EngineMessage): void {
       if (selectionState === 'pending' && (msg.state === 'primary_ok' || msg.state === 'failed')) {
         selectionState = msg.state === 'primary_ok' ? 'confirmed' : 'failed';
         if (selectionTimer) clearTimeout(selectionTimer);
+      }
+      if (msg.minimap_place) {
+        const signature = JSON.stringify(msg.minimap_place);
+        if (signature !== minimapPlaceStatsSignature) {
+          minimapPlaceStatsSignature = signature;
+          minimapPlaceStats = msg.minimap_place;
+          broadcastMinimapState();
+        }
       }
       broadcast('engine:status', { state: engineState, detail: engineDetail, fps: msg.fps });
       break;
@@ -839,10 +851,17 @@ function notifyEngineMinimapAnchor(
   const mapId = minimapAnchor?.mapId ?? currentMapId ?? manualMapId ?? null;
   const floor = minimapAnchor ? minimapAnchor.floor ?? null : (mapOpen ? lastFloor : null);
   const scale = anchored ? minimapScaleFor(mapId, floor) : undefined;
+  // 자동 보정/장소 캐시 배율이거나 지도별 저장값이 있으면 엔진이 추적 경로를
+  // 키프레임으로 저장해도 되는 배율이다. 저장값 없는 기본 1.0은 절대 배율이
+  // 아니므로 경로 저장에 쓰지 않는다.
+  const scaleVerified = Boolean(anchored) && minimapScaleVerified(
+    minimapAnchorSource, settings.scaleByMap,
+    minimapAnchor?.mapId ?? null, minimapAnchor?.floor ?? floor,
+  );
   const signature = JSON.stringify([
     settings.placeCache, anchored, mapId, floor,
     player?.x ?? null, player?.y ?? null, scale ?? null,
-    source ?? null, minimapLost,
+    scaleVerified, source ?? null, minimapLost,
   ]);
   const now = Date.now();
   if (!force && signature === minimapAnchorSyncSignature && now - minimapAnchorSyncAt < 5000) return;
@@ -858,6 +877,7 @@ function notifyEngineMinimapAnchor(
     snapshot.x = player.x;
     snapshot.y = player.y;
     snapshot.scale = scale;
+    snapshot.scale_verified = scaleVerified;
   }
   if (source) snapshot.source = source;
   client.setMinimapAnchor(snapshot);
@@ -1004,6 +1024,7 @@ function minimapStatePayload(): Record<string, unknown> {
     auto: minimapSettings().auto,
     dynamicScale: minimapSettings().dynamicScale,
     placeCache: minimapSettings().placeCache,
+    place_cache: minimapPlaceStats,
     calibration: minimapAutoStatus,
     active: minimapDataActive(),
     anchored: minimapAnchor !== null,
@@ -1061,6 +1082,8 @@ function resetMinimapState(): void {
   minimapCircleDip = null;
   minimapVisible = false;
   minimapLost = false;
+  minimapPlaceStats = null;
+  minimapPlaceStatsSignature = '';
   minimapSession = -1;
   minimapRebasePending = null;
   minimapCorrectionSession = -1;

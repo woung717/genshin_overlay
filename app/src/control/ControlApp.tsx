@@ -84,6 +84,7 @@ function MinimapSection(): React.ReactElement {
   const [scale, setScale] = useState(minimap.scale || 1);
   const [enabled, setEnabled] = useState(minimap.enabled);
   const [auto, setAuto] = useState(minimap.auto !== false);
+  const [placeCache, setPlaceCache] = useState(minimap.placeCache === true);
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -91,13 +92,14 @@ function MinimapSection(): React.ReactElement {
   useEffect(() => {
     setEnabled(minimap.enabled);
     setAuto(minimap.auto !== false);
+    setPlaceCache(minimap.placeCache === true);
     // 서버가 확정한 값으로 맞춘다. 드래그 중에는 같은 값이 돌아오므로 튀지 않는다.
     if (Number.isFinite(minimap.scale) && minimap.scale > 0) setScale(minimap.scale);
-  }, [minimap.enabled, minimap.auto, minimap.scale, minimap.anchor_map_id, minimap.anchor_floor]);
+  }, [minimap.enabled, minimap.auto, minimap.placeCache, minimap.scale, minimap.anchor_map_id, minimap.anchor_floor]);
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
-  const save = async (patch: { enabled?: boolean; auto?: boolean; scale?: number }, label: string): Promise<void> => {
+  const save = async (patch: { enabled?: boolean; auto?: boolean; placeCache?: boolean; scale?: number }, label: string): Promise<void> => {
     setFailed(false);
     try {
       const r = await bridge.invoke<{ ok?: boolean; error?: string }>('minimap:settings', patch);
@@ -141,6 +143,10 @@ function MinimapSection(): React.ReactElement {
     : minimap.tracking ? '추적 중'
     : minimap.anchored ? '기준 있음 · 미니맵 대기'
     : '기준 없음 · 큰 지도를 한 번 열어 주세요';
+  const stats = minimap.place_cache;
+  const cacheStatus = !placeCache ? '장소 캐시 꺼짐'
+    : stats ? `장소 캐시 ${stats.entries}곳 · 복구 ${stats.restores}회`
+    : '장소 캐시 준비 중';
 
   return (
     <section style={{ padding: 16, border: '1px solid #6f8f84', borderRadius: 10, background: '#171e27', marginBottom: 20 }}>
@@ -161,8 +167,16 @@ function MinimapSection(): React.ReactElement {
         />
         큰 지도 이미지로 배율·기준 자동 보정
       </label>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, marginTop: 6 }}>
+        <input
+          type="checkbox"
+          checked={placeCache}
+          onChange={(e) => { const value = e.target.checked; setPlaceCache(value); void save({ placeCache: value }, value ? '장소 캐시 복구를 켰습니다.' : '장소 캐시 복구를 껐습니다.'); }}
+        />
+        검증된 장소 캐시로 추적이 끊긴 마커 복구
+      </label>
       <p style={{ fontSize: 12, color: failed || calibration?.state === 'failed' ? '#ff9d9d' : '#9fb0a9', margin: '8px 0' }}>
-        {status}{minimap.anchor_floor ? ` · 층 ${minimap.anchor_floor}` : ''} · {autoStatus} · 표시 중인 마커 {minimap.visible_markers ?? 0}개
+        {status}{minimap.anchor_floor ? ` · 층 ${minimap.anchor_floor}` : ''} · {autoStatus} · {cacheStatus} · 표시 중인 마커 {minimap.visible_markers ?? 0}개
       </p>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, flexWrap: 'wrap' }}>
         <span>미니맵 배율</span>
@@ -201,6 +215,8 @@ function MinimapSection(): React.ReactElement {
         지상과 지하층은 배율을 따로 저장하므로 같은 지도라도 층이 다르면 그 층에 맞는 배율을 씁니다.
         자동 보정이 실패하면 마지막 배율을 그대로 쓰며, 위 슬라이더로 직접 맞출 수 있습니다.
         마커가 중앙에 너무 모이면 배율을 낮추고 바깥으로 퍼지면 높입니다.
+        장소 캐시는 큰 지도로 한 번 검증한 장소를 기억해, 텔레포트 후 돌아오거나 앱을 다시 켰을 때
+        큰 지도 없이 마커를 복구합니다. 캐시에 없는 장소에서는 잘못된 위치를 표시하지 않고 숨깁니다.
         텔레포트하거나 미니맵 확대 단계가 바뀌면 큰 지도를 다시 열어 주세요.
       </p>
       <div role="status" style={{ fontSize: 12, marginTop: 6, color: failed ? '#ff9d9d' : '#7deec0' }}>{message}</div>

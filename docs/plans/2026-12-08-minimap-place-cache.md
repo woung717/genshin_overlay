@@ -1,8 +1,9 @@
 # 미니맵 장소 캐시(Place Cache) 구현 계획 — 2026-12-08
 
-> 상태: **Phase 0~1 구현 완료**. Phase 2~4는 미착수. 기준 버전: `v0.1.21`.
-> Phase 1은 세션 메모리 캐시이며, 설정 `minimap.placeCache`가 개발 빌드에서
-> 기본 켜짐, 패키지 빌드에서 기본 꺼짐이다.
+> 상태: **Phase 0~3 구현 완료 + Phase 4의 설정 UI/계측 완료**.
+> 2×/3× 복구는 보류(1× 범위 유지). 기준 버전: `v0.1.21`.
+> 세션 메모리 캐시를 디스크에 영구 저장하며, 설정 `minimap.placeCache`가
+> 개발 빌드에서 기본 켜짐, 패키지 빌드에서 기본 꺼짐이다.
 > 관련 문서: `docs/plans/2026-12-08-minimap-dynamic-scale-correction.md`,
 > `docs/plans/2026-12-08-overlay-performance-optimization.md`
 > 목표: 큰 지도 또는 자동 보정으로 **위치가 검증된 미니맵 장면**을 캐시하고,
@@ -61,6 +62,43 @@
     위치 오차 p95 약 1.6 atlas px (목표 8px 이내)
 - **남은 범위**: 추적 중 경로 저장(Phase 2), 디스크 영구 캐시(Phase 3),
   2×/3×·계측(Phase 4).
+
+### 0.2 Phase 2~4 구현 결과 (2026-12-09)
+
+- **Phase 2 — 경로 캐시 쓰기**
+  - `app.minimap_anchor`에 `scale_verified`를 추가했다. 자동 보정/장소 캐시
+    배율이거나 지도·층별 저장 배율이 있을 때만 true다.
+  - 엔진이 앵커 수신 시점의 `dx/dy`·세션을 함께 보관하고, 정상 추적 중
+    현재 atlas 위치를 계산해 2초/80 atlas px 간격으로 키프레임을 저장한다.
+  - 수동 앵커, 장소 캐시 복원 앵커, 검증되지 않은 기본 배율은 경로 저장에서
+    제외한다. 보정/닫힘 검증 직후에는 앱 앵커가 동기화될 때까지 저장을 멈춘다.
+  - 큰 지도 앵커가 확정된 순간, 열기 직전 월드 프레임(close guard)도
+    키프레임으로 저장한다.
+- **Phase 3 — 디스크 영구 캐시**
+  - `minimap_place_store.py`: `index.json` + 항목별 `.npz`, `index.lock`,
+    임시 파일 + `os.replace()` 원자 쓰기.
+  - atlas stamp 불일치/포맷 버전/손상 index는 `stale/`로 이동하고 빈 캐시로
+    시작한다. 손상된 개별 항목은 건너뛴다.
+  - `last_used_at` LRU, 30일 TTL, 256개/64MB 제한을 캐시와 저장소 양쪽에서
+    적용한다. 원본 스크린샷은 저장하지 않는다.
+  - 경로는 앱 데이터의 `minimap-places/`이며,
+    `GENSHIN_OVERLAY_MINIMAP_PLACES`로 덮어쓸 수 있다.
+  - 앱 재시작 직후처럼 추적은 정상이지만 앵커가 없을 때도 캐시 조회를
+    시작해 큰 지도 없이 마커를 복구한다.
+- **Phase 4 — 설정 UI/계측 (부분 완료)**
+  - 설정 창에 `검증된 장소 캐시로 추적이 끊긴 마커 복구` 토글과 캐시
+    키프레임 수/복구 횟수 상태를 추가했다.
+  - 엔진 `engine.status`에 `minimap_place` 통계(entries/lookups/hits/
+    restores/last_reason/disk)를 싣는다.
+  - 2×/3× 키프레임 저장·매칭은 보류한다. 기존 상대 추적·큰 지도 보정을
+    유지한다.
+- **검증**:
+  - 엔진 209 passed / 2 skipped
+  - 앱 328 passed, typecheck·build 통과
+  - 실제 1× fixture 리플레이 21/21, 위치 오차 p95 약 1.6 atlas px 유지
+  - 저장소 왕복/손상/stamp 무효화/TTL/LRU/락 테스트 추가
+- **남은 범위**: 2×/3× 제한 복구, 저텍스처 fallback, threshold 자동 튜닝.
+  Windows 패키지에서 디스크 캐시·경로 저장 라이브 검증 필요.
 
 ---
 

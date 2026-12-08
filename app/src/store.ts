@@ -50,6 +50,15 @@ export interface MinimapState {
   dynamicScale?: boolean;
   /** 검증된 미니맵 장소 캐시로 lost 앵커를 복구할지. */
   placeCache?: boolean;
+  /** 엔진 장소 캐시 진단(키프레임 수·조회/복구 횟수). */
+  place_cache?: {
+    entries: number;
+    lookups: number;
+    hits: number;
+    restores: number;
+    last_reason?: string;
+    disk?: boolean;
+  } | null;
   calibration?: MinimapCalibrationState | null;
   /** 미니맵 마커가 실제로 표시 중. */
   active: boolean;

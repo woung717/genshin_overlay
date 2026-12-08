@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anchorFromMinimapCalibration, anchorWithMinimapScale, calibrationPlayer, centerAnchorAgrees, insideMinimapCircle, minimapAffine, minimapCircleToDip, minimapCloseVerificationPose, minimapCorrectionAccepted, minimapCorrectionPose, minimapMarkerShift, minimapPlaceAccepted, minimapPlacePose, minimapPose, minimapScaleFromReference, minimapScaleKey, minimapScaleToReference, minimapStoredScale, playerFromMinimapTrack, rebaseMinimapAnchor, rescaleMinimapCircle, rescaleMinimapTrack, snapMinimapScaleFactor, snapMinimapScaleLevel } from '../electron/minimap';
+import { anchorFromMinimapCalibration, anchorWithMinimapScale, calibrationPlayer, centerAnchorAgrees, insideMinimapCircle, minimapAffine, minimapCircleToDip, minimapCloseVerificationPose, minimapCorrectionAccepted, minimapCorrectionPose, minimapMarkerShift, minimapPlaceAccepted, minimapPlacePose, minimapPose, minimapScaleFromReference, minimapScaleKey, minimapScaleToReference, minimapScaleVerified, minimapStoredScale, playerFromMinimapTrack, rebaseMinimapAnchor, rescaleMinimapCircle, rescaleMinimapTrack, snapMinimapScaleFactor, snapMinimapScaleLevel } from '../electron/minimap';
 import { projectMarkerDip, projectMarkerPx } from '../electron/projection';
 
 const circle = { x: 320, y: 250, radius: 200 };
@@ -166,6 +166,14 @@ describe('minimap anchor/tracking math', () => {
     expect(minimapStoredScale({}, 2, 349)).toBeNull();
     expect(minimapStoredScale({ '2:349': 0 }, 2, 349)).toBeNull();
     expect(minimapStoredScale({ '2': -1 }, 2, null)).toBeNull();
+    // 자동 보정/장소 캐시는 절대 배율이므로 저장값이 없어도 검증됐다.
+    expect(minimapScaleVerified('auto', {}, 2, null)).toBe(true);
+    expect(minimapScaleVerified('place', {}, 2, null)).toBe(true);
+    // 플레이어/수동/중심 앵커는 지도별 저장 배율이 있어야 경로 캐시에 쓴다.
+    expect(minimapScaleVerified('player', {}, 2, null)).toBe(false);
+    expect(minimapScaleVerified('manual', {}, 2, null)).toBe(false);
+    expect(minimapScaleVerified('center', { '2': 0.833 }, 2, null)).toBe(true);
+    expect(minimapScaleVerified('player', { '2:349': 0.62 }, 2, 349)).toBe(true);
   });
 });
 

@@ -47,11 +47,24 @@ function sanitizeMinimap(v: unknown): MinimapState {
     reason: typeof rawCal?.reason === 'string' ? rawCal.reason : null,
     at: Number.isFinite(rawCal?.at) ? Number(rawCal?.at) : null,
   };
+  const rawPlace = m.place_cache;
+  const placeCache = rawPlace && typeof rawPlace === 'object'
+    && ['entries', 'lookups', 'hits', 'restores'].every((key) => Number.isFinite((rawPlace as unknown as Record<string, unknown>)[key]))
+    ? {
+      entries: Math.max(0, Math.round(Number(rawPlace.entries))),
+      lookups: Math.max(0, Math.round(Number(rawPlace.lookups))),
+      hits: Math.max(0, Math.round(Number(rawPlace.hits))),
+      restores: Math.max(0, Math.round(Number(rawPlace.restores))),
+      last_reason: typeof rawPlace.last_reason === 'string' ? rawPlace.last_reason : undefined,
+      disk: rawPlace.disk === true,
+    }
+    : null;
   return {
     enabled: m.enabled !== false,
     auto: m.auto !== false,
     dynamicScale: m.dynamicScale !== false,
     placeCache: m.placeCache === true,
+    place_cache: placeCache,
     calibration,
     active: Boolean(m.active),
     anchored: Boolean(m.anchored),
