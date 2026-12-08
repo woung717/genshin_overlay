@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anchorFromMinimapCalibration, anchorWithMinimapScale, calibrationPlayer, centerAnchorAgrees, insideMinimapCircle, minimapAffine, minimapCircleToDip, minimapCloseVerificationPose, minimapCorrectionAccepted, minimapCorrectionPose, minimapMarkerShift, minimapPose, minimapScaleFromReference, minimapScaleKey, minimapScaleToReference, minimapStoredScale, playerFromMinimapTrack, rebaseMinimapAnchor, rescaleMinimapCircle, rescaleMinimapTrack, snapMinimapScaleFactor, snapMinimapScaleLevel } from '../electron/minimap';
+import { anchorFromMinimapCalibration, anchorWithMinimapScale, calibrationPlayer, centerAnchorAgrees, insideMinimapCircle, minimapAffine, minimapCircleToDip, minimapCloseVerificationPose, minimapCorrectionAccepted, minimapCorrectionPose, minimapMarkerShift, minimapPlaceAccepted, minimapPlacePose, minimapPose, minimapScaleFromReference, minimapScaleKey, minimapScaleToReference, minimapStoredScale, playerFromMinimapTrack, rebaseMinimapAnchor, rescaleMinimapCircle, rescaleMinimapTrack, snapMinimapScaleFactor, snapMinimapScaleLevel } from '../electron/minimap';
 import { projectMarkerDip, projectMarkerPx } from '../electron/projection';
 
 const circle = { x: 320, y: 250, radius: 200 };
@@ -281,6 +281,57 @@ describe('minimap dynamic scale correction math', () => {
     expect(minimapCorrectionAccepted(7, 9, 8, 1)).toBe(true);
     expect(minimapCorrectionAccepted(7, 9, 8, 0)).toBe(false);
     expect(minimapCorrectionAccepted(7, 9, -1, 1)).toBe(false);
+  });
+
+  it('converts a verified place-cache candidate into a fresh anchor', () => {
+    const place = {
+      cacheId: '2:349:123:ab12', session: 4, mapId: 2, floor: 349,
+      x: 9468.2, y: 4223.7, scale: 0.278, capturedAt: 1000,
+    };
+    const pose = minimapPlacePose(place);
+    expect(pose).not.toBeNull();
+    expect(pose!.anchor).toEqual({ mapId: 2, floor: 349, x: 9468.2, y: 4223.7 });
+    expect(pose!.track).toEqual({ dx: 0, dy: 0 });
+    expect(pose!.scale).toBeCloseTo(0.278);
+    expect(minimapPlacePose({ ...place, cacheId: '' })).toBeNull();
+    expect(minimapPlacePose({ ...place, session: -1 })).toBeNull();
+    expect(minimapPlacePose({ ...place, mapId: 0 })).toBeNull();
+    expect(minimapPlacePose({ ...place, floor: 0 })).toBeNull();
+    expect(minimapPlacePose({ ...place, x: NaN })).toBeNull();
+    expect(minimapPlacePose({ ...place, scale: 0 })).toBeNull();
+  });
+
+  it('applies a place cache only after lost, never over a valid or manual anchor', () => {
+    const place = {
+      cacheId: '2:349:123:ab12', session: 4, mapId: 2, floor: 349,
+      x: 9468.2, y: 4223.7, scale: 0.278, capturedAt: 1000,
+    };
+    const base = {
+      mapOpen: false,
+      closeVerifyPending: false,
+      anchorSource: 'auto' as const,
+      anchor: null,
+      lost: true,
+      session: 4,
+      placeSession: 4,
+      capturedAt: 1000,
+      now: 1500,
+    };
+    expect(minimapPlaceAccepted(place, base)).toBe(true);
+    expect(minimapPlaceAccepted(place, { ...base, mapOpen: true })).toBe(false);
+    expect(minimapPlaceAccepted(place, { ...base, closeVerifyPending: true })).toBe(false);
+    expect(minimapPlaceAccepted(place, { ...base, anchorSource: 'manual' })).toBe(false);
+    expect(minimapPlaceAccepted(place, { ...base, session: 5 })).toBe(false);
+    expect(minimapPlaceAccepted(place, { ...base, capturedAt: 0, now: 4000 })).toBe(false);
+    expect(minimapPlaceAccepted(place, { ...base, capturedAt: 5000, now: 1000 })).toBe(false);
+    // 유효 앵커가 살아 있고 lost가 아니면 정상 추적을 덮지 않는다.
+    expect(minimapPlaceAccepted(place, {
+      ...base, lost: false, anchor: { mapId: 2, floor: 349, x: 9460, y: 4220 },
+    })).toBe(false);
+    // lost 상태에서 앵커가 남아 있어도(메시지 순서 경합) 적용할 수 있다.
+    expect(minimapPlaceAccepted(place, {
+      ...base, lost: true, anchor: { mapId: 2, floor: 349, x: 9460, y: 4220 },
+    })).toBe(true);
   });
 
   it('applies the map-close terrain shift from the close-time anchor', () => {

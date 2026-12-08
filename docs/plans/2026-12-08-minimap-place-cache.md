@@ -1,6 +1,8 @@
 # 미니맵 장소 캐시(Place Cache) 구현 계획 — 2026-12-08
 
-> 상태: 설계 제안(구현 전). 기준 버전: `v0.1.21`.
+> 상태: **Phase 0~1 구현 완료**. Phase 2~4는 미착수. 기준 버전: `v0.1.21`.
+> Phase 1은 세션 메모리 캐시이며, 설정 `minimap.placeCache`가 개발 빌드에서
+> 기본 켜짐, 패키지 빌드에서 기본 꺼짐이다.
 > 관련 문서: `docs/plans/2026-12-08-minimap-dynamic-scale-correction.md`,
 > `docs/plans/2026-12-08-overlay-performance-optimization.md`
 > 목표: 큰 지도 또는 자동 보정으로 **위치가 검증된 미니맵 장면**을 캐시하고,
@@ -33,6 +35,32 @@
 - 비용:
   - 키프레임 1개 약 150~250KB(SIFT 300~500개), 200개 기준 약 30~50MB
   - 캐시 조회 1회 약 25~50ms, `lost`/앵커 없음 상태에서만 backoff로 실행
+
+### 0.1 Phase 0~1 구현 결과 (2026-12-08)
+
+- **Phase 0**: `minimap_tracker.py`에 `ratio_good`, `match_score`,
+  `fit_similarity`를 모듈 수준으로 추출했다. 기존 `MinimapScaleChecker`와
+  `match_close_terrain`은 같은 코어를 쓰며 동작·상수는 유지된다.
+- **Phase 1**: `minimap_place_cache.py`에 세션 메모리 캐시를 추가했다.
+  - 자동 보정 성공 프레임만 `source=calibration`으로 저장
+  - 1× 키프레임만 저장(2×/3× 제외)
+  - 전역 FLANN 인덱스로 키프레임 descriptor를 한 번에 매칭
+  - inliers/reproj/rotation/zoom/score/center shift/모호성 게이트
+  - lost 진입 후 1·2·4·8·15초 backoff, 0.6초 뒤 2차 확인
+  - `engine.minimap.place` 전송, `app.minimap_anchor` ack 수신 후
+    tracker 재기준화
+- **앱**: `handleMinimapPlace` 적용/거부 규칙, `minimapPlaceAccepted` /
+  `minimapPlacePose` 순수 함수, 앵커/배율 동기화(5초 스로틀), ack 직후
+  lost 재전송을 흡수하는 0.5초 유예를 추가했다.
+- **설정**: `minimap.placeCache`. 개발 빌드 기본 `true`, 패키지 빌드 기본
+  `false`. 명시적으로 저장한 값이 있으면 그 값을 따른다.
+- **검증**:
+  - 엔진 186 passed / 2 skipped
+  - 앱 328 passed, typecheck·build 통과
+  - 실제 `live-2026-12-08` 1× 시퀀스 fixture 리플레이: 21/21 복구,
+    위치 오차 p95 약 1.6 atlas px (목표 8px 이내)
+- **남은 범위**: 추적 중 경로 저장(Phase 2), 디스크 영구 캐시(Phase 3),
+  2×/3×·계측(Phase 4).
 
 ---
 

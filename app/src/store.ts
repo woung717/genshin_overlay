@@ -48,6 +48,8 @@ export interface MinimapState {
   auto: boolean;
   /** 표시 중 배율 변화/위치 오차를 주기 체커로 보정할지(기본 true). */
   dynamicScale?: boolean;
+  /** 검증된 미니맵 장소 캐시로 lost 앵커를 복구할지. */
+  placeCache?: boolean;
   calibration?: MinimapCalibrationState | null;
   /** 미니맵 마커가 실제로 표시 중. */
   active: boolean;
@@ -56,7 +58,7 @@ export interface MinimapState {
   /** 앵커를 잡은 지하층. null/없음 = 지상. */
   anchor_floor?: number | null;
   /** 앵커를 화면 중심/플레이어 마커/자동 보정 중 무엇으로 잡았는지. */
-  anchor_source?: 'player' | 'center' | 'manual' | 'auto' | null;
+  anchor_source?: 'player' | 'center' | 'manual' | 'auto' | 'place' | null;
   visible: boolean;
   lost: boolean;
   tracking: boolean;

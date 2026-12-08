@@ -132,6 +132,10 @@ export class EngineClient {
     this.command({ v: PROTOCOL_VERSION, type: 'app.set_layer', mode, floor_id, map_id });
   }
 
+  setMinimapAnchor(snapshot: Omit<import('./protocol').MinimapAnchorCommand, 'v' | 'type'>): void {
+    this.command({ v: PROTOCOL_VERSION, type: 'app.minimap_anchor', ...snapshot });
+  }
+
   listWindows(): void {
     this.command({ v: PROTOCOL_VERSION, type: 'app.list_windows' });
   }

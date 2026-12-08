@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 from engine_main import Engine
+from minimap_place_cache import MinimapPlaceCache
 from minimap_tracker import POST_CLOSE_GRACE_SECONDS
 
 FRAME = np.zeros((480, 800, 3), np.uint8)
@@ -458,7 +459,7 @@ class VisibleMinimap:
 
     def step(self, frame_bgr):
         self.steps += 1
-        return {"visible": True, "lost": False, "warmup": 0, "dx": self.dx, "dy": self.dy,
+        return {"visible": True, "lost": self.lost, "warmup": 0, "dx": self.dx, "dy": self.dy,
                 "reason": "테스트", "circle": {"x": 100., "y": 100., "radius": 50.}}
 
     def hold(self, *, reason=""):
@@ -708,5 +709,39 @@ def test_map_close_guard_drops_anchor_when_calibration_gives_up():
         assert "지도 닫힘 위치 확인 실패" in packet["minimap"]["reason"]
         assert e.minimap.lost is True
         assert e._minimap_close_pending is False
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_lost_minimap_emits_place_only_after_second_confirmation():
+    """lost 프레임에서도 캐시 후보는 0.6초 뒤 재확인을 통과해야 패킷에 실린다."""
+    spy = SpyDetector(map_open=False)
+    e = minimap_engine(spy)
+    try:
+        e._minimap_place_enabled = True
+        e._minimap_map_id = 2
+        e._minimap_floor_id = None
+        terrain = _terrain(5)
+        e.minimap.last_gray = terrain
+        e.minimap.lost = True
+        entry = e.minimap_places.add_crop(
+            terrain, center_atlas=(1000.0, 2000.0), scale=.833, capture_width=1920,
+            map_id=2, floor_id=None, source="calibration",
+            inliers=74, score=.87, rotation=.001,
+        )
+        assert entry is not None
+        packet = e._process([], None, False)
+        assert packet["minimap"]["lost"] is True
+        assert "minimap_place" not in packet
+        assert e._minimap_place_candidate is not None
+        # 확인 대기 시간을 넘긴 것처럼 시각만 앞당긴다(실제 sleep 없음).
+        e._minimap_place_candidate_at -= 1.0
+        packet = e._process([], None, False)
+        place = packet.get("minimap_place")
+        assert place is not None
+        assert place["cache_id"] == entry.id
+        assert place["map_id"] == 2 and place["x"] == 1000.0 and place["y"] == 2000.0
+        assert place["stable"] is True
+        assert e._minimap_place_waiting_ack is True
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)

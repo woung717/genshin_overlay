@@ -59,6 +59,30 @@ describe('engine message validation', () => {
     // 실패/비교 불가에는 이유가 필요하다.
     expect(validateEngineMessage({ ...base, close_verify: { ok: false } }).ok).toBe(false);
   });
+  it('장소 캐시 복원 메시지는 세션·좌표·배율·안정성을 검증한다', () => {
+    const place = {
+      v: PROTOCOL_VERSION, type: 'engine.minimap.place', seq: 7,
+      session: 4, cache_id: '2:349:123:ab12', map_id: 2, floor_id: 349,
+      x: 9468.2, y: 4223.7, scale: 0.278, scale_1920: 0.5,
+      method: 'sift', inliers: 74, score: .87, rotation: .001,
+      stable: true, captured_at: 1733749200123,
+    };
+    expect(validateEngineMessage(place).ok).toBe(true);
+    expect(validateEngineMessage({ ...place, floor_id: null }).ok).toBe(true);
+    expect(validateEngineMessage({ ...place, session: -1 }).ok).toBe(false);
+    expect(validateEngineMessage({ ...place, session: 1.5 }).ok).toBe(false);
+    expect(validateEngineMessage({ ...place, cache_id: '' }).ok).toBe(false);
+    expect(validateEngineMessage({ ...place, map_id: 0 }).ok).toBe(false);
+    expect(validateEngineMessage({ ...place, floor_id: 0 }).ok).toBe(false);
+    expect(validateEngineMessage({ ...place, x: NaN }).ok).toBe(false);
+    expect(validateEngineMessage({ ...place, scale: 0 }).ok).toBe(false);
+    expect(validateEngineMessage({ ...place, scale_1920: -1 }).ok).toBe(false);
+    expect(validateEngineMessage({ ...place, method: 'orb' }).ok).toBe(false);
+    expect(validateEngineMessage({ ...place, inliers: -1 }).ok).toBe(false);
+    expect(validateEngineMessage({ ...place, score: Infinity }).ok).toBe(false);
+    expect(validateEngineMessage({ ...place, stable: false }).ok).toBe(false);
+    expect(validateEngineMessage({ ...place, captured_at: 0 }).ok).toBe(false);
+  });
   it('큰 지도 플레이어 마커 좌표를 검증한다', () => {
     const base = {
       v: PROTOCOL_VERSION, type: 'engine.location', seq: 0, affine: [1, 0, 0, 0, 1, 0], zoom: 1,

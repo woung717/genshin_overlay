@@ -629,6 +629,83 @@ def _scale_about_center(gray: np.ndarray, z: float) -> np.ndarray:
     return cv2.warpAffine(gray, matrix, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
 
 
+def ratio_good(pairs, ratio: float = 0.75):
+    """Lowe ratio test를 통과한 knnMatch 결과만 고른다."""
+    return [a for pair in pairs if len(pair) == 2 for a, b in [pair] if a.distance < ratio * b.distance]
+
+
+def match_score(inliers: int, reproj: float, rotation: float) -> float:
+    """대응점 수·재투영 오차·회전을 하나의 0~1 신뢰도로 합친다."""
+    return (
+        min(1.0, inliers / 60.0)
+        * max(0.0, 1.0 - reproj / 4.0)
+        * max(0.0, 1.0 - abs(math.degrees(rotation)) / 3.0)
+    )
+
+
+def fit_similarity(
+    src: np.ndarray,
+    dst: np.ndarray,
+    *,
+    center: tuple[float, float],
+    center_ref: tuple[float, float] | None = None,
+    min_inliers: int,
+    max_reproj: float,
+    max_rotation: float,
+) -> dict | None:
+    """대응점(src→dst)에서 RANSAC 유사변환과 품질 지표를 계산한다.
+
+    src는 참조 프레임, dst는 현재 프레임 좌표다. 반환값의 center_shift는
+    참조 프레임 중심이 현재 프레임에서 이동한 capture px이고, scale은
+    참조→현재 지형 확대율이다. 기존 MinimapScaleChecker와 캐시 매칭이 같은
+    방향 규약을 공유하도록 여기서 한 번만 구현한다.
+
+    center는 현재 프레임 중심, center_ref는 참조 프레임 중심이다. 두 프레임
+    크기가 같은 기존 경로에서는 같은 값을 쓰고, 해상도가 달라진 캐시 매칭은
+    각 프레임의 실제 중심을 넘겨 순수 해상도 변화가 이동량으로 보이지 않게 한다.
+    """
+    if src is None or dst is None:
+        return None
+    src = np.asarray(src, np.float32).reshape(-1, 2)
+    dst = np.asarray(dst, np.float32).reshape(-1, 2)
+    if len(src) < 10 or len(src) != len(dst):
+        return None
+    model, mask = cv2.estimateAffinePartial2D(
+        src, dst, method=cv2.RANSAC, ransacReprojThreshold=3.0,
+        maxIters=2000, confidence=0.995,
+    )
+    if model is None or mask is None:
+        return None
+    inliers = int(mask.ravel().sum())
+    if inliers < max(8, int(min_inliers)):
+        return None
+    linear = model[:, :2]
+    z = float(math.hypot(float(linear[0, 0]), float(linear[1, 0])))
+    rotation = float(math.atan2(float(linear[1, 0]), float(linear[0, 0])))
+    if not math.isfinite(z) or not (CHECK_MIN_SCALE <= z <= CHECK_MAX_SCALE):
+        return None
+    if abs(rotation) > float(max_rotation):
+        return None
+    point_cur = np.asarray(center, np.float64)
+    point_ref = np.asarray(center_ref if center_ref is not None else center, np.float64)
+    shift = linear @ point_ref + model[:, 2] - point_cur
+    if not np.isfinite(shift).all():
+        return None
+    projected = (model @ np.hstack([src, np.ones((len(src), 1))]).T).T
+    errors = np.linalg.norm(projected[:, :2] - dst, axis=1)[mask.ravel().astype(bool)]
+    reproj = float(np.median(errors)) if len(errors) else 999.0
+    if reproj > float(max_reproj):
+        return None
+    return {
+        "scale": z,
+        "rotation": rotation,
+        "center_shift": (float(shift[0]), float(shift[1])),
+        "inliers": inliers,
+        "reproj": reproj,
+        "score": match_score(inliers, reproj, rotation),
+    }
+
+
 class MinimapScaleChecker:
     """미니맵 프레임 간 유사변환으로 배율과 위치를 함께 계산하는 주기 체커.
 
@@ -720,15 +797,11 @@ class MinimapScaleChecker:
         return 30 if size <= 240 else 40
 
     def _ratio_good(self, pairs, ratio: float):
-        return [a for pair in pairs if len(pair) == 2 for a, b in [pair] if a.distance < ratio * b.distance]
+        return ratio_good(pairs, ratio)
 
     @staticmethod
     def _score(inliers: int, reproj: float, rotation: float) -> float:
-        return (
-            min(1.0, inliers / 60.0)
-            * max(0.0, 1.0 - reproj / 4.0)
-            * max(0.0, 1.0 - abs(math.degrees(rotation)) / 3.0)
-        )
+        return match_score(inliers, reproj, rotation)
 
     def _sift_descriptors(self, gray: np.ndarray | None = None, cache: dict | None = None, key: str = "sift"):
         source = cache if cache is not None else self.reference
@@ -766,40 +839,16 @@ class MinimapScaleChecker:
             return None
         src = np.float32([ka[m.trainIdx].pt for m in good]).reshape(-1, 2)
         dst = np.float32([kb[m.queryIdx].pt for m in good]).reshape(-1, 2)
-        model, mask = cv2.estimateAffinePartial2D(
-            src, dst, method=cv2.RANSAC, ransacReprojThreshold=3.0,
-            maxIters=2000, confidence=0.995,
+        result = fit_similarity(
+            src, dst,
+            center=(size / 2.0, size / 2.0),
+            min_inliers=required,
+            max_reproj=reproj_limit,
+            max_rotation=rotation_limit,
         )
-        if model is None or mask is None:
+        if result is None:
             return None
-        inliers = int(mask.ravel().sum())
-        if inliers < required:
-            return None
-        linear = model[:, :2]
-        z = float(math.hypot(float(linear[0, 0]), float(linear[1, 0])))
-        rotation = float(math.atan2(float(linear[1, 0]), float(linear[0, 0])))
-        if not math.isfinite(z) or not (CHECK_MIN_SCALE <= z <= CHECK_MAX_SCALE):
-            return None
-        if abs(rotation) > rotation_limit:
-            return None
-        center = np.array([size / 2.0, size / 2.0])
-        shift = linear @ center + model[:, 2] - center
-        if not np.isfinite(shift).all():
-            return None
-        projected = (model @ np.hstack([src, np.ones((len(src), 1))]).T).T
-        errors = np.linalg.norm(projected[:, :2] - dst, axis=1)[mask.ravel().astype(bool)]
-        reproj = float(np.median(errors)) if len(errors) else 999.0
-        if reproj > reproj_limit:
-            return None
-        return {
-            "method": "sift",
-            "scale": z,
-            "rotation": rotation,
-            "center_shift": (float(shift[0]), float(shift[1])),
-            "inliers": inliers,
-            "reproj": reproj,
-            "score": self._score(inliers, reproj, rotation),
-        }
+        return {"method": "sift", **result}
 
     def _match_sift(self, ref: dict, cur_gray: np.ndarray) -> dict | None:
         ref_desc = self._sift_descriptors()

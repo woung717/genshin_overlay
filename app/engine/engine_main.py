@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -22,6 +23,7 @@ from motion_gate import MotionGate, same_map_view
 from frame_gate import FrameGate
 from minimap_tracker import POST_CLOSE_GRACE_SECONDS, MinimapScaleChecker, MinimapTracker, match_close_terrain, minimap_circle
 from minimap_calibrator import MinimapCalibrator
+from minimap_place_cache import MinimapPlaceCache, place_candidates_consistent
 from player_marker import find_player_marker
 from capture import WindowCapture, CaptureUnavailable
 from fixture_source import FixtureSource
@@ -36,6 +38,14 @@ MAP_CLOSE_OPEN_HOLD_SECONDS = 2.5
 # 열림 오탐 억제(2.5초)와 분리한다. 너무 길면 지도가 닫힌 뒤 플레이어가
 # 움직인 거리를 LK가 놓쳐 마커가 이동 방향으로 밀려난다.
 MAP_CLOSE_MINIMAP_HOLD_SECONDS = .75
+
+# 장소 캐시 조회는 lost 상태에서만 1초 이상 간격으로 시도한다. 첫 후보는
+# 0.6초 뒤 같은 장소인지 한 번 더 확인한 뒤에만 앱에 보낸다.
+MINIMAP_PLACE_CONFIRM_SECONDS = .6
+MINIMAP_PLACE_RETRY_BACKOFF = (1.0, 2.0, 4.0, 8.0, 15.0)
+MINIMAP_PLACE_AFTER_CLOSE_FAILURE_SECONDS = .5
+MINIMAP_PLACE_ACK_TIMEOUT_SECONDS = 3.0
+MINIMAP_PLACE_LOG_INTERVAL_SECONDS = 10.0
 
 
 def log(msg):
@@ -144,6 +154,20 @@ class Engine:
         # 열림/닫힘/복귀 유예 동안에는 참조 프레임을 폐기한다.
         self.minimap_checker = MinimapScaleChecker()
         self._minimap_check_log_at = 0.0
+        # 검증된 장소 키프레임 캐시(Phase 1: 세션 메모리). 자동 보정 성공
+        # 프레임만 저장하고, lost 상태에서 현재 크롭을 매칭해 앵커를 복구한다.
+        self.minimap_places = MinimapPlaceCache()
+        self._minimap_place_enabled = False
+        self._minimap_place_manual = False
+        self._minimap_place_lost_latched = False
+        self._minimap_place_candidate: dict | None = None
+        self._minimap_place_candidate_at = 0.0
+        self._minimap_place_next_at = 0.0
+        self._minimap_place_backoff = 0
+        self._minimap_place_waiting_ack = False
+        self._minimap_place_wait_until = 0.0
+        self._minimap_place_last_reason = ""
+        self._minimap_place_last_log_at = 0.0
         # 미니맵 보정 payload에 실을 마지막 지도/층 범위. 큰 지도 인식이나
         # 수동 층 선택에서 갱신하고, 모르면 None으로 보낸다.
         self._minimap_map_id: int | None = None
@@ -218,6 +242,10 @@ class Engine:
         if cfg == self.config and self.matcher is not None:
             return
         self.config = cfg
+        self._minimap_place_enabled = bool(cfg.get("minimap_place_cache", False))
+        # atlas/인덱스가 바뀌면 키프레임의 atlas 좌표도 다른 기준이다.
+        self.minimap_places.clear("configure")
+        self._reset_minimap_place_schedule()
         if self.matcher: self.matcher.close()
         self.matcher = None  # failed reconfiguration must not reuse old indices
         self.detector = MapUiDetector(cfg["template_dir"])
@@ -257,6 +285,7 @@ class Engine:
         self.minimap.reset()
         self.minimap_calibrator.clear()
         self.minimap_checker.clear("reset")
+        self._reset_minimap_place_schedule()
         self._marker_retry_at = 0.0
         self._marker_retries = 0
         self._minimap_resume_at = 0.0
@@ -355,6 +384,7 @@ class Engine:
         self._last_match_attempt=-1e9
         self.minimap.reset()
         self.minimap_checker.clear("invalidate_view")
+        self._reset_minimap_place_schedule()
         self.frames.reset()
         self._last_full_at=0.0
         self._last_map_full_at=0.0
@@ -371,6 +401,7 @@ class Engine:
         self.minimap.reset()
         self.minimap_calibrator.clear()
         self.minimap_checker.clear("invalidate")
+        self._reset_minimap_place_schedule()
         self._minimap_sig = None
         self._minimap_resume_at = 0.0
         self._minimap_open_hold_logged = False
@@ -387,6 +418,227 @@ class Engine:
         return {"type": "engine.location", "affine": [1., 0., 0., 0., 1., 0.], "zoom": 1.,
                 "inliers": 0, "score": 0., "floor_id": None, "map_id": None,
                 "layer_known": False, "seeded": False, "reason": reason}
+
+    def _reset_minimap_place_schedule(self):
+        """장소 캐시 조회 예약만 초기화한다. 저장된 키프레임은 유지한다."""
+        self._minimap_place_lost_latched = False
+        self._minimap_place_candidate = None
+        self._minimap_place_candidate_at = 0.0
+        self._minimap_place_next_at = 0.0
+        self._minimap_place_backoff = 0
+        self._minimap_place_waiting_ack = False
+        self._minimap_place_wait_until = 0.0
+        self._minimap_place_last_reason = ""
+
+    def _arm_minimap_place_after_failure(self, delay: float = MINIMAP_PLACE_AFTER_CLOSE_FAILURE_SECONDS):
+        """지도 닫힘/보정 실패로 앵커를 버린 직후 캐시 조회를 예약한다.
+
+        지도가 닫힌 직후에는 앱이 아직 닫힘 검증/자동 보정 결과를 반영하는
+        중일 수 있으므로 0.5초 뒤부터 시도한다. 이 함수는 lost를 직접 바꾸지
+        않고, 이미 lost로 설정된 프레임에서 안전망 조회만 앞당긴다.
+        """
+        if not self._minimap_place_enabled:
+            return
+        self._minimap_place_lost_latched = True
+        self._minimap_place_candidate = None
+        self._minimap_place_candidate_at = 0.0
+        self._minimap_place_backoff = 0
+        self._minimap_place_waiting_ack = False
+        self._minimap_place_next_at = time.monotonic() + max(0.0, float(delay))
+
+    def _apply_minimap_place_ack(self):
+        """앱이 장소 캐시 앵커를 적용했다고 확인한 뒤 추적 기준을 재설정한다.
+
+        worker 스레드에서 실행해 프레임 처리 중인 tracker와 경합하지 않는다.
+        """
+        self.minimap.lost = False
+        self.minimap.rebase_after_correction(getattr(self.minimap, "last_gray", None))
+        self.minimap_checker.clear("place")
+        log(
+            "minimap place cache ack "
+            f"map={self._minimap_map_id or '-'} floor={self._minimap_floor_id or '-'} "
+            f"session={self.minimap.session}"
+        )
+
+    def _add_minimap_place_from_calibration(self, frame, circle, calibration):
+        """자동 보정 성공 프레임을 장소 키프레임으로 저장한다.
+
+        보정 결과의 anchor는 미니맵 크롭 중심의 atlas 좌표이므로, 같은 원/반경
+        크롭을 그대로 캐시에 넣으면 저장 위치와 매칭 기준이 일치한다.
+        """
+        if not self._minimap_place_enabled:
+            return
+        try:
+            map_id = int(calibration["map_id"])
+            scale = float(calibration["scale"])
+            ax = float(calibration["anchor_x"])
+            ay = float(calibration["anchor_y"])
+            inliers = int(calibration.get("inliers") or 0)
+            score = float(calibration.get("score") or 0.0)
+            rotation = float(calibration.get("rotation") or 0.0)
+        except (KeyError, TypeError, ValueError):
+            return
+        radius = int(round(float(circle.get("radius", 0))))
+        cx = int(round(float(circle.get("x", 0))))
+        cy = int(round(float(circle.get("y", 0))))
+        height, width = frame.shape[:2]
+        if radius < 32 or cx - radius < 0 or cy - radius < 0 or cx + radius > width or cy + radius > height:
+            return
+        crop = frame[cy - radius:cy + radius, cx - radius:cx + radius]
+        floor = calibration.get("floor_id")
+        floor = int(floor) if isinstance(floor, int) and not isinstance(floor, bool) and floor > 0 else None
+        entry = self.minimap_places.add_crop(
+            crop,
+            center_atlas=(ax, ay),
+            scale=scale,
+            capture_width=float(width),
+            map_id=map_id,
+            floor_id=floor,
+            source="calibration",
+            inliers=inliers,
+            score=score,
+            rotation=rotation,
+        )
+        if entry is not None:
+            log(
+                "minimap place cache add "
+                f"id={entry.id} map={entry.map_id} floor={entry.floor_id or '-'} "
+                f"atlas={entry.atlas_x:.1f},{entry.atlas_y:.1f} "
+                f"scale={entry.scale:.4f} source=calibration "
+                f"inliers={entry.inliers} score={entry.score:.3f} "
+                f"features={len(entry.keypoints)}"
+            )
+
+    def _log_minimap_place_miss(self, reason: str, now: float):
+        if reason == self._minimap_place_last_reason and now - self._minimap_place_last_log_at < MINIMAP_PLACE_LOG_INTERVAL_SECONDS:
+            return
+        self._minimap_place_last_reason = reason
+        self._minimap_place_last_log_at = now
+        log(
+            "minimap place cache miss "
+            f"reason={reason or '-'} entries={len(self.minimap_places.entries)} "
+            f"map={self._minimap_map_id or '-'} floor={self._minimap_floor_id or '-'}"
+        )
+
+    def _schedule_minimap_place_retry(self, now: float, reason: str):
+        delay = MINIMAP_PLACE_RETRY_BACKOFF[min(self._minimap_place_backoff, len(MINIMAP_PLACE_RETRY_BACKOFF) - 1)]
+        self._minimap_place_backoff += 1
+        self._minimap_place_next_at = now + delay
+        self._log_minimap_place_miss(reason, now)
+
+    def _minimap_place_message(self, candidate: dict, captured_at) -> dict:
+        message = {
+            "type": "engine.minimap.place",
+            "session": int(self.minimap.session),
+            "cache_id": str(candidate["cache_id"]),
+            "map_id": int(candidate["map_id"]),
+            "floor_id": candidate.get("floor_id"),
+            "x": round(float(candidate["x"]), 3),
+            "y": round(float(candidate["y"]), 3),
+            "scale": round(float(candidate["scale"]), 6),
+            "method": "sift",
+            "inliers": int(candidate["inliers"]),
+            "score": round(float(candidate["score"]), 4),
+            "rotation": round(float(candidate["rotation"]), 5),
+            "stable": True,
+        }
+        scale_1920 = candidate.get("scale_1920")
+        if isinstance(scale_1920, (int, float)) and not isinstance(scale_1920, bool):
+            message["scale_1920"] = round(float(scale_1920), 6)
+        if captured_at is not None:
+            message["captured_at"] = captured_at
+        return message
+
+    def _minimap_place_poll(self, mm, captured_at, *, capture_width: int | float,
+                            now: float | None = None):
+        """lost 상태에서 캐시 후보를 찾고, 0.6초 뒤 재확인까지 통과하면 전송한다.
+
+        정상 추적/지도 열림/닫힘 검증/자동 보정 우선 상태에서는 아무 일도 하지
+        않는다. 첫 후보만으로 앵커를 바꾸지 않아 오탐을 줄인다.
+        """
+        if not self._minimap_place_enabled or self._minimap_place_manual:
+            return None
+        if not isinstance(capture_width, (int, float)) or isinstance(capture_width, bool) or capture_width <= 0:
+            return None
+        if now is None:
+            now = time.monotonic()
+        if not mm.get("lost"):
+            self._minimap_place_lost_latched = False
+            self._minimap_place_candidate = None
+            return None
+        if not self._minimap_place_lost_latched:
+            # 새 lost 구간. 이전 구간의 backoff를 이어받지 않는다.
+            self._minimap_place_lost_latched = True
+            self._minimap_place_candidate = None
+            self._minimap_place_candidate_at = 0.0
+            self._minimap_place_next_at = 0.0
+            self._minimap_place_backoff = 0
+            self._minimap_place_last_reason = ""
+        if not mm.get("visible") or not self.minimap_places.has_entries:
+            return None
+        if self._minimap_close_pending or self._minimap_close_verify:
+            return None
+        if self.minimap_calibrator.has_reference:
+            # 자동 보정이 아직 현재 지형을 확인 중이면 그 결과가 우선이다.
+            return None
+        if self._minimap_place_waiting_ack:
+            if now < self._minimap_place_wait_until:
+                return None
+            # 앱 ack가 유실됐거나 적용이 거부됐다. 같은 후보를 매 프레임
+            # 재전송하지 않고 1초 뒤부터 다시 조회한다.
+            self._minimap_place_waiting_ack = False
+            self._minimap_place_backoff = 0
+            self._minimap_place_next_at = now + MINIMAP_PLACE_RETRY_BACKOFF[0]
+        gray = getattr(self.minimap, "last_gray", None)
+        if gray is None:
+            return None
+        # 확인 단계는 첫 후보 시각 기준 0.6초만 기다린다. 일반 backoff
+        # next_at은 첫 조회에만 적용해야 재확인이 불필요하게 밀리지 않는다.
+        if self._minimap_place_candidate is not None:
+            if now - self._minimap_place_candidate_at < MINIMAP_PLACE_CONFIRM_SECONDS:
+                return None
+            first = self._minimap_place_candidate
+            second = self.minimap_places.match(
+                gray, map_id=self._minimap_map_id, floor_id=self._minimap_floor_id,
+                capture_width=float(capture_width),
+            )
+            self._minimap_place_candidate = None
+            if second is None or not place_candidates_consistent(first, second):
+                reason = "confirm_mismatch" if second is not None else (self.minimap_places.last_reason or "no_match")
+                self._schedule_minimap_place_retry(now, reason)
+                return None
+            self._minimap_place_backoff = 0
+            self._minimap_place_waiting_ack = True
+            self._minimap_place_wait_until = now + MINIMAP_PLACE_ACK_TIMEOUT_SECONDS
+            message = self._minimap_place_message(second, captured_at)
+            log(
+                "minimap place cache emit "
+                f"id={message['cache_id']} map={message['map_id']} "
+                f"floor={message['floor_id'] or '-'} "
+                f"atlas={message['x']:.1f},{message['y']:.1f} "
+                f"scale={message['scale']:.4f} inliers={message['inliers']} "
+                f"score={message['score']:.3f} session={message['session']}"
+            )
+            return message
+        if now < self._minimap_place_next_at:
+            return None
+        result = self.minimap_places.match(
+            gray, map_id=self._minimap_map_id, floor_id=self._minimap_floor_id,
+            capture_width=float(capture_width),
+        )
+        if result is None:
+            self._schedule_minimap_place_retry(now, self.minimap_places.last_reason or "no_match")
+            return None
+        self._minimap_place_candidate = result
+        self._minimap_place_candidate_at = now
+        self._minimap_place_next_at = now + MINIMAP_PLACE_CONFIRM_SECONDS
+        log(
+            "minimap place cache candidate "
+            f"id={result['cache_id']} map={result['map_id']} floor={result['floor_id'] or '-'} "
+            f"atlas={result['x']:.1f},{result['y']:.1f} "
+            f"inliers={result['inliers']} score={result['score']:.3f}"
+        )
+        return None
 
     def _snapshot_minimap_close_guard(self):
         """지도가 열리는 순간의 마지막 월드 미니맵을 보관한다.
@@ -484,6 +736,7 @@ class Engine:
         self.minimap.lost = True
         self.minimap_checker.clear("teleport")
         self.minimap_calibrator.clear()
+        self._arm_minimap_place_after_failure()
         mm["lost"] = True
         mm["reason"] = "텔레포트 감지 · 지도 재개방 필요"
         log(
@@ -615,6 +868,57 @@ class Engine:
             self._minimap_floor_id = fid
             await self.invalidate("manual_layer_changed")
             await self.work(self._reset)
+            return
+        if kind == "app.minimap_anchor":
+            anchored = cmd.get("anchored")
+            if not isinstance(anchored, bool):
+                raise ValueError("anchored required")
+            enabled = cmd.get("enabled")
+            if enabled is not None:
+                if not isinstance(enabled, bool):
+                    raise ValueError("invalid minimap place cache flag")
+                self._minimap_place_enabled = enabled
+            source = cmd.get("source")
+            if source is not None and source not in ("player", "center", "manual", "auto", "place"):
+                raise ValueError("invalid minimap anchor source")
+            for key in ("map_id", "floor_id"):
+                value = cmd.get(key)
+                if value is not None and (not isinstance(value, int) or isinstance(value, bool) or value <= 0):
+                    raise ValueError(f"invalid {key}")
+            if anchored:
+                for key in ("x", "y"):
+                    value = cmd.get(key)
+                    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(float(value)):
+                        raise ValueError(f"invalid minimap anchor {key}")
+                scale = cmd.get("scale")
+                if not isinstance(scale, (int, float)) or isinstance(scale, bool) or not math.isfinite(float(scale)) or scale <= 0:
+                    raise ValueError("invalid minimap anchor scale")
+            else:
+                for key in ("x", "y", "scale"):
+                    value = cmd.get(key)
+                    if value is not None and (not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(float(value))):
+                        raise ValueError(f"invalid minimap anchor {key}")
+            if "map_id" in cmd:
+                self._minimap_map_id = cmd.get("map_id")
+            if "floor_id" in cmd:
+                self._minimap_floor_id = cmd.get("floor_id")
+            was_waiting = self._minimap_place_waiting_ack
+            if anchored:
+                if source == "manual":
+                    self._minimap_place_manual = True
+                elif source in ("player", "center", "auto", "place"):
+                    self._minimap_place_manual = False
+                self._reset_minimap_place_schedule()
+                if was_waiting and source == "place":
+                    # 장소 캐시 앵커를 앱이 적용했다. 이제부터 현재 프레임을
+                    # 새 추적 기준으로 삼아 dx/dy를 0에서 누적한다. 프레임
+                    # worker와 tracker를 동시에 만지지 않도록 worker에서 실행한다.
+                    await self.work(self._apply_minimap_place_ack)
+            else:
+                self._minimap_place_manual = False
+                self._reset_minimap_place_schedule()
+            if not self._minimap_place_enabled:
+                self._reset_minimap_place_schedule()
             return
         if kind == "app.shutdown":
             self.running = self.capture_enabled = False
@@ -889,6 +1193,9 @@ class Engine:
                         self._minimap_close_verify = False
                         self._minimap_close_guard = None
                         self._minimap_close_pending = False
+                        # 이 프레임은 위치·배율이 atlas 기준으로 검증됐다.
+                        # 같은 크롭을 장소 캐시에 저장해 이후 lost 복구에 쓴다.
+                        self._add_minimap_place_from_calibration(frame, mm_circle, calibration)
                     elif (not self.minimap_calibrator.has_reference
                           and self._minimap_close_pending):
                         # 큰 지도 기준으로도 현재 지형을 확인하지 못했다. 옛
@@ -896,6 +1203,7 @@ class Engine:
                         # 앱이 재앵커할 때까지 숨긴다.
                         self._minimap_close_pending = False
                         self.minimap.lost = True
+                        self._arm_minimap_place_after_failure()
                         mm["lost"] = True
                         mm["reason"] = "지도 닫힘 위치 확인 실패 · 지도 재개방 필요"
                         packet["minimap"]["lost"] = True
@@ -942,6 +1250,14 @@ class Engine:
                         f"inliers={result.get('inliers', '-')} trigger={trigger}"
                         + (f" reason={result.get('reason')}" if result.get("reason") else "")
                     )
+            # 닫힘 검증/자동 보정보다 우선순위가 낮은 마지막 안전망. lost이고
+            # 캐시가 있을 때만 0.6초 간격 2회 확인을 통과한 후보를 보낸다.
+            if self._minimap_place_enabled and not self.map_open:
+                place = self._minimap_place_poll(
+                    mm, packet.get("captured_at"), capture_width=w,
+                )
+                if place is not None:
+                    packet["minimap_place"] = place
             return packet
         # The minimap is the world-view HUD; once the big map opens it is gone.
         self.minimap.reset()
@@ -1180,6 +1496,11 @@ class Engine:
             self._minimap_live = False
         if generation != self.generation or not self.capture_enabled:
             return
+        # 장소 캐시 후보는 항상 engine.minimap(lost=true) 뒤에 보낸다. 앱은
+        # 그 메시지로 옛 앵커를 버린 뒤 place를 적용한다.
+        place = packet.get("minimap_place")
+        if place:
+            await self.broadcast(place)
         if not self.map_open:
             self.last_location = None
             if mm and mm["visible"]:

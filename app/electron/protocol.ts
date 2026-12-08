@@ -10,6 +10,7 @@ export const ENGINE_MESSAGE_TYPES = [
   'engine.detection',
   'engine.location',
   'engine.minimap',
+  'engine.minimap.place',
   'engine.game_window',
   'engine.game_windows',
 ] as const;
@@ -21,6 +22,7 @@ export const ENGINE_COMMAND_TYPES = [
   'app.stop_capture',
   'app.set_masks',
   'app.set_layer',
+  'app.minimap_anchor',
   'app.invalidate_view',
   'app.select_window',
   'app.list_windows',
@@ -151,6 +153,49 @@ export interface MinimapCloseVerificationMessage {
   floor_id?: number | null;
 }
 
+/**
+ * 미니맵 장소 캐시가 2회 확인을 통과해 복원한 절대 앵커. engine.minimap의
+ * lost 상태 뒤에 도착하며, 앱은 옛 앵커를 버린 뒤에만 적용한다.
+ */
+export interface MinimapPlaceMessage {
+  v: typeof PROTOCOL_VERSION;
+  type: 'engine.minimap.place';
+  seq: number;
+  /** 엔진 미니맵 추적 세션. 현재 세션과 다르면 무시한다. */
+  session: number;
+  /** 캐시 키프레임 ID. 중복 적용 방지용. */
+  cache_id: string;
+  map_id: number;
+  floor_id: number | null;
+  /** 미니맵 크롭 중심의 atlas 좌표. */
+  x: number;
+  y: number;
+  /** atlas px / 현재 capture px. */
+  scale: number;
+  /** 1920px 기준 정규화 배율(로그/검증용). */
+  scale_1920?: number;
+  method: 'sift';
+  inliers: number;
+  score: number;
+  rotation: number;
+  stable: true;
+  captured_at?: number;
+}
+
+/** 앱 → 엔진: 현재 미니맵 앵커/배율/캐시 사용 상태를 동기화한다. */
+export interface MinimapAnchorCommand {
+  v: typeof PROTOCOL_VERSION;
+  type: 'app.minimap_anchor';
+  anchored: boolean;
+  enabled?: boolean;
+  map_id?: number | null;
+  floor_id?: number | null;
+  x?: number;
+  y?: number;
+  scale?: number;
+  source?: 'player' | 'center' | 'manual' | 'auto' | 'place';
+}
+
 export interface MinimapMessage {
   v: typeof PROTOCOL_VERSION;
   type: 'engine.minimap';
@@ -223,6 +268,7 @@ export type EngineMessage =
   | DetectionMessage
   | LocationMessage
   | MinimapMessage
+  | MinimapPlaceMessage
   | GameWindowMessage
   | GameWindowsMessage;
 
@@ -259,6 +305,8 @@ export interface ConfigureCommand {
     window_hint?: string;
     map_regions_path?: string;
     capture_excludes_overlay?: boolean;
+    /** 검증된 미니맵 장소 키프레임 캐시(Phase 1: 세션 메모리) 사용 여부. */
+    minimap_place_cache?: boolean;
     tracker: { open_frames: number; close_frames: number; open_score: number; close_score: number; max_fps_when_idle: number };
   };
 }
@@ -306,6 +354,7 @@ export type EngineCommand =
   | StopCaptureCommand
   | SetMasksCommand
   | SetLayerCommand
+  | MinimapAnchorCommand
   | ConfigureCommand
   | SetSourceCommand
   | SelectWindowCommand
@@ -413,6 +462,21 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
         if (c.map_id !== undefined && c.map_id !== null && (!Number.isSafeInteger(c.map_id) || Number(c.map_id) <= 0)) return fail('minimap close verification map invalid');
         if (c.floor_id !== undefined && c.floor_id !== null && (!Number.isSafeInteger(c.floor_id) || Number(c.floor_id) <= 0)) return fail('minimap close verification floor invalid');
       }
+      break;
+    }
+    case 'engine.minimap.place': {
+      if (!Number.isSafeInteger(m.session) || Number(m.session) < 0) return fail('minimap place session invalid');
+      if (typeof m.cache_id !== 'string' || m.cache_id.length === 0 || m.cache_id.length > 200) return fail('minimap place cache id invalid');
+      if (!Number.isSafeInteger(m.map_id) || Number(m.map_id) <= 0) return fail('minimap place map invalid');
+      if (m.floor_id !== null && (!Number.isSafeInteger(m.floor_id) || Number(m.floor_id) <= 0)) return fail('minimap place floor invalid');
+      if (!isFiniteNumber(m.x) || !isFiniteNumber(m.y)) return fail('minimap place position invalid');
+      if (!isFiniteNumber(m.scale) || Number(m.scale) <= 0) return fail('minimap place scale invalid');
+      if (m.scale_1920 !== undefined && (!isFiniteNumber(m.scale_1920) || Number(m.scale_1920) <= 0)) return fail('minimap place scale1920 invalid');
+      if (m.method !== 'sift') return fail('minimap place method invalid');
+      if (!Number.isSafeInteger(m.inliers) || Number(m.inliers) < 0) return fail('minimap place inliers invalid');
+      if (!isFiniteNumber(m.score) || !isFiniteNumber(m.rotation)) return fail('minimap place metrics invalid');
+      if (m.stable !== true) return fail('minimap place stable invalid');
+      if (m.captured_at !== undefined && (!isFiniteNumber(m.captured_at) || Number(m.captured_at) <= 0)) return fail('minimap place timestamp invalid');
       break;
     }
     case 'engine.game_window':

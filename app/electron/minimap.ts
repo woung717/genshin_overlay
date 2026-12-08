@@ -201,6 +201,70 @@ export function minimapCloseVerificationPose(
   });
 }
 
+/** 장소 캐시가 복원한 미니맵 앵커 후보(프로토콜 snake_case의 앱 내부 표현). */
+export interface MinimapPlace {
+  cacheId: string;
+  session: number;
+  mapId: number;
+  floor: number | null;
+  /** 미니맵 크롭 중심의 atlas 좌표. */
+  x: number;
+  y: number;
+  /** atlas px / 현재 capture px. */
+  scale: number;
+  capturedAt?: number;
+}
+
+/** 장소 캐시 후보를 적용할지 판단하는 현재 앱 상태. */
+export interface MinimapPlaceContext {
+  mapOpen: boolean;
+  closeVerifyPending: boolean;
+  anchorSource: 'player' | 'center' | 'manual' | 'auto' | 'place' | null;
+  anchor: MinimapAnchor | null;
+  lost: boolean;
+  session: number;
+  placeSession: number;
+  capturedAt?: number;
+  now: number;
+  maxAgeMs?: number;
+}
+
+/** 장소 캐시 후보를 앵커·추적으로 변환한다. 값이 비정상이면 null. */
+export function minimapPlacePose(place: MinimapPlace): { anchor: MinimapAnchor; track: MinimapTrack; scale: number } | null {
+  if (!place || typeof place.cacheId !== 'string' || place.cacheId.length === 0) return null;
+  if (!Number.isSafeInteger(place.session) || place.session < 0) return null;
+  if (!Number.isSafeInteger(place.mapId) || place.mapId <= 0) return null;
+  if (place.floor !== null && (!Number.isSafeInteger(place.floor) || place.floor <= 0)) return null;
+  if (!finite(place.x) || !finite(place.y)) return null;
+  if (!finite(place.scale) || place.scale < .1 || place.scale > 8) return null;
+  return {
+    anchor: { mapId: place.mapId, floor: place.floor, x: place.x, y: place.y },
+    track: { dx: 0, dy: 0 },
+    scale: place.scale,
+  };
+}
+
+/**
+ * 장소 캐시 적용 규칙. 닫힘 검증/자동 보정이 우선이고, 정상 추적 중인
+ * 앵커나 수동 앵커는 절대 덮지 않는다. 세션이 다르거나 오래된 후보도 버린다.
+ */
+export function minimapPlaceAccepted(place: MinimapPlace, context: MinimapPlaceContext): boolean {
+  if (!minimapPlacePose(place)) return false;
+  if (context.mapOpen || context.closeVerifyPending) return false;
+  if (context.anchorSource === 'manual') return false;
+  if (context.session !== context.placeSession) return false;
+  // lost 상태에서 앵커가 이미 지워졌더라도 유효 앵커가 남아 있으면 덮지 않는다.
+  if (context.anchor !== null && !context.lost) return false;
+  if (context.capturedAt !== undefined) {
+    if (!finite(context.capturedAt) || !finite(context.now)) return false;
+    const maxAge = finite(context.maxAgeMs) && context.maxAgeMs! >= 0 ? context.maxAgeMs! : 2000;
+    if (context.now - context.capturedAt > maxAge) return false;
+    // 시계가 뒤로 간 상태의 미래 프레임도 신뢰하지 않는다.
+    if (context.capturedAt - context.now > 1000) return false;
+  }
+  return true;
+}
+
 /** 미니맵 배율 레벨로 인정하는 확대 비율(1×/2×/3× 및 축소). */
 export const MINIMAP_SCALE_FACTORS = [1, 2, 3, 1 / 2, 1 / 3] as const;
 /** 관측 배율을 1×/2×/3× 레벨로 스냅할 때 허용하는 상대 오차. */
