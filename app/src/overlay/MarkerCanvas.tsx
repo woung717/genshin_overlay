@@ -16,6 +16,7 @@ import { reconcileMarkers } from './markerPool';
 import {IconTextureCache,markerIconPath} from './icon-assets';
 import {markerMetrics,minimapMarkerMetrics} from '../../electron/marker-sizing';
 import {markerAnchorDy} from '../../electron/marker-anchor';
+import {nearestMarkerAtPoint, type MarkerHitTarget} from '../../electron/marker-hit';
 import {insideMinimapCircle} from '../../electron/minimap';
 import type { MarkerDetail, MarkerDetailResult } from '../../electron/marker-detail';
 import { matchesClickChord } from '../../electron/click-chord';
@@ -210,6 +211,29 @@ export default function MarkerCanvas() {
     visibleRef.current = next;
   }
 
+  /**
+   * 미니맵에서 클릭 좌표에 가장 가까운 마커를 고른다.
+   * 히트박스가 아이콘보다 커서 가까운 마커끼리 겹치면, DOM 순서(나중 요소)가
+   * 포인터 끝이 아닌 몸통 쪽 마커를 클릭 대상으로 만들 수 있기 때문이다.
+   * 큰 지도는 기존처럼 실제로 클릭된 DOM 요소를 그대로 쓴다.
+   */
+  function clickedMarker(m: MarkerItem, e: { clientX: number; clientY: number }): MarkerItem {
+    if (!minimapRef.current) return m;
+    const list = markersRef.current;
+    if (list.length === 0) return m;
+    const shift = latestShiftRef.current;
+    const half = minimapMarkerMetrics(panelRef.current.markerSize).hitHalf;
+    const targets: MarkerHitTarget[] = list.map((it) => ({
+      x: it.x + shift.x,
+      y: it.y + shift.y,
+      half,
+      visible: visibleRef.current.get(markerKey(it)) === true,
+    }));
+    const fallback = list.findIndex((it) => it.map_id === m.map_id && it.point_id === m.point_id);
+    const index = nearestMarkerAtPoint(targets, { x: e.clientX, y: e.clientY }, fallback);
+    return index >= 0 ? list[index] : m;
+  }
+
   function drawMarkers(): void {
     const container = containerRef.current;
     if (!container) return;
@@ -398,12 +422,14 @@ export default function MarkerCanvas() {
               // press 식별자로 DOM down 시점과 물리 제스처를 상관시켜 중복·오래된 제스처 재사용을 막는다.
               // 클릭 모드 드래그 보호: 마커 위에서 지도를 끌면 클릭으로 취급하지 않는다.
               if (pressDragged(e.currentTarget, e)) return;
-              void bridge.invoke('markers:input', { kind: 'click', map_id: m.map_id, point_id: m.point_id, press: pressOf(e.currentTarget) });
+              const target = clickedMarker(m, e);
+              void bridge.invoke('markers:input', { kind: 'click', map_id: target.map_id, point_id: target.point_id, press: pressOf(e.currentTarget) });
             }}
             onContextMenu={(e) => {
               e.preventDefault();
               if (pressDragged(e.currentTarget, e)) return;
-              void bridge.invoke('markers:input', { kind: 'contextmenu', map_id: m.map_id, point_id: m.point_id, press: pressOf(e.currentTarget) });
+              const target = clickedMarker(m, e);
+              void bridge.invoke('markers:input', { kind: 'contextmenu', map_id: target.map_id, point_id: target.point_id, press: pressOf(e.currentTarget) });
             }}
           />
         ))}
