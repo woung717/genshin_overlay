@@ -6,6 +6,7 @@
 //   → mac에서 Control+좌클릭이 contextmenu로 도착하는 경우에도 물리 좌클릭으로 올바르게 분류된다.
 // - 좌클릭 = 수집(collected) 토글, 우클릭 = 로컬 즐겨찾기(favorite) 토글(같은 상호작용 1회 mutation).
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 // CSP가 unsafe-eval을 금지하므로 Pixi의 eval 기반 uniform sync를 polyfill로 대체한다.
 import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
@@ -441,18 +442,20 @@ export default function MarkerCanvas() {
         const label = ready?.label_name ?? labelNames.get(hover.marker.label_id) ?? `HoYoLAB 마커 #${hover.marker.point_id}`;
         const image = ready?.image_url && !brokenImages[ready.image_url] ? ready.image_url : null;
         const icon = markerIconPath(hover.marker.label_id);
-        return (
+        // 오버레이 루트의 공통 불투명도(88%) 밖(body)에 그려서 HoYoLAB 이미지를
+        // 원본 그대로 불투명하게 보여 준다.
+        return createPortal(
           <div
             role="tooltip"
             data-marker-tooltip="1"
             data-input-target="1"
             data-point-id={hover.marker.point_id}
             style={{
-              position: 'absolute',
+              position: 'fixed',
               left: placement.left, top: placement.top,
               width: placement.width, maxWidth: 'calc(100vw - 16px)', maxHeight: placement.maxHeight,
               transform: placement.transform,
-              boxSizing: 'border-box',
+              boxSizing: 'border-box', userSelect: 'none',
               display: 'flex', flexDirection: 'column', gap: 8,
               padding: 10, overflow: 'hidden', pointerEvents: 'auto', zIndex: 20,
               background: '#0f151b', border: '1px solid rgba(125,238,192,0.55)', borderRadius: 10,
@@ -521,14 +524,15 @@ export default function MarkerCanvas() {
                 HoYoLAB 인터랙티브 지도 · {hover.marker.point_id}
               </div>
             )}
-          </div>
+          </div>,
+          document.body,
         );
       })()}
-      {!minimap && largeImage && (
+      {!minimap && largeImage && createPortal(
         <div
           data-marker-large-image="1"
           style={{
-            position: 'absolute', inset: 0, zIndex: 30,
+            position: 'fixed', inset: 0, zIndex: 30, userSelect: 'none',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: 'rgba(0,0,0,0.82)', pointerEvents: 'none',
           }}
@@ -556,7 +560,8 @@ export default function MarkerCanvas() {
           }}>
             {clickChord} 조합키를 떼면 닫힙니다
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
