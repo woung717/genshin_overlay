@@ -2,7 +2,8 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { openDb } from '../electron/db';
 import { Persist } from '../electron/persist';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -177,5 +178,238 @@ describe('대량 쓰기는 한 트랜잭션에 묶인다 (Windows main 루프 �
     ])).toThrow();
     expect(p.labelNames().has(1)).toBe(false);
     db.close();
+  });
+});
+
+describe('지도 캘리브레이션 영속화 (schema v3)', () => {
+  function openFresh(name: string): { db: ReturnType<typeof openDb>; p: Persist; file: string } {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'genshin-overlay-cal-'));
+    const file = path.join(dir, name);
+    const db = openDb(dir, 'test-app-root', { dbFile: file });
+    return { db, p: new Persist(db), file };
+  }
+
+  function calibrationRow(overrides: Record<string, unknown> = {}) {
+    return {
+      map_id: 2,
+      floor_key: -1,
+      point_id: 100673,
+      area_id: 16,
+      kind: 'waypoint',
+      hoyolab_x: 8299.5,
+      hoyolab_y: 4535.3,
+      game_x: 8304,
+      game_y: 4535.3,
+      confidence: 0.92,
+      ...overrides,
+    };
+  }
+
+  it('upsert/조회/요약/삭제가 동작한다', () => {
+    const { db, p } = openFresh('genshin-overlay.sqlite3');
+    try {
+      p.upsertCalibrationPairs([
+        calibrationRow(),
+        calibrationRow({ point_id: 100674, game_x: 8385.5 }),
+      ]);
+      expect(p.calibrationPairs(2, null)).toHaveLength(2);
+
+      p.upsertCalibrationPairs([calibrationRow({ game_x: 8306, confidence: 0.95 })]);
+      const rows = p.calibrationPairs(2, null);
+      expect(rows).toHaveLength(2);
+      const updated = rows.find((r) => r.point_id === 100673)!;
+      expect(updated.game_x).toBe(8306);
+      expect(updated.confidence).toBe(0.95);
+
+      const summary = p.calibrationSummary();
+      expect(summary.pairs).toBe(2);
+      expect(summary.maps).toHaveLength(1);
+      expect(summary.maps[0]).toMatchObject({ mapId: 2, floorId: null, pairs: 2 });
+      expect(summary.maps[0].updatedAt).toBeGreaterThan(0);
+
+      expect(p.clearCalibration(2)).toBe(2);
+      expect(p.allCalibrationPairs()).toHaveLength(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('floor null은 -1 키로 왕복하고 지하층과 분리한다', () => {
+    const { db, p } = openFresh('genshin-overlay.sqlite3');
+    try {
+      p.upsertCalibrationPairs([
+        calibrationRow(),
+        // 타입은 number지만 런타임 null도 -1로 정규화한다.
+        calibrationRow({ point_id: 100675, floor_key: null as unknown as number }),
+        calibrationRow({ point_id: 200001, floor_key: 334, kind: 'statue' }),
+        calibrationRow({ map_id: 7, point_id: 300001, floor_key: -1 }),
+      ]);
+      const surface = p.calibrationPairs(2, null);
+      expect(surface.map((r) => r.point_id).sort()).toEqual([100673, 100675]);
+      expect(surface.every((r) => r.floor_key === -1)).toBe(true);
+      expect(p.calibrationPairs(2, 334).map((r) => r.point_id)).toEqual([200001]);
+      expect(p.calibrationPairs(2, 335)).toHaveLength(0);
+
+      const summary = p.calibrationSummary();
+      expect(summary.pairs).toBe(4);
+      expect(summary.maps).toEqual([
+        expect.objectContaining({ mapId: 2, floorId: null, pairs: 2 }),
+        expect.objectContaining({ mapId: 2, floorId: 334, pairs: 1 }),
+        expect.objectContaining({ mapId: 7, floorId: null, pairs: 1 }),
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('map_calibration_meta 스탬프를 저장/갱신/조회한다', () => {
+    const { db, p } = openFresh('genshin-overlay.sqlite3');
+    try {
+      expect(p.getCalibrationMeta('atlas_stamp')).toBeNull();
+      p.setCalibrationMeta('atlas_stamp', 'atlas-v1');
+      p.setCalibrationMeta('calibration_version', '1');
+      expect(p.getCalibrationMeta('atlas_stamp')).toBe('atlas-v1');
+      p.setCalibrationMeta('atlas_stamp', 'atlas-v2');
+      expect(p.getCalibrationMeta('atlas_stamp')).toBe('atlas-v2');
+      expect(p.getCalibrationMeta('missing')).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+
+  it('비정상 행은 건너뛰고 confidence는 0..1로 clamp한다', () => {
+    const { db, p } = openFresh('genshin-overlay.sqlite3');
+    try {
+      p.upsertCalibrationPairs([
+        calibrationRow({ point_id: 1, confidence: 1.4 }),
+        calibrationRow({ point_id: 2, hoyolab_x: Number.NaN }),
+        calibrationRow({ point_id: 3, kind: '   ' }),
+        calibrationRow({ point_id: 4, map_id: Number.NaN }),
+        calibrationRow({ point_id: 5, area_id: null, confidence: -0.2 }),
+      ]);
+      const rows = p.allCalibrationPairs();
+      expect(rows.map((r) => r.point_id).sort()).toEqual([1, 5]);
+      expect(rows.find((r) => r.point_id === 1)!.confidence).toBe(1);
+      expect(rows.find((r) => r.point_id === 5)!.confidence).toBe(0);
+      expect(rows.find((r) => r.point_id === 5)!.area_id).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+
+  it('전체 초기화는 페어와 메타를 함께 지우고, 맵별 초기화는 전역 메타를 보존한다', () => {
+    const { db, p } = openFresh('genshin-overlay.sqlite3');
+    try {
+      p.upsertCalibrationPairs([
+        calibrationRow(),
+        calibrationRow({ map_id: 7, point_id: 300001 }),
+      ]);
+      p.setCalibrationMeta('atlas_stamp', 'atlas-v1');
+
+      expect(p.clearCalibration(2)).toBe(1);
+      expect(p.allCalibrationPairs().map((r) => r.map_id)).toEqual([7]);
+      expect(p.getCalibrationMeta('atlas_stamp')).toBe('atlas-v1');
+
+      expect(p.clearCalibration()).toBe(1);
+      expect(p.allCalibrationPairs()).toHaveLength(0);
+      expect(p.getCalibrationMeta('atlas_stamp')).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+
+  it('v2 DB를 v3로 마이그레이션하고 collected/settings 행을 보존한다', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'genshin-overlay-v2-'));
+    const file = path.join(dir, 'genshin-overlay.sqlite3');
+    const old = new DatabaseSync(file);
+    old.exec(`
+      CREATE TABLE schema_meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO schema_meta VALUES ('schema_version','2');
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+      INSERT INTO settings VALUES ('profile.active','"default-local"',0);
+      INSERT INTO settings VALUES ('theme','"dark"',111);
+      CREATE TABLE profiles (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('local','sync')),
+        account_id TEXT UNIQUE, created_at INTEGER NOT NULL,
+        CHECK((kind='local' AND account_id IS NULL) OR (kind='sync' AND account_id IS NOT NULL))
+      );
+      INSERT INTO profiles VALUES ('default-local','기본 로컬','local',NULL,0);
+      INSERT INTO profiles VALUES ('legacy-quarantine','이전 동기화 기록 (격리)','local',NULL,0);
+      CREATE TABLE profile_settings (
+        profile_id TEXT NOT NULL REFERENCES profiles(id), key TEXT NOT NULL, value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL, PRIMARY KEY(profile_id,key)
+      );
+      CREATE TABLE collected_states (
+        profile_id TEXT NOT NULL, map_id INTEGER NOT NULL, point_id INTEGER NOT NULL,
+        collected INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
+        source TEXT NOT NULL DEFAULT 'local', account_id TEXT,
+        PRIMARY KEY(profile_id,map_id,point_id)
+      );
+      INSERT INTO collected_states VALUES ('default-local',2,107135,1,123,'local',NULL);
+    `);
+    old.close();
+
+    const db = openDb(dir, 'test-app-root');
+    try {
+      const version = (db.prepare("SELECT value FROM schema_meta WHERE name='schema_version'").get() as { value: string }).value;
+      expect(version).toBe('3');
+      const p = new Persist(db);
+      expect(p.getCollected(2).has(107135)).toBe(true);
+      expect(p.getSetting('theme', null)).toBe('dark');
+
+      const objects = db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index')").all() as Array<{ name: string }>;
+      const names = new Set(objects.map((o) => o.name));
+      expect(names.has('map_calibration')).toBe(true);
+      expect(names.has('map_calibration_meta')).toBe(true);
+      expect(names.has('idx_map_calibration_cell')).toBe(true);
+
+      p.upsertCalibrationPairs([calibrationRow()]);
+      expect(p.calibrationPairs(2, null)).toHaveLength(1);
+
+      // v2 → v3 백업이 마이그레이션 전에 남는다.
+      const backups = readdirSync(dir).filter((f) => f.includes('.pre-v3-'));
+      expect(backups).toHaveLength(1);
+      expect(existsSync(path.join(dir, backups[0]))).toBe(true);
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('v1 DB도 v2를 거쳐 v3까지 이어서 마이그레이션한다', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'genshin-overlay-v1-'));
+    const file = path.join(dir, 'genshin-overlay.sqlite3');
+    const old = new DatabaseSync(file);
+    old.exec(`
+      CREATE TABLE schema_meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO schema_meta VALUES ('schema_version','1');
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+      INSERT INTO settings VALUES ('panel','{"opacity":0.8}',10);
+      CREATE TABLE collected_states (
+        map_id INTEGER NOT NULL, point_id INTEGER NOT NULL, collected INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'local', account_id TEXT,
+        PRIMARY KEY (map_id, point_id)
+      );
+      INSERT INTO collected_states VALUES (2,107135,1,123,'local',NULL);
+    `);
+    old.close();
+
+    const db = openDb(dir, 'test-app-root');
+    try {
+      const version = (db.prepare("SELECT value FROM schema_meta WHERE name='schema_version'").get() as { value: string }).value;
+      expect(version).toBe('3');
+      const p = new Persist(db);
+      expect(p.getCollected(2).has(107135)).toBe(true);
+      expect(p.getSetting<{ opacity: number }>('panel', null).opacity).toBe(0.8);
+      const names = new Set(
+        (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map((o) => o.name),
+      );
+      expect(names.has('map_calibration')).toBe(true);
+      expect(names.has('map_calibration_meta')).toBe(true);
+      expect(readdirSync(dir).some((f) => f.includes('.pre-v2-'))).toBe(true);
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

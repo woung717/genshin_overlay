@@ -1,0 +1,32 @@
+{
+  "reference_width": 3456,
+  "icons": {
+    "waypoint": {
+      "file": "waypoint.png",
+      "anchor": [
+        25,
+        70
+      ],
+      "threshold": 0.84,
+      "mask": "auto"
+    },
+    "statue": {
+      "file": "statue.png",
+      "anchor": [
+        37,
+        102
+      ],
+      "threshold": 0.8,
+      "mask": "auto"
+    },
+    "domain": {
+      "file": "domain.png",
+      "anchor": [
+        42,
+        42
+      ],
+      "threshold": 0.8,
+      "mask": "auto"
+    }
+  }
+}

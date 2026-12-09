@@ -1,0 +1,181 @@
+{
+  "map_id": 2,
+  "floor_id": null,
+  "affine": [
+    0.21478032,
+    1.484e-05,
+    11262.30958275,
+    -1.484e-05,
+    0.21467456,
+    7792.73948373
+  ],
+  "icons": [
+    {
+      "kind": "waypoint",
+      "x": 2372.0,
+      "y": 873.0,
+      "confidence": 1.0,
+      "expected_point_id": 23,
+      "expected_distance": 2.898
+    },
+    {
+      "kind": "domain",
+      "x": 2720.0,
+      "y": 2070.0,
+      "confidence": 1.0,
+      "expected_point_id": 7092,
+      "expected_distance": 2.861
+    },
+    {
+      "kind": "statue",
+      "x": 1758.0,
+      "y": 1216.0,
+      "confidence": 1.0,
+      "expected_point_id": 25,
+      "expected_distance": 1.663
+    },
+    {
+      "kind": "waypoint",
+      "x": 2084.0,
+      "y": 1827.0,
+      "confidence": 0.967,
+      "expected_point_id": 28,
+      "expected_distance": 3.011
+    },
+    {
+      "kind": "waypoint",
+      "x": 3180.0,
+      "y": 1347.0,
+      "confidence": 0.958,
+      "expected_point_id": 22,
+      "expected_distance": 2.689
+    },
+    {
+      "kind": "waypoint",
+      "x": 2908.0,
+      "y": 661.0,
+      "confidence": 0.951,
+      "expected_point_id": 95794,
+      "expected_distance": 7.105
+    },
+    {
+      "kind": "waypoint",
+      "x": 3064.0,
+      "y": 2017.0,
+      "confidence": 0.911,
+      "expected_point_id": 21,
+      "expected_distance": 2.658
+    },
+    {
+      "kind": "waypoint",
+      "x": 2524.0,
+      "y": 177.0,
+      "confidence": 0.906,
+      "expected_point_id": 95795,
+      "expected_distance": 5.48
+    },
+    {
+      "kind": "waypoint",
+      "x": 1542.0,
+      "y": 559.0,
+      "confidence": 0.904,
+      "expected_point_id": 27,
+      "expected_distance": 3.788
+    },
+    {
+      "kind": "waypoint",
+      "x": 1370.0,
+      "y": 1351.0,
+      "confidence": 0.883,
+      "expected_point_id": 26,
+      "expected_distance": 2.163
+    },
+    {
+      "kind": "waypoint",
+      "x": 3242.0,
+      "y": 395.0,
+      "confidence": 0.851,
+      "expected_point_id": 95793,
+      "expected_distance": 5.61
+    }
+  ],
+  "points": [
+    {
+      "point_id": 95795,
+      "label_id": 3,
+      "x": 11805.0,
+      "y": 7825.25,
+      "floor_id": null
+    },
+    {
+      "point_id": 95794,
+      "label_id": 3,
+      "x": 11885.0,
+      "y": 7927.75,
+      "floor_id": null
+    },
+    {
+      "point_id": 95793,
+      "label_id": 3,
+      "x": 11962.0,
+      "y": 7873.0,
+      "floor_id": null
+    },
+    {
+      "point_id": 7092,
+      "label_id": 154,
+      "x": 11849.25,
+      "y": 8238.0,
+      "floor_id": null
+    },
+    {
+      "point_id": 28,
+      "label_id": 3,
+      "x": 11710.0,
+      "y": 8187.929,
+      "floor_id": null
+    },
+    {
+      "point_id": 27,
+      "label_id": 3,
+      "x": 11597.0,
+      "y": 7911.25,
+      "floor_id": null
+    },
+    {
+      "point_id": 26,
+      "label_id": 3,
+      "x": 11558.5,
+      "y": 8081.75,
+      "floor_id": null
+    },
+    {
+      "point_id": 25,
+      "label_id": 2,
+      "x": 11641.0,
+      "y": 8052.5,
+      "floor_id": null
+    },
+    {
+      "point_id": 23,
+      "label_id": 3,
+      "x": 11774.0,
+      "y": 7978.25,
+      "floor_id": null
+    },
+    {
+      "point_id": 22,
+      "label_id": 3,
+      "x": 11947.0,
+      "y": 8079.75,
+      "floor_id": null
+    },
+    {
+      "point_id": 21,
+      "label_id": 3,
+      "x": 11920.5,
+      "y": 8228.35,
+      "floor_id": null
+    }
+  ]
+}

@@ -3,6 +3,10 @@
 
 export const PROTOCOL_VERSION = 2 as const;
 
+const MAP_ICON_KINDS = new Set<string>(['waypoint', 'statue', 'domain', 'stronghold', 'palace', 'seal']);
+const MAP_ICON_MAX_PER_FRAME = 200;
+const MAP_ICON_MAX_PER_KIND = 20;
+
 export const ENGINE_MESSAGE_TYPES = [
   'engine.hello',
   'engine.status',
@@ -21,6 +25,7 @@ export const ENGINE_COMMAND_TYPES = [
   'app.start_capture',
   'app.stop_capture',
   'app.set_masks',
+  'app.set_map_icons',
   'app.set_layer',
   'app.minimap_anchor',
   'app.minimap_place_clear',
@@ -61,6 +66,18 @@ export interface DetectionMessage {
   resumed?: boolean;
 }
 
+/** 게임 지도에서 검출한 네이티브 아이콘 종류(계획 5.1). */
+export type MapIconKind = 'waypoint' | 'statue' | 'domain' | 'stronghold' | 'palace' | 'seal';
+
+export interface MapIcon {
+  kind: MapIconKind;
+  /** 캡처 px 기준 앵커(핀 끝/신상 받침) */
+  x: number;
+  y: number;
+  /** 0..1 */
+  confidence: number;
+}
+
 export interface LocationMessage {
   v: typeof PROTOCOL_VERSION;
   type: 'engine.location';
@@ -85,6 +102,8 @@ export interface LocationMessage {
   player?: { x: number; y: number; radius: number; score: number; cyan?: number; dark?: number; gold?: number; style?: 'disk' | 'glow' };
   reason?: string;
   seeded: boolean; // 이전 위치에서 팽창 검색으로 갱신됨
+  /** 게임 지도에서 검출한 네이티브 아이콘. 없으면 생략(구버전 엔진과 호환). */
+  icons?: MapIcon[];
 }
 
 /** 큰 지도 프레임과 미니맵 지형을 맞춘 자동 보정 결과. */
@@ -319,6 +338,8 @@ export interface ConfigureCommand {
     window_hint?: string;
     map_regions_path?: string;
     capture_excludes_overlay?: boolean;
+    /** 게임 지도 네이티브 아이콘(워프/신상) 검출 사용 여부. */
+    map_icons_enabled?: boolean;
     /** 검증된 미니맵 장소 키프레임 캐시 사용 여부. */
     minimap_place_cache?: boolean;
     /** 장소 캐시 디스크 경로(앱 데이터 디렉터리 하위). */
@@ -362,6 +383,7 @@ export interface ShutdownCommand {
 export interface StartCaptureCommand { v: typeof PROTOCOL_VERSION; type: 'app.start_capture'; source: 'window' | 'fixture' }
 export interface StopCaptureCommand { v: typeof PROTOCOL_VERSION; type: 'app.stop_capture' }
 export interface SetMasksCommand { v: typeof PROTOCOL_VERSION; type: 'app.set_masks'; rects: RectF[] }
+export interface SetMapIconsCommand { v: typeof PROTOCOL_VERSION; type: 'app.set_map_icons'; enabled: boolean }
 export interface SetLayerCommand { v: typeof PROTOCOL_VERSION; type: 'app.set_layer'; mode: 'auto' | 'surface' | 'floor'; map_id?: number | null; floor_id?: number | null }
 export interface MinimapPlaceClearCommand { v: typeof PROTOCOL_VERSION; type: 'app.minimap_place_clear' }
 
@@ -371,6 +393,7 @@ export type EngineCommand =
   | StartCaptureCommand
   | StopCaptureCommand
   | SetMasksCommand
+  | SetMapIconsCommand
   | SetLayerCommand
   | MinimapAnchorCommand
   | ConfigureCommand
@@ -422,6 +445,20 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
       if (m.player !== undefined) {
         const p = m.player as Record<string, unknown> | null;
         if (!p || typeof p !== 'object' || !isFiniteNumber(p.x) || !isFiniteNumber(p.y) || !isFiniteNumber(p.radius) || Number(p.radius) <= 0 || !isFiniteNumber(p.score)) return fail('location.player invalid');
+      }
+      if (m.icons !== undefined) {
+        if (!Array.isArray(m.icons) || m.icons.length > MAP_ICON_MAX_PER_FRAME) return fail('location.icons invalid');
+        const perKind = new Map<string, number>();
+        for (const icon of m.icons) {
+          if (!icon || typeof icon !== 'object') return fail('location.icons invalid');
+          const i = icon as Record<string, unknown>;
+          if (typeof i.kind !== 'string' || !MAP_ICON_KINDS.has(i.kind)) return fail('location.icons kind invalid');
+          if (!isFiniteNumber(i.x) || Number(i.x) < 0 || !isFiniteNumber(i.y) || Number(i.y) < 0) return fail('location.icons position invalid');
+          if (!isFiniteNumber(i.confidence) || Number(i.confidence) < 0 || Number(i.confidence) > 1) return fail('location.icons confidence invalid');
+          const count = (perKind.get(i.kind) ?? 0) + 1;
+          if (count > MAP_ICON_MAX_PER_KIND) return fail('location.icons too many per kind');
+          perKind.set(i.kind, count);
+        }
       }
       break;
     }
