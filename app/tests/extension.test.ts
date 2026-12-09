@@ -261,6 +261,37 @@ describe('MV3 service worker', () => {
     expect(String((port.posted.at(-1) as { error?: string }).error)).toContain('표시 항목');
   });
 
+  it('마커 상세(detail) 요청을 지도 탭으로 상관시키고 이미지·설명 응답을 돌려준다', async () => {
+    const tab = { id: 7, active: true, discarded: false, url: 'https://act.hoyolab.com/ys/app/interactive-map/index.html' };
+    const h = fakeChrome([tab]);
+    run(bundle('background'), { chrome: h.chrome, setTimeout, clearTimeout, setInterval, clearInterval, console, URL });
+    const port = h.ports[0];
+    port.onMessage.emit({ v: 1, type: 'hoyolab.detail', query_id: 'd1', point_id: 4482, nonce: 'abcdefgh' });
+    await tick();
+    expect(h.sendMessage).toHaveBeenCalledWith(7, expect.objectContaining({
+      _bridge: true, type: 'hoyolab.detail', query_id: 'd1', point_id: 4482,
+    }));
+    h.onMessage.emit({
+      message: {
+        _bridge: true, v: 1, type: 'hoyolab.detail_response', query_id: 'd1', ok: true,
+        point_id: 4482, label_id: 79, content: '바위 슬라임 처치시 평범한 보물상자 획득',
+        img: 'https://upload-static.hoyoverse.com/wiki-ys-map/example.png',
+      },
+      sender: { tab: { id: 7, url: tab.url } },
+      response: vi.fn(),
+    });
+    await tick();
+    expect(port.posted.at(-1)).toMatchObject({
+      type: 'hoyolab.detail_response', query_id: 'd1', ok: true, point_id: 4482, label_id: 79,
+    });
+
+    // 포인트 ID가 없으면 페이지로 보내지 않고 즉시 오류로 끝낸다.
+    port.onMessage.emit({ v: 1, type: 'hoyolab.detail', query_id: 'd-bad', nonce: 'abcdefgh' });
+    await tick();
+    expect(port.posted.at(-1)).toMatchObject({ type: 'hoyolab.detail_response', query_id: 'd-bad', ok: false });
+    expect(h.sendMessage).not.toHaveBeenCalledWith(7, expect.objectContaining({ query_id: 'd-bad' }));
+  });
+
   it('포트가 끊기면 onStartup에서 다시 연결한다', async () => {
     const h = fakeChrome([]);
     run(bundle('background'), { chrome: h.chrome, setTimeout, clearTimeout, setInterval, clearInterval, console, URL });
@@ -340,6 +371,25 @@ function pageContext(options: { account?: unknown; accountSequence?: unknown[]; 
           retcode: 0,
           data: {
             list: [...marked].map((pointId) => ({ point_id: pointId, label_id: 1, id: pointId + 1000 })),
+          },
+        }),
+      };
+    }
+    if (url.includes('/v1/map/point/info')) {
+      const pointId = Number(new URL(url).searchParams.get('point_id'));
+      if (pointId === 404) return { ok: true, json: async () => ({ retcode: -1, data: null }) };
+      return {
+        ok: true,
+        json: async () => ({
+          retcode: 0,
+          data: {
+            info: {
+              id: pointId,
+              label_id: 79,
+              content: '바위 슬라임 처치시 평범한 보물상자 획득',
+              img: 'https://upload-static.hoyoverse.com/wiki-ys-map/example.png',
+            },
+            last_update_time: '2026-12-09 12:00:00',
           },
         }),
       };
@@ -755,6 +805,38 @@ describe('MAIN world page adapter', () => {
     await tick();
     expect(ctx.posted.at(-1)).toMatchObject({ type: 'hoyolab.labels_response', query_id: 'l-none', ok: false, labels: [] });
     expect(String((ctx.posted.at(-1) as { error?: string }).error)).toContain('마커 종류 패널');
+  });
+
+  it('마커 상세: 팝업과 같은 공개 상세 API의 이미지·설명을 읽고 실패는 오류로 돌려준다', async () => {
+    const ctx = pageContext({});
+    run(bundle('page_adapter'), ctx.context);
+    dispatch(ctx, {
+      v: 1, type: 'hoyolab.detail', query_id: 'd1', point_id: 4482,
+      genshin_overlay_bridge_token: ctx.token,
+    });
+    await tick();
+    const detail = ctx.posted.at(-1) as {
+      type: string; point_id: number; label_id: number; content: string; img: string; last_update_time: string;
+    };
+    expect(detail).toMatchObject({
+      type: 'hoyolab.detail_response', query_id: 'd1', ok: true,
+      point_id: 4482, label_id: 79,
+      content: '바위 슬라임 처치시 평범한 보물상자 획득',
+      img: 'https://upload-static.hoyoverse.com/wiki-ys-map/example.png',
+      last_update_time: '2026-12-09 12:00:00',
+    });
+    const detailUrl = ctx.fetch.mock.calls.map((call) => String(call[0])).find((url) => url.includes('/v1/map/point/info'));
+    expect(detailUrl).toContain('point_id=4482');
+
+    dispatch(ctx, {
+      v: 1, type: 'hoyolab.detail', query_id: 'd-missing', point_id: 404,
+      genshin_overlay_bridge_token: ctx.token,
+    });
+    await tick();
+    expect(ctx.posted.at(-1)).toMatchObject({
+      type: 'hoyolab.detail_response', query_id: 'd-missing', ok: false, point_id: 404, img: null,
+    });
+    expect(String((ctx.posted.at(-1) as { error?: string }).error)).toContain('HoYoLAB');
   });
 });
 

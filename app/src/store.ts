@@ -112,7 +112,7 @@ export interface AppState {
   panelTab: 'markers' | 'settings';
   counts: { total: number; collected: number } | null;
   armed: boolean;
-  /** 오버레이 클릭 수신 조합키 표시 이름(예: Ctrl+Shift)과 상태 비트. */
+  /** 오버레이 클릭 수신 조합키 표시 이름(기본 Shift)과 상태 비트. */
   clickChord: string;
   chordMask: number;
   /** Windows DWM 히트테스트용 근투명 바탕을 켤지 여부. */
@@ -156,8 +156,8 @@ export const useApp = create<AppState>((set) => ({
   panelTab: 'markers' as 'markers' | 'settings',
   counts: null,
   armed: false,
-  clickChord: 'Ctrl+Shift',
-  chordMask: 3,
+  clickChord: 'Shift',
+  chordMask: 2,
   receiving: false,
   clickMode: false,
   inputState: 0,

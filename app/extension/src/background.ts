@@ -191,7 +191,7 @@ function handleNativeMessage(raw: unknown): void {
   const validated = validateRequest(raw);
   if (!validated.ok) {
     // 요청 형식이 깨졌더라도 ID를 알 수 있으면 앱이 기다리지 않도록 오류를 돌려준다.
-    if (isRecord(raw) && (raw.type === 'hoyolab.query' || raw.type === 'hoyolab.write' || raw.type === 'hoyolab.account' || raw.type === 'hoyolab.focus' || raw.type === 'hoyolab.labels' || raw.type === 'hoyolab.labels_write') && raw.v === V) {
+    if (isRecord(raw) && (raw.type === 'hoyolab.query' || raw.type === 'hoyolab.write' || raw.type === 'hoyolab.account' || raw.type === 'hoyolab.focus' || raw.type === 'hoyolab.labels' || raw.type === 'hoyolab.labels_write' || raw.type === 'hoyolab.detail') && raw.v === V) {
       const type = raw.type as RequestType;
       const id = raw.type === 'hoyolab.write' || raw.type === 'hoyolab.focus' || raw.type === 'hoyolab.labels_write' ? raw.request_id : raw.query_id;
       if (typeof id === 'string' && id) postNative(errorResponse(type, id, validated.error));
@@ -306,7 +306,9 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
           ? 'hoyolab.labels'
           : raw.type === 'hoyolab.labels_write_response'
             ? 'hoyolab.labels_write'
-            : 'hoyolab.account';
+            : raw.type === 'hoyolab.detail_response'
+              ? 'hoyolab.detail'
+              : 'hoyolab.account';
   const key = `${type}:${id}`;
   const item = pending.get(key);
   if (!item) {

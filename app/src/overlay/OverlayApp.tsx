@@ -8,7 +8,7 @@ import Panel from './Panel';
 import {installOverlayWheelGate} from './wheel';
 
 // 오버레이 창: Pixi 마커 캔버스(전체) + 오른쪽 불투명 접이식 패널.
-// 입력 정책: 창 레벨에서 일반·Alt 단독 클릭 통과. Ctrl+Shift 동안 실제 조작 대상 rect만 수신.
+// 입력 정책: 창 레벨에서 일반·Alt 단독 클릭 통과. 설정한 조합키(기본 Shift) 동안 실제 조작 대상 rect만 수신.
 // 상태: storeSync가 main 브로드캐스트(markers:set/location/status/panel)와
 // 초기 snapshot(state:get + markers:current)을 zustand로 연결한다.
 export default function OverlayApp() {

@@ -2,7 +2,7 @@
 // drag lifecycle·Alt 투과·토큰 유실 복구를 상세히 검증한다.
 import { describe, expect, it } from 'vitest';
 import { shouldReceiveMouse, isOverlayChord, shouldHideForGamePress } from '../electron/input-policy';
-import { CHORD_ALT, CHORD_CTRL } from '../electron/click-chord';
+import { CHORD_ALT, CHORD_CTRL, CHORD_SHIFT } from '../electron/click-chord';
 
 const decide = (o: Partial<Parameters<typeof shouldReceiveMouse>[0]> = {}) =>
   shouldReceiveMouse({
@@ -23,34 +23,35 @@ it('hides on the first game press without waiting for motion, but preserves over
 });
 
 describe('input policy', () => {
-  it('Ctrl+Shift 위에서 마커/컨트롤 영역만 수신; 빈 공간은 통과, Alt 여분은 허용', () => {
+  it('Shift 위에서 마커/컨트롤 영역만 수신; 빈 공간은 통과, Alt 여분은 허용', () => {
     for (let state = 0; state < 16; state++) {
-      // 3=Ctrl+Shift, 7=Ctrl+Shift+Alt(게임 마우스 커서용 Alt 여분)
-      expect(decide({ state })).toBe(state === 3 || state === 7);
+      // 2=Shift, 6=Shift+Alt(게임 마우스 커서용 Alt 여분)
+      expect(decide({ state })).toBe(state === 2 || state === 6);
     }
-    expect(decide({ state: 3, overTarget: false })).toBe(false); // 빈 공간 통과
+    expect(decide({ state: 2, overTarget: false })).toBe(false); // 빈 공간 통과
   });
 
   it('숨김 오버레이/모디파이어 토큰 유실 시 통과로 복구', () => {
-    expect(decide({ state: 3, visible: false })).toBe(false);
-    expect(decide({ state: 3, healthy: false })).toBe(false);
+    expect(decide({ state: 2, visible: false })).toBe(false);
+    expect(decide({ state: 2, healthy: false })).toBe(false);
   });
 
   it('게임 드래그 중 라우팅을 바꾸지 않는다(마우스 버튼 16/32은 토큰으로만 복구)', () => {
-    expect(decide({ state: 3 | 16 })).toBe(false);
-    expect(decide({ state: 3 | 32 })).toBe(false);
-    expect(decide({ state: 3 | 16, wasReceiving: true })).toBe(true); // 오버레이 클릭 유지
+    expect(decide({ state: 2 | 16 })).toBe(false);
+    expect(decide({ state: 2 | 32 })).toBe(false);
+    expect(decide({ state: 2 | 16, wasReceiving: true })).toBe(true); // 오버레이 클릭 유지
     expect(decide({ state: 16, wasReceiving: true })).toBe(true); // 릴리스 시에도 같은 앱으로 라우팅 유지
     expect(decide({ state: 0, wasReceiving: true })).toBe(false); // 종료 후 통과 복구
   });
 
-  it('Ctrl+Shift 조합은 우클릭도 수신 대상이다(마커 즐겨찾기 우클릭)', () => {
-    expect(decide({ state: 3 })).toBe(true);
+  it('Shift 조합은 우클릭도 수신 대상이다(마커 즐겨찾기 우클릭)', () => {
+    expect(decide({ state: 2 })).toBe(true);
   });
 
   it('isOverlayChord는 Meta 조합 혼동을 배제한다(mac Control-click 구분)', () => {
-    expect(isOverlayChord(3)).toBe(true);
-    expect(isOverlayChord(7)).toBe(true); // Ctrl+Shift + 게임 커서용 Alt
+    expect(isOverlayChord(2)).toBe(true);
+    expect(isOverlayChord(6)).toBe(true); // Shift + 게임 커서용 Alt
+    expect(isOverlayChord(3)).toBe(false); // Ctrl+Shift
     expect(isOverlayChord(4)).toBe(false); // Alt 단독
     expect(isOverlayChord(8)).toBe(false); // Command
     expect(isOverlayChord(11)).toBe(false); // Ctrl+Shift plus Command
@@ -76,13 +77,13 @@ describe('input policy', () => {
     expect(decide({ state: 8 | CHORD_ALT, minimap: true })).toBe(true);
     expect(decide({ state: 8 | 1, minimap: true })).toBe(false); // Ctrl/Shift 섞이면 불일치
     expect(decide({ state: 8, minimap: false })).toBe(false);
-    // 조합키(Ctrl+Shift)는 미니맵에서도 계속 유효하다.
-    expect(decide({ state: 3, minimap: true })).toBe(true);
+    // 기본 조합키(Shift)는 미니맵에서도 계속 유효하다.
+    expect(decide({ state: CHORD_SHIFT, minimap: true })).toBe(true);
   });
 });
 
-it('uses Ctrl+Shift; ordinary, Alt-only and Alt+Shift clicks still pass through',()=>{
- expect(isOverlayChord(3)).toBe(true);
- expect(isOverlayChord(3|4)).toBe(true); // 게임 커서용 Alt 여분 허용
- for(const state of [0,1,2,4,6,3|8])expect(isOverlayChord(state)).toBe(false);
+it('uses Shift; ordinary, Alt-only, Ctrl+Shift and Meta clicks still pass through',()=>{
+ expect(isOverlayChord(2)).toBe(true);
+ expect(isOverlayChord(2|4)).toBe(true); // 게임 커서용 Alt 여분 허용
+ for(const state of [0,1,3,4,7,2|8])expect(isOverlayChord(state)).toBe(false);
 });

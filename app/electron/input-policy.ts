@@ -3,7 +3,7 @@
 // - 토큰 유실 시 즉시 통과로 복구한다.
 import {DEFAULT_CLICK_CHORD, isMinimapClickChord, matchesClickChord} from './click-chord';
 
-export const OVERLAY_CHORD = DEFAULT_CLICK_CHORD; // 기본 Control + Shift, no Alt/Command
+export const OVERLAY_CHORD = DEFAULT_CLICK_CHORD; // 기본 Shift, no Alt/Command
 
 /** 클릭 수신 조합키. 큰 지도·패널·미니맵 모두 이 조합키를 공유한다(모드는 서로 배타적).
  *  게임 마우스 커서용 Alt는 여분으로 눌러도 일치한다(matchesClickChord 참조). */

@@ -15,7 +15,7 @@
 //   먼저 도착할 수 있다. 결합 후보가 없으면 짧고 상한 있는 pending(PENDING_WINDOW_MS·MAX_PENDING)으로
 //   접수하고, 이후 sample 도착 시 동일 규칙으로 해석한다. 기한 만료·숨김·stale·무효화(generation 변화)는 폐기하고
 //   거부로 기록한다(영구 거부 저장으로 뒤늦은 sample을 살릴 수 없는 상황을 만들지 않는다).
-// - chord(Ctrl+Shift, Alt/Meta 없음)는 claim 시점에 항상 재확인한다.
+// - chord(기본 Shift, Alt/Meta 없음)는 claim 시점에 항상 재확인한다.
 import {isOverlayChord} from './input-policy';
 
 export type PhysicalButton = 'left' | 'right';
@@ -114,7 +114,7 @@ export class GestureTracker {
   public readonly pendingEvents: Array<{ at: number; pressId: number; type: 'registered' | 'resolved' | 'discarded'; reason: string }> = [];
   /** 해석 성공 시 main이 mutation을 적용한다. false 반환 시 route 검증 실패로 fail closed 기록. */
   public resolver: ((rc: ResolvedClaim) => boolean) | null = null;
-  /** claim 시점의 modifier 정책. 큰 지도는 Ctrl+Shift, 미니맵은 Command 전용. */
+  /** claim 시점의 modifier 정책. 큰 지도는 기본 Shift, 미니맵은 Command 전용. */
   public chordCheck: (state: number) => boolean = isMarkerChord;
 
   constructor(private lifetimeMs: number = 900) {}

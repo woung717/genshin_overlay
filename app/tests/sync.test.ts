@@ -385,3 +385,32 @@ describe('sync: 지도 표시 항목(마커 종류 필터) 읽기·적용', () =
     }).not.toThrow();
   });
 });
+
+describe('sync: 마커 말풍선 상세', () => {
+  let h: ReturnType<typeof setup>;
+  beforeEach(() => { h = setup(); });
+
+  it('point_id로 상세를 요청하고 이미지·설명 응답을 상관시킨다', async () => {
+    const promise = h.sync.fetchDetail(4482);
+    await new Promise((r) => setTimeout(r, 10));
+    const msg = h.sent[0] as { type: string; query_id: string; point_id: number };
+    expect(msg).toMatchObject({ type: 'hoyolab.detail', point_id: 4482 });
+    h.sync.onBridgeMessage({
+      v: 1, type: 'hoyolab.detail_response', query_id: msg.query_id, ok: true,
+      point_id: 4482, label_id: 79, content: '바위 슬라임 처치시 평범한 보물상자 획득',
+      img: 'https://upload-static.hoyoverse.com/wiki-ys-map/example.png',
+    });
+    const r = await promise;
+    expect(r).toMatchObject({ ok: true, point_id: 4482, label_id: 79 });
+    expect(r?.content).toContain('보물상자');
+    expect(r?.img).toContain('hoyoverse.com');
+  });
+
+  it('브리지가 없거나 ID가 잘못되면 요청을 보내지 않고 null을 돌려준다', async () => {
+    await expect(h.sync.fetchDetail(0)).resolves.toBeNull();
+    await expect(h.sync.fetchDetail(-1)).resolves.toBeNull();
+    h.sync.clearBridge();
+    await expect(h.sync.fetchDetail(4482)).resolves.toBeNull();
+    expect(h.sent).toHaveLength(0);
+  });
+});

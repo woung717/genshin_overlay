@@ -11,7 +11,7 @@ import { execFile } from 'node:child_process';
 import { WebSocketServer, WebSocket } from 'ws';
 import { spawnEngineProcess, stopEngine, findVenvPython } from './engine-launcher';
 import { shouldReceiveMouse, shouldHideForGamePress } from './input-policy';
-import { DEFAULT_CLICK_CHORD, DEFAULT_CLICK_CHORD_TEXT, clickChordFromSetting, clickChordLabel, isMinimapClickChord, matchesClickChord, parseClickChord } from './click-chord';
+import { CHORD_CTRL, CHORD_SHIFT, DEFAULT_CLICK_CHORD, DEFAULT_CLICK_CHORD_TEXT, clickChordFromSetting, clickChordLabel, isMinimapClickChord, matchesClickChord, parseClickChord } from './click-chord';
 import { FixtureGuard } from './guard';
 import { isPlausibleGameContent, windowGeometry } from './window-geometry';
 import { GestureTracker, type ClaimDecision, type GestureBeginContext, type ResolvedClaim } from './gesture';
@@ -41,6 +41,7 @@ import {overlayWindowOptions,protectOverlayActivation,shouldRaiseSettingsOnActiv
 import {installNativeHost} from './portable-extension';
 import { PROTOCOL_VERSION, BRIDGE_PONG, type EngineMessage, type EngineCommand, type GameWindowMessage, type LocationMessage, type DetectionMessage, type MinimapMessage, type MinimapCorrectionMessage, type MinimapCloseVerificationMessage, type MinimapPlaceMessage, type MinimapAnchorCommand, type MinimapPlaceStats, type HoyolabFocusResponse } from './protocol';
 import { startBridgeHeartbeat } from './bridge-heartbeat';
+import { DETAIL_CACHE_MAX, DETAIL_CACHE_TTL_MS, normalizeDetailContent, normalizeDetailImageUrl, type MarkerDetail, type MarkerDetailResult } from './marker-detail';
 
 const APP_ROOT = path.resolve(__dirname, '..', '..'); // dist/main → app
 const REPO_ROOT = path.normalize(path.join(APP_ROOT, '..'));
@@ -316,7 +317,7 @@ let lastFocusPoint: LastFocusPoint | null = null;
 const gestureTracker = new GestureTracker();
 /** pending 해석(DOM-first 순서 역전)이 route 정책대로 적용될 수 있게 확인 후 mutation을 실제로 적용한다. */
 gestureTracker.resolver = applyResolvedClaim;
-/** 미니맵·큰 지도·패널 모두 설정된 조합키(기본 Ctrl+Shift)를 claim 시점에 적용한다.
+/** 미니맵·큰 지도·패널 모두 설정된 조합키(기본 Shift)를 claim 시점에 적용한다.
  *  미니맵 모드에서는 게임 마우스 커서용 Alt 단독과 macOS/Wine 기존 조작인
  *  Command/Windows 단독도 조합키로 인정한다.
  *  클릭 모드에서는 조합키 검사를 건너뛴다(관리자 권한 게임 포커스 중 수식 키 감지가
@@ -356,7 +357,7 @@ let registeredMarkerKeys = new Set<string>();
 function clearOverlayInputTargets(): void { inputTargets = []; registeredMarkerKeys.clear(); }
 let modifierState = 0;
 let lastModifierAt = 0;
-/** 오버레이 클릭 수신 조합키(기본 Ctrl+Shift). 설정 창에서 변경할 수 있다. */
+/** 오버레이 클릭 수신 조합키(기본 Shift). 설정 창에서 변경할 수 있다. */
 let overlayChordMask = DEFAULT_CLICK_CHORD;
 let receiving = false;
 let lastInputBroadcast = '';
@@ -519,7 +520,7 @@ function extBridge(socket: WebSocket): void {
       heartbeat.notePong();
       return;
     }
-    if (m.type === 'hoyolab.query_response' || m.type === 'hoyolab.write_response' || m.type === 'hoyolab.account_response' || m.type === 'hoyolab.focus_response' || m.type === 'hoyolab.labels_response' || m.type === 'hoyolab.labels_write_response') {
+    if (m.type === 'hoyolab.query_response' || m.type === 'hoyolab.write_response' || m.type === 'hoyolab.account_response' || m.type === 'hoyolab.focus_response' || m.type === 'hoyolab.labels_response' || m.type === 'hoyolab.labels_write_response' || m.type === 'hoyolab.detail_response') {
       try { sync.onBridgeMessage(msg as never); } catch (e) { log(db, 'warn', 'sync', `sync bridge 처리 실패: ${String(e)}`); }
     } else if (m.type === 'hoyolab.tab_ready') {
       // 지도 페이지가 열리거나 새로고침되면 현재 게임 위치를 한 번 반영한다.
@@ -2169,7 +2170,9 @@ function createOverlay(): void {
   // 디버그 설정이 켜져 있으면 마커 위치 확인을 위해 캡처에 포함한다.
   overlay.setContentProtection(!captureOverlayEnabled());
   if (captureOverlayEnabled()) log(db, 'warn', 'overlay', '디버그: 오버레이 캡처 허용이 켜져 있습니다.');
-  overlay.setIgnoreMouseEvents(true, { forward: false });
+  // forward:true — 클릭은 게임으로 통과시키면서 마우스 이동만 렌더러에 전달해
+  // 마커 호버 말풍선이 조합키 없이도 동작하게 한다(macOS/Windows 지원).
+  overlay.setIgnoreMouseEvents(true, { forward: true });
   if (process.platform === 'darwin') {
     overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     overlay.setHiddenInMissionControl(true);
@@ -2520,7 +2523,7 @@ function updateInput(): void {
   // 모니터가 죽었거나 Windows가 출력을 막은 경우를 로그로 남긴다(5초에 한 번).
   if (!fixtureMode && Date.now() - lastModifierAt >= 2000 && Date.now() - lastHeartbeatWarningAt >= 5000) {
     lastHeartbeatWarningAt = Date.now();
-    log(db, 'warn', 'input', `수식 키 모니터 heartbeat 없음 (보호=${overlayActivationProtection.ok ? '정상' : '실패'}) — Ctrl+Shift 클릭이 통과될 수 있습니다.`);
+    log(db, 'warn', 'input', `수식 키 모니터 heartbeat 없음 (보호=${overlayActivationProtection.ok ? '정상' : '실패'}) — ${clickChordLabel(overlayChordMask)} 클릭이 통과될 수 있습니다.`);
   }
   // fakeCursor(selftest)는 이미 overlay-local 좌표로 관리 — 화면 커서를 대체한다.
   const local = fakeCursor ?? (fixtureMode ? {x:-100000,y:-100000} : null);
@@ -2539,7 +2542,7 @@ function updateInput(): void {
     : shouldReceiveMouse({ state: modifierState, overTarget, visible: overlayVisible, healthy, wasReceiving: receiving, chordMask: overlayChordMask, minimap });
   if (next !== receiving) {
     receiving = next;
-    overlay!.setIgnoreMouseEvents(!receiving, { forward: false });
+    overlay!.setIgnoreMouseEvents(!receiving, { forward: true });
     log(db, 'info', 'input', `오버레이 클릭 수신=${receiving} chord=${modifierState & 15} 설정=${overlayChordMask} clickMode=${clickMode} overTarget=${overTarget} healthy=${healthy} cursor=${Math.round(x)},${Math.round(y)} targets=${inputTargets.length}`);
   }
   // armed는 '지금 클릭하면 오버레이가 받는다'는 신호. 미니맵의 Alt/Command(Win) 단독도
@@ -2628,6 +2631,57 @@ const windowThumbnails=new WindowThumbnails({
 });
 
 // ==================== IPC ====================
+
+// 마커 말풍선 상세 캐시. 지도 탭이 없거나 응답이 실패한 값은 캐시하지 않는다.
+const markerDetailCache = new Map<number, { at: number; value: MarkerDetail }>();
+const markerDetailInflight = new Map<number, Promise<MarkerDetailResult>>();
+
+async function resolveMarkerDetail(pointId: number): Promise<MarkerDetailResult> {
+  if (!Number.isSafeInteger(pointId) || pointId <= 0) return { ok: false, error: '마커 ID 오류' };
+  const now = Date.now();
+  const cached = markerDetailCache.get(pointId);
+  if (cached && now - cached.at < DETAIL_CACHE_TTL_MS) return { ok: true, ...cached.value };
+  const pending = markerDetailInflight.get(pointId);
+  if (pending) return pending;
+
+  const task = (async (): Promise<MarkerDetailResult> => {
+    // 호버는 우발적으로 발생할 수 있으므로 fixture 위반(앱 종료)으로 승격하지 않고
+    // 원격 조회만 생략한다. fixture에는 NMH 브리지도 연결되지 않는다.
+    if (fixtureMode) return { ok: false, error: 'fixture 모드에서는 마커 상세를 읽지 않습니다.' };
+    const response = await sync.fetchDetail(pointId);
+    if (!response) {
+      return {
+        ok: false,
+        error: sync.status.state === 'disconnected'
+          ? '브라우저 확장이 연결되어 있지 않습니다. HoYoLAB 지도 탭을 열어 주세요.'
+          : 'HoYoLAB 지도 응답 시간 초과 — 브라우저 확장을 새로고침했는지 확인해 주세요.',
+      };
+    }
+    if (!response.ok) {
+      return { ok: false, error: (response.error ?? 'HoYoLAB 마커 상세를 읽지 못했습니다.').slice(0, 300) };
+    }
+    const row = db.prepare('SELECT label_id FROM marker_cache WHERE point_id=? LIMIT 1').get(pointId) as { label_id?: number } | undefined;
+    const labelId = Number.isSafeInteger(response.label_id) && Number(response.label_id) > 0
+      ? Number(response.label_id)
+      : (Number.isSafeInteger(row?.label_id) && Number(row?.label_id) > 0 ? Number(row?.label_id) : null);
+    const value: MarkerDetail = {
+      point_id: pointId,
+      label_id: labelId,
+      label_name: labelId === null ? null : (persist.labelNames().get(labelId)?.name ?? null),
+      content: normalizeDetailContent(response.content),
+      image_url: normalizeDetailImageUrl(response.img),
+      fetched_at: Date.now(),
+    };
+    markerDetailCache.set(pointId, { at: value.fetched_at, value });
+    if (markerDetailCache.size > DETAIL_CACHE_MAX) {
+      const oldest = markerDetailCache.keys().next().value;
+      if (oldest !== undefined) markerDetailCache.delete(oldest);
+    }
+    return { ok: true, ...value };
+  })();
+  markerDetailInflight.set(pointId, task);
+  try { return await task; } finally { markerDetailInflight.delete(pointId); }
+}
 
 const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebContents) => Promise<unknown> | unknown> = {
   'app:quit': () => { app.quit(); return true; },
@@ -2939,7 +2993,7 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     if (rect) overlay!.setBounds(target?.coordinate_space === 'physical' && process.platform === 'win32' ? screen.screenToDipRect(null,rect) : rect);
     else if (!fixtureMode) overlay!.setBounds(screen.getPrimaryDisplay().workArea);
     raiseOverlay();
-    overlay!.setIgnoreMouseEvents(true,{forward:false});
+    overlay!.setIgnoreMouseEvents(true,{forward:true});
     overlay!.showInactive();
     publishCaptureDiagnostics();
     overlayTestTimer=setTimeout(()=>{overlayTestUntil=0; if(mapOpen && gameWindowReady)showOverlay();else hideOverlay();publishCaptureDiagnostics();},5000);
@@ -3013,6 +3067,14 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     return currentMarkers;
   },
   'markers:input': (payload, sender) => routeMarkerInput(payload as { kind: 'click' | 'contextmenu'; map_id: number; point_id: number; press?: { id: number; downAt: number } | null }, sender ?? null),
+  'hoyolab:detail': (payload, sender) => {
+    // 말풍선은 오버레이 마커에서만 요청한다. 설정 창/외부 sender의 임의 조회를 막는다.
+    if (!overlay || overlay.isDestroyed() || sender !== overlay.webContents) {
+      return { ok: false, error: '오버레이에서만 마커 상세를 요청할 수 있습니다.' };
+    }
+    const pointId = Number((payload as { point_id?: unknown } | null)?.point_id);
+    return resolveMarkerDetail(pointId);
+  },
   'panel:input': (payload, sender) => routePanelInput(payload, sender ?? null),
   'shortcuts:set': (payload) => {
     const p = payload as { toggle?: string; quit?: string; clickChord?: string };
@@ -3910,6 +3972,11 @@ const inputChecks: InputStepCheck[] = [];
 const receivingTimeline: Array<{ at: number; note: string; receiving?: boolean; armed?: boolean }> = [];
 
 async function startInputSelftest(): Promise<void> {
+  // selftest의 물리 상태/이벤트는 Ctrl+Shift(3)로 고정되어 있다. 기본값 변경과 무관하게
+  // 복합 조합 경로를 그대로 검증하도록 조합키를 명시한다(프로세스 종료 시 저장하지 않음).
+  overlayChordMask = CHORD_CTRL | CHORD_SHIFT;
+  broadcastInputState(true);
+  updateInput();
   const started = Date.now();
   const waitMarkers = async (ms = 60000): Promise<boolean> => {
     while (Date.now() - started < ms) {

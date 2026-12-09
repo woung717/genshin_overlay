@@ -19,6 +19,8 @@
   const CACHE_TTL_MS = 15 * 60_000;
   const MARKED_TTL_MS = 15_000;
   const ACCOUNT_TTL_MS = 60_000;
+  const DETAIL_TTL_MS = 5 * 60_000;
+  const DETAIL_CACHE_MAX = 300;
   const MAX_MARKERS = 8000;
   // 사이트가 쓰기 직후 서버 목록을 다시 읽어 로컬 변경을 덮어쓰는 경우가 있다.
   // 쓰기가 잠잠해진 뒤 한 번 더 서버 목록으로 아이콘을 맞춘다.
@@ -68,6 +70,14 @@
   }
   interface PointCache { points: PointEntry[]; labels: Map<number, string>; complete: boolean; at: number }
   interface MarkedCache { records: MarkedRecord[]; at: number }
+  /** 마커 말풍선 상세. 이미지 URL과 설명은 사이트 팝업과 같은 공개 상세 API에서 읽는다. */
+  interface PointDetail {
+    point_id: number;
+    label_id: number | null;
+    content: string;
+    img: string | null;
+    last_update_time: string | null;
+  }
   /** 사이트 마커 종류 패널의 라벨 노드. 체크 상태는 leaf의 layerVisible다. */
   interface FilterLayerNode {
     id?: number;
@@ -83,6 +93,7 @@
 
   const cache = new Map<number, PointCache>();
   const markedCache = new Map<number, MarkedCache>();
+  const detailCache = new Map<number, { at: number; value: PointDetail }>();
   let accountCache: { at: number; value: Account | null } | null = null;
   let accountDiagnostic = '';
   let pageResyncTimer: ReturnType<typeof setTimeout> | undefined;
@@ -260,6 +271,58 @@
 
   async function getMarkedList(mapId: number, force = false): Promise<number[]> {
     return (await getMarkedRecords(mapId, force)).map((record) => record.point_id);
+  }
+
+  /**
+   * 사이트 마커 팝업과 같은 공개 상세 API를 읽는다. `info.content`는 팝업의 `<pre>` 설명,
+   * `info.img`는 팝업 상단 이미지다. 두 값 모두 페이지 로그인 세션으로 읽되,
+   * 쿠키·토큰은 응답에 담지 않는다.
+   */
+  async function getPointDetail(pointId: number, force = false): Promise<PointDetail> {
+    const cached = detailCache.get(pointId);
+    if (!force && cached && Date.now() - cached.at < DETAIL_TTL_MS) return cached.value;
+    const url = `${BASE}/v1/map/point/info?app_sn=${APP_SN}&lang=${LANG}&point_id=${pointId}`;
+    const data = await fetchJson<{ retcode: number; data?: { info?: Record<string, unknown>; last_update_time?: unknown } }>(url);
+    if (data.retcode !== 0) throw new Error(`HoYoLAB ${data.retcode}`);
+    const info = data.data?.info;
+    if (!isRecord(info) || Number(info.id) !== pointId) throw new Error('HoYoLAB 마커 상세 응답이 비어 있음');
+    const labelId = Number(info.label_id);
+    const content = typeof info.content === 'string' ? info.content.slice(0, 20000) : '';
+    const rawImg = typeof info.img === 'string' ? info.img.trim() : '';
+    const img = rawImg.length > 0 && rawImg.length <= 2048 && /^https:\/\//i.test(rawImg) ? rawImg : null;
+    const value: PointDetail = {
+      point_id: pointId,
+      label_id: Number.isSafeInteger(labelId) && labelId > 0 ? labelId : null,
+      content,
+      img,
+      last_update_time: typeof data.data?.last_update_time === 'string' ? data.data.last_update_time.slice(0, 80) : null,
+    };
+    detailCache.set(pointId, { at: Date.now(), value });
+    if (detailCache.size > DETAIL_CACHE_MAX) {
+      const oldest = detailCache.keys().next().value;
+      if (oldest !== undefined) detailCache.delete(oldest);
+    }
+    return value;
+  }
+
+  async function handleDetail(msg: Record<string, unknown>): Promise<void> {
+    const queryId = String(msg.query_id ?? '');
+    const pointId = Number(msg.point_id ?? 0);
+    try {
+      if (!Number.isSafeInteger(pointId) || pointId <= 0) throw new Error('마커 ID 오류');
+      const detail = await getPointDetail(pointId);
+      post({ type: 'hoyolab.detail_response', query_id: queryId, ok: true, ...detail });
+    } catch (error) {
+      post({
+        type: 'hoyolab.detail_response',
+        query_id: queryId,
+        ok: false,
+        point_id: Number.isSafeInteger(pointId) && pointId > 0 ? pointId : undefined,
+        content: '',
+        img: null,
+        error: String(error),
+      });
+    }
   }
 
   async function ensureCache(mapId: number): Promise<PointCache> {
@@ -811,9 +874,13 @@
     if (event.origin !== location.origin || event.source !== window) return;
     const msg = event.data as Record<string, unknown>;
     if (!isRecord(msg) || msg.v !== V || msg.genshin_overlay_bridge_token !== token) return;
-    if (msg.type !== 'hoyolab.query' && msg.type !== 'hoyolab.write' && msg.type !== 'hoyolab.account' && msg.type !== 'hoyolab.focus' && msg.type !== 'hoyolab.labels' && msg.type !== 'hoyolab.labels_write') return;
+    if (msg.type !== 'hoyolab.query' && msg.type !== 'hoyolab.write' && msg.type !== 'hoyolab.account' && msg.type !== 'hoyolab.focus' && msg.type !== 'hoyolab.labels' && msg.type !== 'hoyolab.labels_write' && msg.type !== 'hoyolab.detail') return;
     if (msg.type === 'hoyolab.account') {
       if (typeof msg.query_id === 'string') void handleAccount(msg.query_id);
+      return;
+    }
+    if (msg.type === 'hoyolab.detail') {
+      if (typeof msg.query_id === 'string') void handleDetail(msg);
       return;
     }
     if (msg.type === 'hoyolab.query') {

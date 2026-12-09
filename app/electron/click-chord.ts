@@ -10,8 +10,8 @@ export const CHORD_SHIFT = 2;
 export const CHORD_ALT = 4;
 export const CHORD_META = 8;
 
-export const DEFAULT_CLICK_CHORD = CHORD_CTRL | CHORD_SHIFT;
-export const DEFAULT_CLICK_CHORD_TEXT = 'Ctrl+Shift';
+export const DEFAULT_CLICK_CHORD = CHORD_SHIFT;
+export const DEFAULT_CLICK_CHORD_TEXT = 'Shift';
 
 /** 저장/표시에 쓰는 고정 순서 토큰. */
 const TOKENS = [

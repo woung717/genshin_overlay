@@ -3,17 +3,18 @@ import {canScrollOverlay} from '../src/overlay/wheel';
 import {CHORD_ALT, CHORD_CTRL, CHORD_META, CHORD_SHIFT} from '../electron/click-chord';
 
 it('requires the configured chord plus native armed, tolerating the game-cursor Alt extra',()=>{
- const chord={ctrlKey:true,shiftKey:true,altKey:false,metaKey:false};
+ const chord={ctrlKey:false,shiftKey:true,altKey:false,metaKey:false};
+ const ctrlShift={ctrlKey:true,shiftKey:true,altKey:false,metaKey:false};
  expect(canScrollOverlay(true,chord)).toBe(true);
  expect(canScrollOverlay(false,chord)).toBe(false);
- for(const patch of [{ctrlKey:false},{shiftKey:false},{metaKey:true}])expect(canScrollOverlay(true,{...chord,...patch})).toBe(false);
+ for(const patch of [{shiftKey:false},{ctrlKey:true},{metaKey:true}])expect(canScrollOverlay(true,{...chord,...patch})).toBe(false);
  // 게임 내 마우스 커서를 띄우는 Alt가 함께 눌린 휠도 스크롤로 인정한다.
  expect(canScrollOverlay(true,{...chord,altKey:true})).toBe(true);
- // Alt 단독·Alt+Shift 휠은 거부한다.
- expect(canScrollOverlay(true,{ctrlKey:false,shiftKey:true,altKey:true,metaKey:false})).toBe(false);
+ // 기본값이 Shift이므로 Ctrl+Shift·Alt 단독 휠은 거부한다.
+ expect(canScrollOverlay(true,ctrlShift)).toBe(false);
  expect(canScrollOverlay(true,{ctrlKey:false,shiftKey:false,altKey:true,metaKey:false})).toBe(false);
  // Ctrl 단독 설정이면 Shift가 섞인 휠은 거부하고, Ctrl(+Alt)만 눌린 휠만 허용한다.
- expect(canScrollOverlay(true,chord,CHORD_CTRL)).toBe(false);
+ expect(canScrollOverlay(true,ctrlShift,CHORD_CTRL)).toBe(false);
  expect(canScrollOverlay(true,{ctrlKey:true,shiftKey:false,altKey:false,metaKey:false},CHORD_CTRL)).toBe(true);
  expect(canScrollOverlay(true,{ctrlKey:true,shiftKey:false,altKey:true,metaKey:false},CHORD_CTRL)).toBe(true);
  // Meta 조합 설정.

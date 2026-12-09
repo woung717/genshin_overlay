@@ -16,8 +16,9 @@ import {
 } from '../electron/click-chord';
 
 describe('click chord', () => {
-  it('parses the default Ctrl+Shift and aliases in any order', () => {
-    expect(parseClickChord('Ctrl+Shift')).toEqual({ok: true, mask: DEFAULT_CLICK_CHORD, tokens: ['Ctrl', 'Shift']});
+  it('parses the default Shift and aliases in any order', () => {
+    expect(parseClickChord('Shift')).toEqual({ok: true, mask: DEFAULT_CLICK_CHORD, tokens: ['Shift']});
+    expect(parseClickChord('Ctrl+Shift')).toEqual({ok: true, mask: 3, tokens: ['Ctrl', 'Shift']});
     expect(parseClickChord('shift+control')).toEqual({ok: true, mask: 3, tokens: ['Ctrl', 'Shift']});
     expect(parseClickChord('Control + Shift')).toEqual({ok: true, mask: 3, tokens: ['Ctrl', 'Shift']});
   });

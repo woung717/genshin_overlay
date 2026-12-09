@@ -23,6 +23,10 @@ HoYoLAB 지도 탭
 - `page_adapter.js`: HoYoLAB 지도 페이지 컨텍스트에서만 동작한다.
   - `/v1/map/label/tree`와 `/v3/map/point/list`로 공개 좌표를 읽고 메모리 캐시한다.
   - `/v1/map/point/mark_map_point_list`로 현재 계정의 marked 상태를 읽는다.
+  - `hoyolab.detail` 요청은 사이트 마커 말풍선과 같은 공개 상세
+    `/v1/map/point/info`를 페이지 세션으로 읽어 `content`(설명)와 `img`(팝업
+    이미지 URL)를 돌려준다. 오버레이는 이 값으로 마커 호버 말풍선을 표시하며,
+    상세 응답은 5분 동안 페이지 메모리에 캐시한다.
   - 계정은 `communityInit.getUserInfo`, `/v1/user/info`, Vuex 순서로 확인한다.
     확인하지 못하면 원격 쓰기를 거부한다.
   - 쓰기는 `add_mark_map_point` / `new_del_mark_map_point` 후 marked 목록을 다시 읽어
@@ -94,6 +98,8 @@ Edge도 같은 MV3 확장과 `HKCU\Software\Microsoft\Edge\NativeMessagingHosts`
 - **`connectNative` 실패**: `npm run ext:install`(개발) 또는 앱 재실행(Windows 포터블)으로 다시 등록하고,
   브라우저를 완전히 종료했다가 다시 연다. macOS는 Chrome/Edge/Chromium/Brave의 `NativeMessagingHosts`에,
   Windows는 같은 브라우저들의 `HKCU\Software\...\NativeMessagingHosts`에 등록된다.
+- **마커 말풍선이 "HoYoLAB 지도 응답 시간 초과"로 끝남**: 이 상세 조회를 지원하는
+  확장으로 새로고침했는지 확인하고 HoYoLAB 지도 탭을 열어 둔다.
 - **앱 재시작 후 자동 재연결이 안 됨**: unpacked 확장은 자동 업데이트되지 않는다. `chrome://extensions`
   또는 `edge://extensions`에서 확장 카드의 새로고침(↻)을 눌러 0.2.3 이상으로 올린다. 0.2.3부터는
   앱이 5초마다 보내는 `bridge.ping`을 감시해, 15초 넘게 오지 않으면 Native Host를 스스로 재연결한다.

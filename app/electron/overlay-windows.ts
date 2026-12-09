@@ -167,7 +167,7 @@ function execOverlayAsync(command: WindowsOverlayCommand): Promise<WindowsOverla
  * Applies WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW to the overlay HWND through the
  * precompiled C# helper (PowerShell fallback for source runs). WS_EX_TRANSPARENT
  * is deliberately not set: Electron's setIgnoreMouseEvents owns click-through,
- * and forcing the bit there would make the overlay never receive Ctrl+Shift clicks.
+ * and forcing the bit there would make the overlay never receive the configured chord clicks.
  *
  * 비동기 실행이 필수다. 동기 실행이면 대상 창의 메시지 루프가 막혀 헬퍼가
  * SetWindowLongPtr에서 영원히 대기한다.

@@ -11,9 +11,14 @@ describe('bridge response allowlist', () => {
     const protocol = readFileSync(path.resolve(__dirname, '../electron/protocol.ts'), 'utf8');
     const main = readFileSync(path.resolve(__dirname, '../electron/main.ts'), 'utf8');
     const types = [...protocol.matchAll(/type: '(hoyolab\.[a-z_]+_response)';/g)].map((m) => m[1]);
-    expect(new Set(types).size).toBeGreaterThanOrEqual(6); // query/write/account/focus/labels/labels_write
+    expect(new Set(types).size).toBeGreaterThanOrEqual(7); // query/write/account/focus/labels/labels_write/detail
     for (const t of types) {
       expect(main).toContain(`'${t}'`);
     }
+  });
+
+  it('오버레이 말풍선 상세 IPC가 preload allowlist에 있다', () => {
+    const preload = readFileSync(path.resolve(__dirname, '../electron/preload.ts'), 'utf8');
+    expect(preload).toContain("'hoyolab:detail'");
   });
 });

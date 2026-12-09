@@ -17,7 +17,7 @@
   chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse) => {
     const request = msg as Request;
     if (typeof msg !== 'object' || msg === null || request._bridge !== true || request.v !== V) return false;
-    if (request.type !== 'hoyolab.query' && request.type !== 'hoyolab.write' && request.type !== 'hoyolab.account' && request.type !== 'hoyolab.focus' && request.type !== 'hoyolab.labels' && request.type !== 'hoyolab.labels_write') return false;
+    if (request.type !== 'hoyolab.query' && request.type !== 'hoyolab.write' && request.type !== 'hoyolab.account' && request.type !== 'hoyolab.focus' && request.type !== 'hoyolab.labels' && request.type !== 'hoyolab.labels_write' && request.type !== 'hoyolab.detail') return false;
     if (typeof request.nonce !== 'string' || request.nonce.length < 8) return false;
     const id = request.type === 'hoyolab.write' || request.type === 'hoyolab.focus' || request.type === 'hoyolab.labels_write' ? request.request_id : request.query_id;
     if (typeof id !== 'string' || !id) return false;
@@ -44,7 +44,7 @@
       flush();
       return;
     }
-    if (msg.type !== 'hoyolab.query_response' && msg.type !== 'hoyolab.write_response' && msg.type !== 'hoyolab.account_response' && msg.type !== 'hoyolab.focus_response' && msg.type !== 'hoyolab.labels_response' && msg.type !== 'hoyolab.labels_write_response') return;
+    if (msg.type !== 'hoyolab.query_response' && msg.type !== 'hoyolab.write_response' && msg.type !== 'hoyolab.account_response' && msg.type !== 'hoyolab.focus_response' && msg.type !== 'hoyolab.labels_response' && msg.type !== 'hoyolab.labels_write_response' && msg.type !== 'hoyolab.detail_response') return;
     if (msg.v !== V) return;
     const id = msg.type === 'hoyolab.write_response' || msg.type === 'hoyolab.focus_response' || msg.type === 'hoyolab.labels_write_response' ? msg.request_id : msg.query_id;
     if (typeof id !== 'string' || !id) return;

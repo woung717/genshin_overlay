@@ -703,5 +703,30 @@ export interface HoyolabLabelsWriteResponse {
   error?: string;
 }
 
-export type BridgeToApp = HoyolabQueryResponse | HoyolabWriteResponse | HoyolabAccountResponse | HoyolabFocusResponse | HoyolabLabelsResponse | HoyolabLabelsWriteResponse;
-export type AppToBridge = HoyolabQuery | HoyolabWriteRequest | HoyolabAccountQuery | HoyolabFocusRequest | HoyolabLabelsQuery | HoyolabLabelsWriteRequest;
+/** 앱 → 브라우저: 마커 말풍선(이미지·설명)을 인터랙티브 지도 상세 API에서 읽는다. */
+export interface HoyolabDetailQuery {
+  v: typeof HOLDAPP_PROTOCOL;
+  type: 'hoyolab.detail';
+  query_id: string;
+  /** HoYoLAB 공식 마커(공개 포인트) ID. */
+  point_id: number;
+  nonce: string;
+}
+
+export interface HoyolabDetailResponse {
+  v: typeof HOLDAPP_PROTOCOL;
+  type: 'hoyolab.detail_response';
+  query_id: string;
+  ok: boolean;
+  point_id?: number;
+  label_id?: number | null;
+  /** 팝업의 설명(`pre` 텍스트). 비어 있을 수 있다. */
+  content?: string;
+  /** 팝업 상단 이미지 URL. 비어 있으면 null. */
+  img?: string | null;
+  last_update_time?: string | null;
+  error?: string;
+}
+
+export type BridgeToApp = HoyolabQueryResponse | HoyolabWriteResponse | HoyolabAccountResponse | HoyolabFocusResponse | HoyolabLabelsResponse | HoyolabLabelsWriteResponse | HoyolabDetailResponse;
+export type AppToBridge = HoyolabQuery | HoyolabWriteRequest | HoyolabAccountQuery | HoyolabFocusRequest | HoyolabLabelsQuery | HoyolabLabelsWriteRequest | HoyolabDetailQuery;

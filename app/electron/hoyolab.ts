@@ -7,7 +7,7 @@
 import type { Persist } from './persist';
 import type { Db } from './db';
 import { log } from './db';
-import type { BridgeToApp, HoyolabQueryResponse, HoyolabWriteResponse, HoyolabAccountResponse, HoyolabFocusResponse, HoyolabLabelsResponse, HoyolabLabelsWriteResponse, AppToBridge } from './protocol';
+import type { BridgeToApp, HoyolabQueryResponse, HoyolabWriteResponse, HoyolabAccountResponse, HoyolabFocusResponse, HoyolabLabelsResponse, HoyolabLabelsWriteResponse, HoyolabDetailResponse, AppToBridge } from './protocol';
 
 export type SyncState = 'disconnected' | 'reading' | 'ready' | 'writing' | 'error' | 'account_unknown';
 
@@ -31,6 +31,7 @@ export class HoYoSync {
   private inflightFocus = new Map<string, { resolve: (r: HoyolabFocusResponse | null) => void; timer: NodeJS.Timeout }>();
   private inflightLabels = new Map<string, { resolve: (r: HoyolabLabelsResponse | null) => void; timer: NodeJS.Timeout }>();
   private inflightLabelsWrites = new Map<string, { resolve: (r: HoyolabLabelsWriteResponse | null) => void; timer: NodeJS.Timeout }>();
+  private inflightDetails = new Map<string, { resolve: (r: HoyolabDetailResponse | null) => void; timer: NodeJS.Timeout }>();
   private queuedOpRequest = new Map<string, {
     ids: number[];
     ops: Array<{ point_id: number; action: 'mark' | 'unmark' }>;
@@ -50,6 +51,7 @@ export class HoYoSync {
   private focusSeq = 0;
   private labelsSeq = 0;
   private labelsWriteSeq = 0;
+  private detailSeq = 0;
   onStatusChange: ((status: SyncStatus) => void) | null = null;
 
   constructor(private persist: Persist, private db: Db) {}
@@ -84,7 +86,8 @@ export class HoYoSync {
     for (const f of this.inflightFocus.values()) { clearTimeout(f.timer); f.resolve(null); }
     for (const l of this.inflightLabels.values()) { clearTimeout(l.timer); l.resolve(null); }
     for (const lw of this.inflightLabelsWrites.values()) { clearTimeout(lw.timer); lw.resolve(null); }
-    this.inflightQueries.clear(); this.inflightWrites.clear(); this.inflightAccounts.clear(); this.inflightFocus.clear(); this.inflightLabels.clear(); this.inflightLabelsWrites.clear(); this.queuedOpRequest.clear();
+    for (const d of this.inflightDetails.values()) { clearTimeout(d.timer); d.resolve(null); }
+    this.inflightQueries.clear(); this.inflightWrites.clear(); this.inflightAccounts.clear(); this.inflightFocus.clear(); this.inflightLabels.clear(); this.inflightLabelsWrites.clear(); this.inflightDetails.clear(); this.queuedOpRequest.clear();
     this.persist = persist;
     this.latestRemote.clear();
     this._account = null; this._accountName = null; this._accountKnown = false;
@@ -204,6 +207,17 @@ export class HoYoSync {
         this.inflightLabelsWrites.delete(msg.request_id);
         if (Number.isSafeInteger(msg.page_map_id) && Number(msg.page_map_id) > 0) this._pageMapId = Number(msg.page_map_id);
         lw.resolve(msg);
+        return;
+      }
+      case 'hoyolab.detail_response': {
+        const d = this.inflightDetails.get(msg.query_id);
+        if (!d) {
+          log(this.db, 'warn', 'sync', '알 수 없는 detail query_id 응답', msg.query_id);
+          return;
+        }
+        clearTimeout(d.timer);
+        this.inflightDetails.delete(msg.query_id);
+        d.resolve(msg);
         return;
       }
       case 'hoyolab.account_response': {
@@ -398,6 +412,27 @@ export class HoYoSync {
         this.safeLog('warn', 'sync', `지도 표시 항목 적용 응답 시간 초과 (${request_id})`);
       }, 60000);
       this.inflightLabelsWrites.set(request_id, { resolve, timer });
+      this.bridgeMessage?.(msg);
+    });
+  }
+
+  /**
+   * 인터랙티브 지도 마커 말풍선의 이미지·설명을 읽는다.
+   * 지도 탭만 열려 있으면 되고 HoYoLAB 로그인은 필요 없다(공개 상세 API).
+   */
+  async fetchDetail(pointId: number): Promise<HoyolabDetailResponse | null> {
+    if (!this.bridgeMessage) return null;
+    if (!Number.isSafeInteger(pointId) || pointId <= 0) return null;
+    const query_id = `d${++this.detailSeq}`;
+    const msg: AppToBridge = { v: 1, type: 'hoyolab.detail', query_id, point_id: pointId, nonce: randomNonce() };
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.inflightDetails.delete(query_id);
+        // settle 최우선: 아래 기록이 실패해도 호출자가 영원히 기다리지 않는다.
+        resolve(null);
+        this.safeLog('warn', 'sync', `마커 상세 읽기 응답 시간 초과 (${query_id})`);
+      }, 5000);
+      this.inflightDetails.set(query_id, { resolve, timer });
       this.bridgeMessage?.(msg);
     });
   }

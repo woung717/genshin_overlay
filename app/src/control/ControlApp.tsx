@@ -14,7 +14,7 @@ import CaptureControls from './CaptureControls';
 import { useReleaseMode } from './release';
 import { wireStoreElectron } from '../overlay/storeSync';
 import { childrenOf, parentChecked, type LabelRowLike } from '../overlay/panelFilter';
-import {CHORD_ALT, CHORD_CTRL, CHORD_META, CHORD_SHIFT, clickChordLabel, parseClickChord} from '../../electron/click-chord';
+import {CHORD_ALT, CHORD_CTRL, CHORD_META, CHORD_SHIFT, DEFAULT_CLICK_CHORD, clickChordLabel, parseClickChord} from '../../electron/click-chord';
 
 export default function ControlApp(): React.ReactElement {
   const [state, setState] = useState<Record<string, unknown> | null>(null);
@@ -650,7 +650,7 @@ function ShortcutsSection(): React.ReactElement {
   const [state, setState] = useState<{ toggle: string; quit: string; clickChord: string } | null>(null);
   const [toggle, setToggle] = useState('');
   const [quit, setQuit] = useState('');
-  const [mask, setMask] = useState(CHORD_CTRL | CHORD_SHIFT);
+  const [mask, setMask] = useState(DEFAULT_CLICK_CHORD);
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
   const [inputStatus, setInputStatus] = useState<InputStatus | null>(null);
@@ -660,14 +660,14 @@ function ShortcutsSection(): React.ReactElement {
     void bridge.invoke<{ shortcuts?: { toggle: string; quit: string }; input?: InputStatus }>('state:get').then((s) => {
       if (cancelled) return;
       const sc = s?.shortcuts ?? null;
-      const chord = s?.input?.clickChord ?? 'Ctrl+Shift';
+      const chord = s?.input?.clickChord ?? 'Shift';
       const parsed = parseClickChord(chord);
       setInputStatus(s?.input ?? null);
       if (sc?.toggle) {
         setState({ toggle: sc.toggle, quit: sc.quit ?? '', clickChord: chord });
         setToggle(sc.toggle);
         setQuit(sc.quit ?? '');
-        setMask(parsed.ok ? parsed.mask : (CHORD_CTRL | CHORD_SHIFT));
+        setMask(parsed.ok ? parsed.mask : DEFAULT_CLICK_CHORD);
       }
     }).catch(() => undefined);
     const timer = setInterval(() => {

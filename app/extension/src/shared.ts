@@ -12,8 +12,8 @@ export const BRIDGE_PONG = 'bridge.pong' as const;
 export const HEARTBEAT_INTERVAL_MS = 5000;
 export const HEARTBEAT_TIMEOUT_MS = 15000;
 
-export type RequestType = 'hoyolab.query' | 'hoyolab.write' | 'hoyolab.account' | 'hoyolab.focus' | 'hoyolab.labels' | 'hoyolab.labels_write';
-export type ResponseType = 'hoyolab.query_response' | 'hoyolab.write_response' | 'hoyolab.account_response' | 'hoyolab.focus_response' | 'hoyolab.labels_response' | 'hoyolab.labels_write_response';
+export type RequestType = 'hoyolab.query' | 'hoyolab.write' | 'hoyolab.account' | 'hoyolab.focus' | 'hoyolab.labels' | 'hoyolab.labels_write' | 'hoyolab.detail';
+export type ResponseType = 'hoyolab.query_response' | 'hoyolab.write_response' | 'hoyolab.account_response' | 'hoyolab.focus_response' | 'hoyolab.labels_response' | 'hoyolab.labels_write_response' | 'hoyolab.detail_response';
 
 export interface BBox { x0: number; y0: number; x1: number; y1: number }
 
@@ -35,12 +35,14 @@ export interface HoyolabRequest {
   filters?: Array<{ label_id: number; visible: boolean }>;
   x?: number;
   y?: number;
+  /** 마커 말풍선 상세(hoyolab.detail): 공식 포인트 ID. */
+  point_id?: number;
   nonce: string;
   [key: string]: unknown;
 }
 
-const REQUEST_TYPES = new Set<RequestType>(['hoyolab.query', 'hoyolab.write', 'hoyolab.account', 'hoyolab.focus', 'hoyolab.labels', 'hoyolab.labels_write']);
-const RESPONSE_TYPES = new Set<ResponseType>(['hoyolab.query_response', 'hoyolab.write_response', 'hoyolab.account_response', 'hoyolab.focus_response', 'hoyolab.labels_response', 'hoyolab.labels_write_response']);
+const REQUEST_TYPES = new Set<RequestType>(['hoyolab.query', 'hoyolab.write', 'hoyolab.account', 'hoyolab.focus', 'hoyolab.labels', 'hoyolab.labels_write', 'hoyolab.detail']);
+const RESPONSE_TYPES = new Set<ResponseType>(['hoyolab.query_response', 'hoyolab.write_response', 'hoyolab.account_response', 'hoyolab.focus_response', 'hoyolab.labels_response', 'hoyolab.labels_write_response', 'hoyolab.detail_response']);
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -116,6 +118,9 @@ export function validateRequest(value: unknown): { ok: true; value: HoyolabReque
   if (msg.type === 'hoyolab.labels_write') {
     if (!validLabelRows(msg.filters, 2000)) return { ok: false, error: '표시 항목 형식 오류' };
   }
+  if (msg.type === 'hoyolab.detail') {
+    if (!Number.isSafeInteger(msg.point_id) || Number(msg.point_id) <= 0) return { ok: false, error: 'point_id 오류' };
+  }
   return { ok: true, value: msg };
 }
 
@@ -183,6 +188,17 @@ export function validateResponse(value: unknown, expected: ResponseType, id: str
     if (value.error !== undefined && typeof value.error !== 'string') return false;
     if (value.considered !== undefined && (!Number.isSafeInteger(value.considered) || Number(value.considered) < 0)) return false;
     if (value.changed !== undefined && (!Number.isSafeInteger(value.changed) || Number(value.changed) < 0)) return false;
+  } else if (expected === 'hoyolab.detail_response') {
+    if (typeof value.ok !== 'boolean') return false;
+    if (value.error !== undefined && typeof value.error !== 'string') return false;
+    if (value.ok && (!Number.isSafeInteger(value.point_id) || Number(value.point_id) <= 0)) return false;
+    if (value.label_id !== null && value.label_id !== undefined
+      && (!Number.isSafeInteger(value.label_id) || Number(value.label_id) <= 0)) return false;
+    if (value.content !== undefined && (typeof value.content !== 'string' || value.content.length > 20000)) return false;
+    if (value.img !== null && value.img !== undefined
+      && (typeof value.img !== 'string' || value.img.length > 2048)) return false;
+    if (value.last_update_time !== null && value.last_update_time !== undefined
+      && (typeof value.last_update_time !== 'string' || value.last_update_time.length > 80)) return false;
   } else if (typeof value.ok !== 'boolean') {
     return false;
   } else if (value.account !== null && value.account !== undefined && typeof value.account !== 'string') {
@@ -197,6 +213,7 @@ export function responseTypeFor(type: RequestType): ResponseType {
   if (type === 'hoyolab.focus') return 'hoyolab.focus_response';
   if (type === 'hoyolab.labels') return 'hoyolab.labels_response';
   if (type === 'hoyolab.labels_write') return 'hoyolab.labels_write_response';
+  if (type === 'hoyolab.detail') return 'hoyolab.detail_response';
   return 'hoyolab.account_response';
 }
 

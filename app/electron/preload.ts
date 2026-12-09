@@ -97,7 +97,7 @@ const API = {
       'collected:set', 'collected:batch', 'favorites:set', 'undo',
       'game:window_select', 'game:window_list', 'capture:start', 'capture:stop', 'capture:source',
       'recognition:catalog', 'recognition:layer', 'floor:set', 'map:select', 'logs:recent',
-      'performance:rendered', 'markers:current', 'markers:input', 'labels:list', 'sync:connect', 'sync:refresh', 'sync:diff', 'sync:apply_remote', 'sync:push_all', 'sync:flush', 'sync:follow', 'sync:focus_now', 'sync:filters_pull', 'sync:filters_push',
+      'performance:rendered', 'markers:current', 'markers:input', 'hoyolab:detail', 'labels:list', 'sync:connect', 'sync:refresh', 'sync:diff', 'sync:apply_remote', 'sync:push_all', 'sync:flush', 'sync:follow', 'sync:focus_now', 'sync:filters_pull', 'sync:filters_push',
       'import:progress', 'export:progress', 'panel:input', 'shortcuts:set', 'input:set_click_mode',
     ]);
     if (!allowed.has(channel)) return Promise.reject(new Error(`허용되지 않은 IPC 채널: ${channel}`));
