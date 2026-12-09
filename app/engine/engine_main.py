@@ -61,6 +61,24 @@ def log(msg):
     print(f"[engine] {msg}", flush=True)
 
 
+def configure_cv_threads():
+    """Bound OpenCV's internal thread pool.
+
+    The engine already serializes capture/CV on one worker and overlaps the two
+    atlas indexes. Letting OpenCV fan every small template match across all
+    cores raises total CPU and wakes efficiency cores without improving the
+    frame cadence. The value stays overridable for benchmarking.
+    """
+    import cv2
+    raw = os.environ.get("GENSHIN_OVERLAY_CV_THREADS", "2")
+    try:
+        threads = max(1, min(32, int(raw)))
+    except (TypeError, ValueError):
+        threads = 2
+    cv2.setNumThreads(threads)
+    log(f"cv2 threads={threads}")
+
+
 def detail_panel(rects, width, height):
     """검출 마스크 중 실제 오른쪽 상세 패널만 골라낸다.
 
@@ -125,6 +143,7 @@ class Engine:
         self.timings = {}
         self._last_status_at = 0.0
         self._last_preview_at = 0.0
+        self._last_precheck_at = 0.0
         self.status, self.status_detail = "starting", ""
         self.seq = 0
         self.generation = 0
@@ -363,6 +382,7 @@ class Engine:
         self._idle_polls = 0
         self._last_full_at = 0.0
         self._last_map_full_at = 0.0
+        self._last_precheck_at = 0.0
         self._fast_until = 0.0
         self.frames.reset()
         self._last_detection = None
@@ -438,6 +458,7 @@ class Engine:
         self.frames.reset()
         self._last_full_at = 0.0
         self._last_map_full_at = 0.0
+        self._last_precheck_at = 0.0
         self._resume_open_hold_until = time.monotonic() + 1.0
         log("capture resumed: 지도/미니맵 상태 유지")
         return True
@@ -1121,6 +1142,12 @@ class Engine:
                 if source == "fixture" and self._fixture_iter is None: await self.work(self._make_fixture)
                 self.last_frame_at = 0
                 self.capture_enabled = True
+                if source == "window":
+                    # 첫 지도 열기에서 100MB floor index를 기다리지 않도록
+                    # 캡처 시작 시 백그라운드로 준비한다.
+                    warm = getattr(self.matcher, "warm_floor_index", None)
+                    if callable(warm):
+                        warm()
                 await self.set_status("capturing", f"{source} 캡처 시작")
             return
         if kind == "app.stop_capture":
@@ -1128,6 +1155,8 @@ class Engine:
             await self.invalidate("stopped", window=True)
             if self.capture: await self.work(self.capture.close)
             await self.work(self._reset)
+            if self.matcher and hasattr(self.matcher, "release_floor_index"):
+                await self.work(self.matcher.release_floor_index)
             await self.set_status("idle", "캡처 중지")
             return
         if kind == "app.invalidate_view":
@@ -1405,10 +1434,15 @@ class Engine:
             # 미니맵 이동 중에는 20fps 폴링이므로 안전망 전체 detect를 2초에 한 번만
             # 돌린다. 저가 precheck는 화면이 실제로 바뀐 프레임에서만 호출한다.
             safety = 2.0 if self._minimap_live else 4.0
+            # 추적은 20fps를 유지하되, 지도 열림을 찾는 precheck는 별도 간격으로
+            # 낮춘다. 20fps마다 전체 템플릿 스윕을 돌리면 이동 중 CPU의 큰 부분을
+            # 차지한다. 100ms(10fps)면 지도 열림 감지 지연에 미치는 영향이 작다.
+            precheck_interval = .10 if self._minimap_live else .25
             if now_mono - self._last_full_at >= safety:
                 full_reason = "periodic"
-            elif changed and self.detector.precheck(frame, exclusions_detect):
-                full_reason = "precheck"
+            elif changed and now_mono - self._last_precheck_at >= precheck_interval:
+                self._last_precheck_at = now_mono
+                full_reason = "precheck" if self.detector.precheck(frame, exclusions_detect) else None
             else:
                 full_reason = None             # 저가 검사/정지 힌트로 닫힘 유지
         elif (self.source == "window" and not self.map_open
@@ -1485,6 +1519,8 @@ class Engine:
             # 닫힘 애니메이션 프레임은 미니맵 추적·자동 보정 기준으로 쓰지 않는다.
             # step()이 강제 세션 리셋과 0.35초 유예를 시작한다.
             self.matcher.reset(); self.motion.reset(); self._settled_location=None
+            if hasattr(self.matcher, "release_caches"):
+                self.matcher.release_caches()
             self._location_view=None
             self._last_match_attempt=-1e9
             packet["minimap"] = self.minimap_message(
@@ -1992,6 +2028,7 @@ class Engine:
 
 async def main():
     import websockets
+    configure_cv_threads()
     engine = Engine()
     server = EngineServer(engine)
     try:

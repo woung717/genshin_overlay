@@ -139,6 +139,28 @@ def test_deep_idle_precheck_hit_returns_to_active_polling():
         e._worker.shutdown(wait=False, cancel_futures=True)
 
 
+def test_minimap_live_throttles_precheck_without_stopping_tracking():
+    # 미니맵 추적은 20fps로 돌지만, 지도 열림 precheck는 100ms 간격으로
+    # 낮춰 CPU를 줄인다. 간격이 지나면 다시 호출되어야 한다.
+    spy = SpyDetector(precheck=False)
+    e = idle_engine(spy)
+    e._minimap_live = True
+    e.frames.update = lambda frame: True
+    e._last_precheck_at = time.monotonic()
+    try:
+        e._process([], None, False)
+        assert not spy.prechecks                  # 직전 precheck에서 100ms 미경과
+        e._last_precheck_at -= .11
+        e._process([], None, False)
+        assert len(spy.prechecks) == 1
+        e._process([], None, False)
+        assert len(spy.prechecks) == 1             # 다음 간격 전에는 다시 생략
+        assert not spy.detects                     # precheck 미스는 detect를 부르지 않는다
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+
 def test_periodic_safety_net_detects_despite_closed_precheck():
     spy = SpyDetector(precheck=False, map_open=False)
     e = idle_engine(spy, idle_polls=3)

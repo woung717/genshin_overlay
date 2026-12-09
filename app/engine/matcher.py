@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import json
 import copy
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 import math
+import os
+import threading
 import time
 from pathlib import Path
 
@@ -17,11 +20,22 @@ import cv2
 import numpy as np
 from detector import make_mask
 
+# Floor references are rendered only to disambiguate overlapping layers, so a
+# small image is enough. SIFT allocates large pyramid buffers proportional to
+# the input image; 480px keeps the retained peak low without losing the tested
+# floor signatures.
+FLOOR_REFERENCE_MAX_SIDE = int(os.environ.get("GENSHIN_OVERLAY_FLOOR_MAX_SIDE", "480"))
+FLOOR_CACHE_MAX_ENTRIES = int(os.environ.get("GENSHIN_OVERLAY_FLOOR_CACHE_ENTRIES", "12"))
+FLOOR_CACHE_MAX_BYTES = int(os.environ.get("GENSHIN_OVERLAY_FLOOR_CACHE_BYTES", str(96 << 20)))
+
 
 def load_index(path):
     with np.load(path, allow_pickle=False) as data:
-        pts, des = data["pts"].astype(np.float32), data["des"].astype(np.float32)
-        stamp = data["stamp"].copy()
+        # npz members are fresh arrays. astype(float32) would copy the whole
+        # descriptor block (150MB across both indexes) for no reason.
+        pts = np.asarray(data["pts"], dtype=np.float32)
+        des = np.asarray(data["des"], dtype=np.float32)
+        stamp = np.array(data["stamp"], copy=True)
     if pts.ndim != 2 or pts.shape[1] != 2 or des.shape != (len(pts), 128) or len(pts) < 2:
         raise ValueError(f"invalid SIFT index: {path}")
     if not np.isfinite(pts).all() or not np.isfinite(des).all():
@@ -65,20 +79,62 @@ def fit_pairs(src, dst, width, height, *, min_inliers=12, min_spread=.20):
 
 
 class FloorResolver:
-    def __init__(self, floors_path, images_path, sift):
+    def __init__(self, floors_path, images_path, sift, *, max_entries=None, max_bytes=None, max_side=None):
         # UTF-8을 명시한다. Windows 기본 로캘(cp949 등)이 한글 층 이름을
         # 디코딩하다 실패하면 캡처/엔진 구성 전체가 중단된다.
         self.floors = json.loads(Path(floors_path).read_text(encoding="utf-8")) if Path(floors_path).exists() else []
         self.images_path, self.sift = Path(images_path), sift
-        self.cache = {}
+        self.cache = OrderedDict()
+        self._cache_bytes = 0
+        self.max_entries = max(1, FLOOR_CACHE_MAX_ENTRIES if max_entries is None else int(max_entries))
+        self.max_bytes = max(1, FLOOR_CACHE_MAX_BYTES if max_bytes is None else int(max_bytes))
+        self.max_side = max(64, FLOOR_REFERENCE_MAX_SIDE if max_side is None else int(max_side))
+
+    def _resize_reference(self, img):
+        """Bound the image passed to SIFT.
+
+        Floor images are high-resolution source art. A 1000-4000px PNG makes
+        OpenCV allocate hundreds of MB of SIFT pyramid buffers per reference,
+        which the allocator retains. The rect mapping below scales keypoints
+        back to atlas coordinates, so resolution is not part of the contract.
+        """
+        h, w = img.shape[:2]
+        longest = max(h, w)
+        if longest <= self.max_side:
+            return img
+        scale = self.max_side / float(longest)
+        size = (max(1, round(w * scale)), max(1, round(h * scale)))
+        return cv2.resize(img, size, interpolation=cv2.INTER_AREA)
+
+    @staticmethod
+    def _estimate_bytes(pts, des):
+        # FLANN keeps its own descriptor copy plus KD-tree nodes. This is only
+        # an eviction budget, so a conservative 2x descriptor estimate is fine.
+        return int(pts.nbytes + des.nbytes * 2)
+
+    def _store(self, fid, result, nbytes):
+        if fid in self.cache:
+            _, old = self.cache.pop(fid)
+            self._cache_bytes -= old
+        self.cache[fid] = (result, nbytes)
+        self._cache_bytes += nbytes
+        while len(self.cache) > self.max_entries or self._cache_bytes > self.max_bytes:
+            if len(self.cache) <= 1:
+                break
+            _, (_, old) = self.cache.popitem(last=False)
+            self._cache_bytes -= old
 
     def _reference(self, floor):
         fid = floor["id"]
-        if fid in self.cache:
-            return self.cache[fid]
+        hit = self.cache.get(fid)
+        if hit is not None:
+            self.cache.move_to_end(fid)
+            return hit[0]
         img = cv2.imread(str(self.images_path / f"{fid}.png"), cv2.IMREAD_UNCHANGED)
         result = None
+        nbytes = 0
         if img is not None and img.ndim == 3:
+            img = self._resize_reference(img)
             mask = np.uint8(img[:, :, 3] > 120) * 255 if img.shape[2] == 4 else None
             if mask is not None:
                 mask = cv2.erode(mask, np.ones((3, 3), np.uint8))
@@ -89,12 +145,18 @@ class FloorResolver:
                 pts = np.float32([[x0 + k.pt[0] * (x1 - x0) / img.shape[1],
                                    y0 + k.pt[1] * (y1 - y0) / img.shape[0]] for k in kp])
                 result = (pts, train(des))
-        # Candidate references are small; bounded cache prevents a whole atlas of
-        # prepared FLANN trees accumulating during a long play session.
-        if len(self.cache) >= 32:
-            self.cache.pop(next(iter(self.cache)))
-        self.cache[fid] = result
+                nbytes = self._estimate_bytes(pts, des)
+        self._store(fid, result, nbytes)
         return result
+
+    def clear(self):
+        self.cache.clear()
+        self._cache_bytes = 0
+
+    def stats(self):
+        return {"entries": len(self.cache), "bytes": self._cache_bytes,
+                "max_entries": self.max_entries, "max_bytes": self.max_bytes,
+                "max_side": self.max_side}
 
     def resolve(self, query_pts, query_des, hint, width, height, floor_id=None):
         if query_des is None or hint is None:
@@ -139,17 +201,23 @@ class AtlasMatcher:
         self.surface_tree = train(self.map_des)
         self.floor_pts = self.floor_des = self.floor_tree = None
         self.floor_rect = None
-        self.sift = cv2.SIFT_create(nfeatures=max_features)
         self.floor_resolver = None
-        if floor_index_path and Path(floor_index_path).exists():
-            _, self.floor_pts, self.floor_des = load_index(floor_index_path)
-            self.floor_tree = train(self.floor_des)
-            self.floor_rect = (*self.floor_pts.min(0).tolist(), *self.floor_pts.max(0).tolist())
-            base = Path(floor_index_path).parent
-            self.floor_resolver = FloorResolver(base / "floors.json", base / "hoyolab/floors", self.sift)
         self.regions = regions or []
         self.enable_flow = enable_flow
         self.background_reanchor = background_reanchor and enable_flow
+        # Floor descriptors are only needed to build a second anchor tree. The
+        # production engine disables flow/reanchor, so keeping 100MB of raw
+        # descriptors resident there has no purpose.
+        self._keep_floor_des = bool(self.background_reanchor)
+        self.sift = cv2.SIFT_create(nfeatures=max_features)
+        self.floor_index_path = Path(floor_index_path) if floor_index_path and Path(floor_index_path).exists() else None
+        self._floor_index_lock = threading.Lock()
+        self._floor_index_wanted = False
+        self._floor_release_epoch = 0
+        self._floor_warm_future = None
+        if self.floor_index_path is not None:
+            base = self.floor_index_path.parent
+            self.floor_resolver = FloorResolver(base / "floors.json", base / "hoyolab/floors", self.sift)
         self._anchor_worker = None
         self._pending_anchor = None
         self._anchor_matcher = None
@@ -159,6 +227,79 @@ class AtlasMatcher:
         self.reanchor_count = 0
         self._epoch = 0
         self.reset()
+
+    def ensure_floor_index(self, epoch=None):
+        """Load the floor index once, on first use or background warmup.
+
+        The 100MB descriptor block and its FLANN tree are only useful while a
+        map is open. Loading on demand keeps idle engine memory near the map
+        index alone; release_floor_index() drops it again when capture stops.
+        """
+        if self.floor_index_path is None:
+            return False
+        if epoch is not None and epoch != self._floor_release_epoch:
+            return False
+        self._floor_index_wanted = True
+        if self.floor_tree is not None:
+            return True
+        with self._floor_index_lock:
+            if epoch is not None and epoch != self._floor_release_epoch:
+                return False
+            if not self._floor_index_wanted:
+                return False
+            if self.floor_tree is not None:
+                return True
+            _, pts, des = load_index(self.floor_index_path)
+            tree = train(des)
+            rect = (*pts.min(0).tolist(), *pts.max(0).tolist())
+            self.floor_pts = pts
+            self.floor_des = des if self._keep_floor_des else None
+            self.floor_tree = tree
+            self.floor_rect = rect
+        return True
+
+    def warm_floor_index(self):
+        """Start loading the floor index without blocking the match worker."""
+        if self.floor_index_path is None or self.floor_tree is not None:
+            return
+        if self._index_pool is None:
+            return
+        self._floor_index_wanted = True
+        if self._floor_warm_future is None or self._floor_warm_future.done():
+            epoch = self._floor_release_epoch
+            self._floor_warm_future = self._index_pool.submit(self.ensure_floor_index, epoch)
+
+    def release_floor_index(self):
+        """Drop the floor index and all floor reference trees."""
+        self._floor_index_wanted = False
+        self._floor_release_epoch += 1
+        with self._floor_index_lock:
+            self.floor_tree = None
+            self.floor_pts = None
+            self.floor_des = None
+            self.floor_rect = None
+            if self.floor_resolver is not None:
+                self.floor_resolver.clear()
+        self._local = None
+
+    def release_caches(self):
+        """Drop per-map caches while keeping the indexes for the next map.
+
+        Floor references are intentionally kept: they are bounded to 12 small
+        (480px) trees by FloorResolver, and rebuilding them on every map open
+        would trade a small, already-paid memory peak for avoidable CPU.
+        """
+        self._local = None
+        self._anchor_matcher = None
+
+    def memory_stats(self):
+        return {
+            "floor_index_loaded": self.floor_tree is not None,
+            "floor_index_descriptors_kept": self.floor_des is not None,
+            "floor_resolver": self.floor_resolver.stats() if self.floor_resolver is not None else None,
+            "local_index": self._local is not None,
+            "anchor_matcher": self._anchor_matcher is not None,
+        }
 
     def reset(self):
         self._epoch += 1
@@ -266,11 +407,22 @@ class AtlasMatcher:
         if result is None and self.enable_flow and floor_hint is None:
             result=self._recover_motion(gray,mask,now)
         if result is None:
+            # Overlap the one-time floor-index load with the SIFT query instead
+            # of paying both serially on the first map open.
+            floor_load = None
+            if self.floor_resolver is not None and not surface_only and self.floor_tree is None and self._index_pool is not None:
+                self._floor_index_wanted = True
+                floor_load = self._index_pool.submit(self.ensure_floor_index, self._floor_release_epoch)
             kp, des = self.sift.detectAndCompute(gray, mask)
             if des is None or len(kp) < 12:
                 self.reset(); return None
             qp = np.float32([k.pt for k in kp])
             des = np.ascontiguousarray(des, dtype=np.float32)
+            if floor_load is not None:
+                try:
+                    floor_load.result()
+                except Exception:
+                    pass
 
             def match_map():
                 found = None
@@ -365,7 +517,8 @@ class AtlasMatcher:
                     if anchor.floor_resolver is not None:
                         anchor.floor_resolver=copy.copy(anchor.floor_resolver)
                         anchor.floor_resolver.sift=anchor.sift
-                        anchor.floor_resolver.cache={}
+                        anchor.floor_resolver.cache=OrderedDict()
+                        anchor.floor_resolver._cache_bytes=0
                     anchor.reset()
                     self._anchor_matcher=anchor
                 return self._anchor_matcher.match(snapshot,exclusions,floor_hint=floor_hint,surface_only=surface_only,now=now)
@@ -401,6 +554,9 @@ class AtlasMatcher:
         self.reanchor_count += 1
 
     def close(self):
+        self.release_floor_index()
+        self.release_caches()
+        self._anchor_matcher=None
         self.reset()
         if self._anchor_worker:
             self._anchor_worker.shutdown(wait=False,cancel_futures=True)
