@@ -23,6 +23,7 @@ export const ENGINE_COMMAND_TYPES = [
   'app.set_masks',
   'app.set_layer',
   'app.minimap_anchor',
+  'app.minimap_place_clear',
   'app.invalidate_view',
   'app.select_window',
   'app.list_windows',
@@ -362,9 +363,11 @@ export interface StartCaptureCommand { v: typeof PROTOCOL_VERSION; type: 'app.st
 export interface StopCaptureCommand { v: typeof PROTOCOL_VERSION; type: 'app.stop_capture' }
 export interface SetMasksCommand { v: typeof PROTOCOL_VERSION; type: 'app.set_masks'; rects: RectF[] }
 export interface SetLayerCommand { v: typeof PROTOCOL_VERSION; type: 'app.set_layer'; mode: 'auto' | 'surface' | 'floor'; map_id?: number | null; floor_id?: number | null }
+export interface MinimapPlaceClearCommand { v: typeof PROTOCOL_VERSION; type: 'app.minimap_place_clear' }
 
 export type EngineCommand =
   | {v:typeof PROTOCOL_VERSION;type:'app.invalidate_view'}
+  | MinimapPlaceClearCommand
   | StartCaptureCommand
   | StopCaptureCommand
   | SetMasksCommand

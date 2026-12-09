@@ -14,6 +14,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import time
 
 import numpy as np
@@ -207,6 +208,38 @@ class MinimapPlaceStore:
             kept.append(entry)
             total += size
         return kept
+
+    def clear(self) -> bool:
+        """저장된 모든 키프레임과 stale 캐시를 삭제한다.
+
+        엔진이 실행 중이 아니어도 캐시 디렉터리를 비울 수 있게 파일 삭제만
+        담당한다. 다른 엔진 인스턴스가 동시에 쓰지 않도록 락을 잡고 진행하며,
+        락을 얻지 못하면 이번 삭제는 건너뛴다.
+        """
+        self.last_error = ""
+        lock = self._acquire_lock()
+        if lock is None:
+            return False
+        try:
+            for name in ("index.json", "index.json.tmp"):
+                try:
+                    (self.root / name).unlink()
+                except FileNotFoundError:
+                    pass
+                except OSError as exc:
+                    self.last_error = f"clear index: {exc}"
+                    return False
+            for directory in (self.entries_dir, self.root / "stale"):
+                try:
+                    shutil.rmtree(directory)
+                except FileNotFoundError:
+                    pass
+                except OSError as exc:
+                    self.last_error = f"clear {directory.name}: {exc}"
+                    return False
+            return True
+        finally:
+            self._release_lock(lock)
 
     def _acquire_lock(self):
         try:

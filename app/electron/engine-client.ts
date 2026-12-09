@@ -44,6 +44,10 @@ export class EngineClient {
     this.ws?.close();
   }
 
+  get connected(): boolean {
+    return this.authed && this.ws?.readyState === WebSocket.OPEN;
+  }
+
   private log(level: 'info' | 'warn' | 'error', message: string): void {
     this.opts.logger?.(level, message);
   }
@@ -134,6 +138,10 @@ export class EngineClient {
 
   setMinimapAnchor(snapshot: Omit<import('./protocol').MinimapAnchorCommand, 'v' | 'type'>): void {
     this.command({ v: PROTOCOL_VERSION, type: 'app.minimap_anchor', ...snapshot });
+  }
+
+  clearMinimapPlaces(): void {
+    this.command({ v: PROTOCOL_VERSION, type: 'app.minimap_place_clear' });
   }
 
   listWindows(): void {

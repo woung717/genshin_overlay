@@ -35,6 +35,7 @@ import { SpatialCache } from './spatial-cache';
 import {gameHudExclusions,markerVisible,panelExclusionFromCapture,type Exclusion} from './marker-visibility';
 import {regionLabelEnabled,setRegionLabels} from './region-filters';
 import {MarkerZoomSizer,markerMetrics,minimapMarkerMetrics} from './marker-sizing';
+import {CAPTURE_OVERLAY_SETTING,parseCaptureOverlayPayload} from './debug-settings';
 import {anchorFromMinimapCalibration,calibrationPlayer,centerAnchorAgrees,insideMinimapCircle,minimapCircleToDip,minimapCloseVerificationPose,minimapCorrectionAccepted,minimapCorrectionPose,minimapMarkerShift,minimapPlaceAccepted,minimapPlacePose,minimapPose,minimapScaleFromReference,minimapScaleVerified,minimapScaleKey,minimapScaleToReference,minimapStoredScale,playerFromMinimapTrack,rebaseMinimapAnchor,rescaleMinimapCircle,rescaleMinimapTrack,snapMinimapScaleFactor,type MinimapAnchor,type MinimapCircle,type MinimapPlace,type MinimapTrack} from './minimap';
 import {overlayWindowOptions,protectOverlayActivation,shouldRaiseSettingsOnActivation} from './overlay-window';
 import {installNativeHost} from './portable-extension';
@@ -2144,6 +2145,17 @@ function bboxForPose(pose: MarkerPose, minimapReachDip = 0) {
 
 // ==================== 창 생성 ====================
 
+/** 디버그: 오버레이 창을 화면 캡처에 포함할지. 기본값은 캡처 제외. */
+function captureOverlayEnabled(): boolean {
+  return persist.getSetting<boolean>(CAPTURE_OVERLAY_SETTING, false) === true;
+}
+
+/** 저장된 디버그 설정을 현재 오버레이 창에 즉시 반영한다. */
+function applyOverlayContentProtection(): void {
+  if (!overlay || overlay.isDestroyed()) return;
+  overlay.setContentProtection(!captureOverlayEnabled());
+}
+
 function createOverlay(): void {
   overlay = new BrowserWindow(overlayWindowOptions(gameContent,path.join(APP_ROOT,'dist','main','preload.js')));
   // Windows는 Electron의 focusable:false(WS_EX_NOACTIVATE)가 활성화 방지를 담당한다.
@@ -2154,7 +2166,9 @@ function createOverlay(): void {
   overlay.setAlwaysOnTop(true, 'screen-saver');
   // Windows excludes the overlay from supported desktop-capture paths. macOS
   // captures the selected CGWindow itself, never the composited screen.
-  overlay.setContentProtection(true);
+  // 디버그 설정이 켜져 있으면 마커 위치 확인을 위해 캡처에 포함한다.
+  overlay.setContentProtection(!captureOverlayEnabled());
+  if (captureOverlayEnabled()) log(db, 'warn', 'overlay', '디버그: 오버레이 캡처 허용이 켜져 있습니다.');
   overlay.setIgnoreMouseEvents(true, { forward: false });
   if (process.platform === 'darwin') {
     overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -2638,6 +2652,14 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     version: app.getVersion(),
     platform: process.platform,
   }),
+  'debug:capture_overlay': (payload) => {
+    const requested = parseCaptureOverlayPayload(payload);
+    if (requested === null) return { ok: true, enabled: captureOverlayEnabled() };
+    persist.setSetting(CAPTURE_OVERLAY_SETTING, requested);
+    applyOverlayContentProtection();
+    log(db, requested ? 'warn' : 'info', 'overlay', `디버그: 오버레이 캡처 ${requested ? '허용' : '제외'}`);
+    return { ok: true, enabled: requested };
+  },
   'state:get': () => {
     const countsMapId = currentMapId ?? manualMapId;
     return {
@@ -2646,6 +2668,7 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
       engine: { state: engineState, detail: engineDetail, started: startRequested, source: currentSource, selected_pid:selectedPid },
       map: { open: mapOpen, located: mapLocated, zoom: latestLocation?.zoom ?? null, marker_zoom_scale:markerZoomScale, floor: lastFloor, map_id: currentMapId },
       sync: sync.status,
+      debug: { captureOverlay: captureOverlayEnabled() },
       browserFollow: persist.getSetting('browser.follow_game', false),
       gameWindows: gameWindowsService.list(),
       filters: Object.fromEntries(persist.getLabelFilters()),
@@ -2756,6 +2779,32 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     }
     publishCaptureDiagnostics();
     return { ok: true, ...minimapStatePayload() };
+  },
+  'minimap:place_cache_clear': () => {
+    const client = engineHandleRef?.client;
+    const entries = minimapPlaceStats?.entries ?? 0;
+    if (client?.connected) {
+      client.clearMinimapPlaces();
+    } else {
+      // 엔진이 아직 연결되지 않았으면 앱이 직접 캐시 디렉터리를 비운다.
+      try {
+        fs.rmSync(path.join(userDataDir, 'minimap-places'), { recursive: true, force: true });
+      } catch (err) {
+        return { error: `장소 캐시 삭제 실패: ${String(err)}` };
+      }
+    }
+    minimapPlaceStats = {
+      entries: 0,
+      lookups: minimapPlaceStats?.lookups ?? 0,
+      hits: minimapPlaceStats?.hits ?? 0,
+      restores: minimapPlaceStats?.restores ?? 0,
+      last_reason: 'manual',
+      disk: Boolean(client?.connected),
+    };
+    minimapPlaceStatsSignature = JSON.stringify(minimapPlaceStats);
+    broadcastMinimapState();
+    log(db, 'info', 'minimap', `장소 캐시 삭제 entries=${entries} via=${client?.connected ? 'engine' : 'disk'}`);
+    return { ok: true, entries: 0 };
   },
   'minimap:anchor_now': () => {
     if (!mapOpen || !mapLocated || !latestLocation) return { ok: false, reason: '큰 지도에서 위치를 인식한 뒤 눌러 주세요.' };

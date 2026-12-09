@@ -520,6 +520,30 @@ class Engine:
         if not self._minimap_place_loaded:
             self._load_minimap_places()
 
+    def _clear_minimap_places(self, reason: str = "manual") -> int:
+        """메모리와 디스크의 장소 캐시를 모두 삭제한다(설정 UI의 캐시 삭제)."""
+        count = len(self.minimap_places.entries)
+        self.minimap_places.clear(reason)
+        store = self.minimap_places_store
+        if store is None and self._minimap_place_dir:
+            # configure 전에 삭제 요청이 와도 디스크 캐시는 비운다.
+            store = MinimapPlaceStore(
+                self._minimap_place_dir,
+                self._minimap_place_stamp or "manual",
+            )
+        if store is not None and not store.clear():
+            log(
+                "minimap place cache clear failed "
+                f"reason={reason} error={store.last_error or '-'}"
+            )
+        else:
+            log(f"minimap place cache clear reason={reason} entries={count}")
+        self._minimap_place_loaded = True
+        self._minimap_place_track_at = 0.0
+        self._minimap_place_track_atlas = None
+        self._reset_minimap_place_schedule()
+        return count
+
     def _invalidate_minimap_anchor_track(self):
         """추적 기준이 바뀌어 앱 앵커의 dx/dy 기준이 더 이상 유효하지 않다."""
         self._minimap_anchor_track_valid = False
@@ -623,8 +647,8 @@ class Engine:
                 "minimap place cache add "
                 f"id={entry.id} map={entry.map_id} floor={entry.floor_id or '-'} "
                 f"atlas={entry.atlas_x:.1f},{entry.atlas_y:.1f} "
-                f"scale={entry.scale:.4f} source=calibration "
-                f"inliers={entry.inliers} score={entry.score:.3f} "
+                f"scale={entry.scale:.4f} zoom={entry.zoom_level} "
+                f"source=calibration inliers={entry.inliers} score={entry.score:.3f} "
                 f"features={len(entry.keypoints)}"
             )
 
@@ -686,8 +710,8 @@ class Engine:
                 "minimap place cache add "
                 f"id={entry.id} map={entry.map_id} floor={entry.floor_id or '-'} "
                 f"atlas={entry.atlas_x:.1f},{entry.atlas_y:.1f} "
-                f"scale={entry.scale:.4f} source=tracking "
-                f"features={len(entry.keypoints)}"
+                f"scale={entry.scale:.4f} zoom={entry.zoom_level} "
+                f"source=tracking features={len(entry.keypoints)}"
             )
         return entry
 
@@ -728,8 +752,8 @@ class Engine:
                 "minimap place cache add "
                 f"id={entry.id} map={entry.map_id} floor={entry.floor_id or '-'} "
                 f"atlas={entry.atlas_x:.1f},{entry.atlas_y:.1f} "
-                f"scale={entry.scale:.4f} source=map_anchor "
-                f"features={len(entry.keypoints)}"
+                f"scale={entry.scale:.4f} zoom={entry.zoom_level} "
+                f"source=map_anchor features={len(entry.keypoints)}"
             )
         return entry
 
@@ -849,7 +873,9 @@ class Engine:
                 f"id={message['cache_id']} map={message['map_id']} "
                 f"floor={message['floor_id'] or '-'} "
                 f"atlas={message['x']:.1f},{message['y']:.1f} "
-                f"scale={message['scale']:.4f} inliers={message['inliers']} "
+                f"scale={message['scale']:.4f} zoom={second.get('zoom_level', '-')} "
+                f"entry_zoom={second.get('entry_zoom_level', '-')} "
+                f"inliers={message['inliers']} "
                 f"score={message['score']:.3f} session={message['session']}"
             )
             return message
@@ -870,6 +896,8 @@ class Engine:
             "minimap place cache candidate "
             f"id={result['cache_id']} map={result['map_id']} floor={result['floor_id'] or '-'} "
             f"atlas={result['x']:.1f},{result['y']:.1f} "
+            f"scale={result['scale']:.4f} zoom={result.get('zoom_level', '-')} "
+            f"entry_zoom={result.get('entry_zoom_level', '-')} "
             f"inliers={result['inliers']} score={result['score']:.3f}"
         )
         return None
@@ -1103,6 +1131,10 @@ class Engine:
             self._minimap_floor_id = fid
             await self.invalidate("manual_layer_changed")
             await self.work(self._reset)
+            return
+        if kind == "app.minimap_place_clear":
+            await self.work(self._clear_minimap_places, "manual")
+            await self.send(socket, self.status_message(self.status, self.status_detail))
             return
         if kind == "app.minimap_anchor":
             anchored = cmd.get("anchored")

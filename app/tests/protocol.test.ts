@@ -1,6 +1,6 @@
 // 메시지 스키마 검증: 위조 안 되는 유효성 거부 목록.
 import { describe, expect, it } from 'vitest';
-import { validateEngineMessage, PROTOCOL_VERSION } from '../electron/protocol';
+import { validateEngineMessage, isAppCommand, PROTOCOL_VERSION } from '../electron/protocol';
 
 describe('engine message validation', () => {
   const ok = { v: PROTOCOL_VERSION, type: 'engine.status', seq: 0, state: 'idle', detail: '', fps: 0 };
@@ -98,6 +98,13 @@ describe('engine message validation', () => {
       content_rect: null, scale_x: 1, scale_y: 1, visible: true, minimized: false, ok: true, reason: null,
     });
     expect(r.ok).toBe(false);
+  });
+});
+
+describe('app command validation', () => {
+  it('장소 캐시 삭제 명령을 허용한다', () => {
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.minimap_place_clear' })).toBe(true);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.minimap_place_clear_bad' })).toBe(false);
   });
 });
 

@@ -16,6 +16,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from engine_main import Engine  # noqa: E402
 from minimap_place_cache import MinimapPlaceCache  # noqa: E402
+from minimap_place_store import MinimapPlaceStore  # noqa: E402
 
 
 def _texture(seed: int = 7, size: int = 240) -> np.ndarray:
@@ -394,6 +395,31 @@ def test_configure_loads_the_disk_cache_for_the_current_atlas_stamp(tmp_path):
     finally:
         if engine.matcher:
             engine.matcher.close()
+        _close(engine)
+
+
+def test_clear_minimap_places_removes_memory_and_disk_keyframes(tmp_path):
+    texture = _texture()
+    engine = _engine_with_cache(texture)
+    try:
+        entry = engine.minimap_places.add_crop(
+            texture, center_atlas=(1000.0, 2000.0), scale=0.833, capture_width=1920,
+            map_id=2, floor_id=None, source="calibration",
+            inliers=74, score=0.87, rotation=0.0004,
+        )
+        assert entry is not None
+        engine._minimap_place_dir = str(tmp_path)
+        engine._minimap_place_stamp = "stamp-a"
+        engine.minimap_places_store = MinimapPlaceStore(tmp_path, "stamp-a")
+        assert engine.minimap_places_store.save(engine.minimap_places.entries, data_ids=(entry.id,))
+        assert (tmp_path / "index.json").exists()
+
+        assert engine._clear_minimap_places("manual") == 1
+        assert engine.minimap_places.entries == []
+        assert engine.minimap_places.last_reason == "manual"
+        assert not (tmp_path / "index.json").exists()
+        assert engine.minimap_places_store.load() == []
+    finally:
         _close(engine)
 
 

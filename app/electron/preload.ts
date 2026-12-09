@@ -92,7 +92,7 @@ const API = {
   invoke: <T = unknown>(channel: string, payload?: unknown): Promise<T> => {
     const allowed = new Set([
       'profiles:create', 'profiles:switch', 'profiles:rename', 'profiles:backup', 'profiles:export_file', 'profiles:import_file',
-      'game:preview_enabled', 'game:thumbnails', 'capture:status', 'overlay:test', 'app:quit', 'app:info', 'state:get', 'filters:set', 'filters:set_all', 'panel:collapse', 'panel:settings', 'minimap:settings', 'minimap:anchor_now',
+      'game:preview_enabled', 'game:thumbnails', 'capture:status', 'overlay:test', 'app:quit', 'app:info', 'state:get', 'debug:capture_overlay', 'filters:set', 'filters:set_all', 'panel:collapse', 'panel:settings', 'minimap:settings', 'minimap:anchor_now', 'minimap:place_cache_clear',
       'extension:install', 'extension:open_folder', 'extension:status',
       'collected:set', 'collected:batch', 'favorites:set', 'undo',
       'game:window_select', 'game:window_list', 'capture:start', 'capture:stop', 'capture:source',

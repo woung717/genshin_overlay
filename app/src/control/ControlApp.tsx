@@ -50,6 +50,7 @@ export default function ControlApp(): React.ReactElement {
       </p>
 
       <CaptureControls release={release} />
+      <DebugSection state={state} />
       <MinimapSection />
       <h2 style={{ fontSize: 14 }}>{ko.settings.searchTitle}</h2>
       <LabelSearchSection />
@@ -75,6 +76,62 @@ export default function ControlApp(): React.ReactElement {
       <h2 style={{ fontSize: 14 }}>{ko.settings.sync}</h2>
       <SyncSection />
     </div>
+  );
+}
+
+function DebugSection({ state }: { state: Record<string, unknown> | null }): React.ReactElement {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [message, setMessage] = useState('');
+  const [failed, setFailed] = useState(false);
+  const fromState = (state?.debug as { captureOverlay?: unknown } | undefined)?.captureOverlay;
+
+  useEffect(() => {
+    if (typeof fromState === 'boolean') setEnabled(fromState);
+  }, [fromState]);
+
+  useEffect(() => {
+    let disposed = false;
+    void bridge.invoke<{ ok?: boolean; enabled?: boolean }>('debug:capture_overlay')
+      .then((r) => { if (!disposed && typeof r?.enabled === 'boolean') setEnabled(r.enabled); })
+      .catch(() => undefined);
+    return () => { disposed = true; };
+  }, []);
+
+  const toggle = async (value: boolean): Promise<void> => {
+    setEnabled(value);
+    setFailed(false);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; enabled?: boolean; error?: string }>('debug:capture_overlay', { enabled: value });
+      if (r?.error) { setFailed(true); setMessage(r.error); setEnabled(!value); return; }
+      const next = r?.enabled === true;
+      setEnabled(next);
+      setMessage(next
+        ? '오버레이 캡처를 허용했습니다. 이제 스크린샷·녹화에 마커가 함께 찍힙니다.'
+        : '오버레이 캡처를 다시 제외했습니다.');
+    } catch (e) {
+      setFailed(true);
+      setMessage('설정 실패: ' + String(e));
+      setEnabled(!value);
+    }
+  };
+
+  return (
+    <section style={{ padding: 16, border: '1px solid #8f7a4a', borderRadius: 10, background: '#211d15', marginBottom: 20 }}>
+      <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>진단</h2>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+        <input
+          type="checkbox"
+          checked={enabled === true}
+          disabled={enabled === null}
+          onChange={(e) => void toggle(e.target.checked)}
+        />
+        디버그: 오버레이를 화면 캡처에 포함
+      </label>
+      <p style={{ fontSize: 12, color: failed ? '#ff9d9d' : '#c9b98d', margin: '8px 0 0' }}>
+        켜면 전체 화면 스크린샷·화면 녹화에 마커가 함께 찍힙니다. 마커 위치 확인이 끝나면 반드시 다시 끄세요.
+        {message ? ` ${message}` : ''}
+      </p>
+    </section>
   );
 }
 
@@ -128,6 +185,16 @@ function MinimapSection(): React.ReactElement {
     } catch (e) { setFailed(true); setMessage('기준 설정 실패: ' + String(e)); }
   };
 
+  const clearPlaceCache = async (): Promise<void> => {
+    if (!window.confirm('저장된 미니맵 장소 캐시를 모두 삭제할까요?\n삭제 후에는 큰 지도나 자동 보정으로 다시 검증한 장소부터 캐시가 쌓입니다.')) return;
+    setFailed(false);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; error?: string }>('minimap:place_cache_clear');
+      if (r?.error) { setFailed(true); setMessage(r.error); return; }
+      setMessage('장소 캐시를 삭제했습니다.');
+    } catch (e) { setFailed(true); setMessage('캐시 삭제 실패: ' + String(e)); }
+  };
+
   const calibration = minimap.calibration;
   const autoStatus = calibration?.state === 'applied'
     ? `자동 보정됨 · 배율 ${Number(calibration.scale ?? minimap.scale).toFixed(3)}${calibration.inliers ? ` · 일치 ${calibration.inliers}` : ''}`
@@ -167,14 +234,21 @@ function MinimapSection(): React.ReactElement {
         />
         큰 지도 이미지로 배율·기준 자동 보정
       </label>
-      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, marginTop: 6 }}>
-        <input
-          type="checkbox"
-          checked={placeCache}
-          onChange={(e) => { const value = e.target.checked; setPlaceCache(value); void save({ placeCache: value }, value ? '장소 캐시 복구를 켰습니다.' : '장소 캐시 복구를 껐습니다.'); }}
-        />
-        검증된 장소 캐시로 추적이 끊긴 마커 복구
-      </label>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+          <input
+            type="checkbox"
+            checked={placeCache}
+            onChange={(e) => { const value = e.target.checked; setPlaceCache(value); void save({ placeCache: value }, value ? '장소 캐시 복구를 켰습니다.' : '장소 캐시 복구를 껐습니다.'); }}
+          />
+          검증된 장소 캐시로 추적이 끊긴 마커 복구
+        </label>
+        <button
+          type="button"
+          onClick={() => void clearPlaceCache()}
+          style={{ cursor: 'pointer', padding: '4px 10px', borderRadius: 6, background: '#3a1d1d', color: '#ffd7d7', border: '1px solid rgba(255,157,157,0.45)', fontSize: 12 }}
+        >장소 캐시 삭제{stats ? ` (${stats.entries}곳)` : ''}</button>
+      </div>
       <p style={{ fontSize: 12, color: failed || calibration?.state === 'failed' ? '#ff9d9d' : '#9fb0a9', margin: '8px 0' }}>
         {status}{minimap.anchor_floor ? ` · 층 ${minimap.anchor_floor}` : ''} · {autoStatus} · {cacheStatus} · 표시 중인 마커 {minimap.visible_markers ?? 0}개
       </p>

@@ -69,6 +69,27 @@ def test_round_trip_preserves_pose_and_descriptors(tmp_path):
     assert np.allclose(restored.descriptors, first.descriptors)
 
 
+def test_round_trip_preserves_3x_zoom_keyframe(tmp_path):
+    texture = _texture()
+    zoomed = cv2.resize(texture[60:180, 60:180], (240, 240), interpolation=cv2.INTER_CUBIC)
+    cache = MinimapPlaceCache()
+    entry = _entry(cache, zoomed, scale=0.833 / 3)
+    store = MinimapPlaceStore(tmp_path, "stamp-a")
+    assert store.save(cache.entries, data_ids=(entry.id,))
+
+    loaded = MinimapPlaceStore(tmp_path, "stamp-a").load()
+    assert len(loaded) == 1
+    assert loaded[0].zoom_level == 3
+    assert loaded[0].scale == pytest.approx(0.833 / 3, abs=1e-6)
+    assert loaded[0].scale_1920 == pytest.approx(0.833 / 3, abs=1e-6)
+    result = MinimapPlaceCache()
+    result.replace_entries(loaded)
+    matched = result.match(zoomed, map_id=2, capture_width=1920)
+    assert matched is not None
+    assert matched["zoom_level"] == 3
+    assert matched["scale"] == pytest.approx(0.833 / 3, abs=0.003)
+
+
 def test_metadata_only_save_updates_last_used(tmp_path):
     clock = {"now": 1_800_000_000.0}
     cache = MinimapPlaceCache(clock=lambda: clock["now"])
@@ -80,6 +101,22 @@ def test_metadata_only_save_updates_last_used(tmp_path):
     assert store.save(cache.entries)
     loaded = MinimapPlaceStore(tmp_path, "stamp-a", clock=lambda: clock["now"]).load()
     assert loaded[0].last_used_at == entry.last_used_at
+
+
+def test_clear_removes_index_entries_and_stale_cache(tmp_path):
+    cache = MinimapPlaceCache()
+    entry = _entry(cache)
+    store = MinimapPlaceStore(tmp_path, "stamp-a")
+    assert store.save(cache.entries, data_ids=(entry.id,))
+    (tmp_path / "stale" / "old").mkdir(parents=True)
+    (tmp_path / "stale" / "old" / "index.json").write_text("{}", encoding="utf-8")
+
+    assert store.clear() is True
+    assert not (tmp_path / "index.json").exists()
+    assert not (tmp_path / "entries").exists()
+    assert not (tmp_path / "stale").exists()
+    assert not (tmp_path / "index.lock").exists()
+    assert store.load() == []
 
 
 def test_atlas_stamp_change_quarantines_the_cache(tmp_path):

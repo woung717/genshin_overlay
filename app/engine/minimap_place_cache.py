@@ -38,7 +38,13 @@ MATCH_MIN_INLIERS = 24
 MATCH_MAX_REPROJ = 2.0
 MATCH_MAX_ROTATION = math.radians(3.0)
 MATCH_MIN_SCORE = 0.55
-MATCH_ZOOM_RANGE = (0.80, 1.25)
+# 키프레임과 현재 프레임의 배율 레벨(1×/2×/3×)이 다르면 SIFT 대응점이
+# 줄어든다. 같은 레벨보다 높은 inliers를 요구하되, score는 inliers/60에
+# 비례하므로 교차 레벨에서는 하한을 조금 낮춘다.
+MATCH_CROSS_ZOOM_MIN_INLIERS = 30
+MATCH_CROSS_ZOOM_MIN_SCORE = 0.50
+# 엔트리 배율 레벨 대비 측정된 줌 비율을 1×/2×/3×에 스냅할 때 허용하는 오차.
+MATCH_ZOOM_LEVEL_TOLERANCE = 0.12
 MATCH_MAX_SHIFT_RATIO = 0.60
 MATCH_AMBIGUITY_MARGIN = 1.4
 MATCH_AMBIGUITY_ABSOLUTE = 4.0
@@ -112,6 +118,33 @@ def _zoom_level(scale_1920: float) -> int | None:
     return None
 
 
+def _snap_zoom_level(entry_level: int, zoom_factor: float) -> int | None:
+    """키프레임 대비 측정된 줌 비율을 현재 1×/2×/3× 레벨로 스냅한다.
+
+    `zoom_factor`는 키프레임→현재 프레임의 게임 줌 비율이다(1×→3×면 3).
+    레벨 사이의 어중간한 값(예: 1.6, 2.5)은 배율이 안정되지 않았거나
+    오매칭일 수 있으므로 None을 돌려 보정하지 않는다.
+    """
+    if entry_level not in (1, 2, 3) or not _finite(zoom_factor) or zoom_factor <= 0:
+        return None
+    expected = entry_level * float(zoom_factor)
+    level = min((1, 2, 3), key=lambda value: abs(expected - value))
+    if abs(expected - level) > level * MATCH_ZOOM_LEVEL_TOLERANCE:
+        return None
+    return level
+
+
+def _level_reference_1920(entry: PlaceKeyframe) -> float:
+    """키프레임이 속한 배율 사다리의 1× 기준 배율(1920px 정규화).
+
+    대부분의 지도는 1× 기준값이 REFERENCE_SCALE_1920이지만, 층 지도 텍스처나
+    해상도에 따라 약간 다를 수 있다. 키프레임 자신의 배율에서 1× 값을
+    역산해 두면 2×/3×로 복원할 때도 그 사다리를 그대로 유지할 수 있다.
+    """
+    level = entry.zoom_level if entry.zoom_level in (1, 2, 3) else 1
+    return float(entry.scale_1920) * level
+
+
 def place_candidates_consistent(
     first: dict | None,
     second: dict | None,
@@ -119,10 +152,12 @@ def place_candidates_consistent(
     max_atlas_px: float = CONFIRM_MAX_ATLAS_PX,
     max_scale_ratio: float = CONFIRM_MAX_SCALE_RATIO,
 ) -> bool:
-    """0.6초 간격 두 후보가 같은 캐시 장소·같은 위치·같은 배율인지 확인한다."""
+    """0.6초 간격 두 후보가 같은 장소·같은 위치·같은 배율인지 확인한다.
+
+    같은 장소에 1×/2×/3× 키프레임이 함께 있으면 두 조회가 서로 다른
+    cache_id를 고를 수 있다. 위치와 배율이 일치하면 같은 장소로 인정한다.
+    """
     if not first or not second:
-        return False
-    if first.get("cache_id") != second.get("cache_id"):
         return False
     if first.get("map_id") != second.get("map_id"):
         return False
@@ -170,8 +205,9 @@ class PlaceKeyframe:
 class MinimapPlaceCache:
     """세션 메모리 키프레임 캐시.
 
-    Phase 0/1 범위에서는 디스크에 저장하지 않는다. 엔진이 재시작되면 캐시도
-    비어 있으며, 캐시 매칭으로 복원한 앵커는 다시 쓰지 않는다(자기 강화 방지).
+    디스크 영속화는 MinimapPlaceStore가 담당한다. 1×/2×/3× 크롭을 모두
+    저장하며, 복원 시 현재 배율 레벨로 스냅한 배율을 돌려준다. 캐시 매칭으로
+    복원한 앵커는 다시 쓰지 않는다(자기 강화 방지).
     """
 
     def __init__(self, *, max_entries: int = DEFAULT_MAX_ENTRIES,
@@ -308,9 +344,9 @@ class MinimapPlaceCache:
             return None
         scale_1920 = float(scale) * float(capture_width) / 1920.0
         level = _zoom_level(scale_1920)
-        if level != 1:
-            # Phase 1은 1× 키프레임만 저장한다. 2×/3×는 특징점이 부족하고
-            # 기존 상대 추적·큰 지도 보정으로 충분히 복구된다.
+        if level is None:
+            # 1×/2×/3× 사다리에 없는 배율은 저장하지 않는다. 줌 애니메이션
+            # 중간값이 키프레임으로 굳으면 복원 배율이 어긋난다.
             return None
         keypoints, descriptors = self._features(gray)
         if descriptors is None or len(keypoints) < ADD_MIN_FEATURES:
@@ -402,7 +438,7 @@ class MinimapPlaceCache:
             return False
         if floor_id is not None and (entry.floor_id or None) != floor_id:
             return False
-        return entry.zoom_level == 1
+        return entry.zoom_level in (1, 2, 3)
 
     def match(
         self,
@@ -485,17 +521,30 @@ class MinimapPlaceCache:
             # capture 해상도가 달라지면 프레임 간 배율 z에 해상도 비율이 섞인다.
             # 유효 zoom 레벨은 키프레임 대비 crop 크기 비율로 보정해 판정한다.
             zoom_factor = z * float(entry.crop_size) / float(size)
-            if not (MATCH_ZOOM_RANGE[0] <= zoom_factor <= MATCH_ZOOM_RANGE[1]):
+            level = _snap_zoom_level(entry.zoom_level, zoom_factor)
+            if level is None:
                 miss_reason = "wrong_zoom"
                 continue
-            if float(result["score"]) < MATCH_MIN_SCORE:
+            inliers = int(result["inliers"])
+            cross_zoom = level != entry.zoom_level
+            if cross_zoom and inliers < MATCH_CROSS_ZOOM_MIN_INLIERS:
+                # 다른 배율 레벨의 키프레임은 특징점이 줄어들므로 더 엄격하게.
+                miss_reason = "low_inliers"
+                continue
+            min_score = MATCH_CROSS_ZOOM_MIN_SCORE if cross_zoom else MATCH_MIN_SCORE
+            if float(result["score"]) < min_score:
                 miss_reason = "low_score"
                 continue
             sx, sy = result["center_shift"]
             if math.hypot(sx, sy) > size * MATCH_MAX_SHIFT_RATIO:
                 miss_reason = "large_shift"
                 continue
-            scale = float(entry.scale) / z
+            # 현재 프레임의 절대 배율을 키프레임 사다리의 1×/2×/3× 레벨로
+            # 스냅한다. 2×/3× 현재 프레임을 1× 키프레임으로 복원하거나
+            # 다른 레벨 키프레임으로 복원해도 마커가 중심에 몰리지 않도록,
+            # 측정된 z 대신 정확한 레벨 배율을 쓴다.
+            scale_1920 = _level_reference_1920(entry) / level
+            scale = scale_1920 * 1920.0 / float(capture_width)
             if not _finite(scale) or scale <= 0:
                 continue
             x = float(entry.atlas_x) - float(sx) * scale
@@ -509,20 +558,40 @@ class MinimapPlaceCache:
                 "x": x,
                 "y": y,
                 "scale": scale,
-                "scale_1920": scale * float(capture_width) / 1920.0,
+                "scale_1920": scale_1920,
+                "zoom_level": level,
+                "entry_zoom_level": entry.zoom_level,
                 "method": "sift",
-                "inliers": int(result["inliers"]),
+                "inliers": inliers,
                 "score": float(result["score"]),
                 "rotation": float(result["rotation"]),
                 "center_shift": (float(sx), float(sy)),
                 "reproj": float(result["reproj"]),
                 "zoom_factor": zoom_factor,
             })
-        self.last_candidates = len(candidates)
         if not candidates:
+            self.last_candidates = 0
             self.last_reason = miss_reason
             return None
-        candidates.sort(key=lambda c: (c["inliers"], c["score"]), reverse=True)
+        # 같은 장소의 다른 배율 키프레임이 함께 맞으면 1×/2×/3× 후보가
+        # 경합해 모호성으로 거부될 수 있다. 같은 레벨 키프레임을 우선하고,
+        # 24 atlas px 안의 후보는 한 장소로 묶는다.
+        candidates.sort(
+            key=lambda c: (c["zoom_level"] == c["entry_zoom_level"], c["inliers"], c["score"]),
+            reverse=True,
+        )
+        grouped: list[dict] = []
+        for candidate in candidates:
+            if any(
+                other["map_id"] == candidate["map_id"]
+                and (other["floor_id"] or None) == (candidate["floor_id"] or None)
+                and math.hypot(other["x"] - candidate["x"], other["y"] - candidate["y"]) <= DEDUPE_ATLAS_PX
+                for other in grouped
+            ):
+                continue
+            grouped.append(candidate)
+        candidates = grouped
+        self.last_candidates = len(candidates)
         best = candidates[0]
         if len(candidates) > 1:
             runner = candidates[1]

@@ -92,14 +92,75 @@ def test_rejects_different_terrain():
     assert cache.last_reason in ("no_match", "low_inliers")
 
 
-def test_rejects_game_zoom_outside_1x():
+def test_matches_2x_zoom_and_returns_the_2x_scale():
     texture = _texture()
     cache = MinimapPlaceCache()
     _add(cache, texture)
-    # 240px 미니맵 크롭에 지형이 2배로 보이면(2× 확대) 같은 장소라도 적용하지 않는다.
+    # 1× 키프레임만 있어도 2× 현재 프레임은 SIFT 배율로 복원할 수 있다.
+    # 이때 반환 배율은 1× 저장값이 아니라 현재 2× 레벨이어야 마커가 퍼진다.
     zoomed = cv2.resize(texture[60:180, 60:180], (240, 240), interpolation=cv2.INTER_CUBIC)
-    assert cache.match(zoomed, map_id=2, capture_width=1920) is None
-    assert cache.last_reason == "wrong_zoom"
+    result = cache.match(zoomed, map_id=2, capture_width=1920)
+    assert result is not None
+    assert result["entry_zoom_level"] == 1
+    assert result["zoom_level"] == 2
+    assert result["zoom_factor"] == pytest.approx(2.0, abs=0.02)
+    assert result["scale"] == pytest.approx(0.833 / 2, abs=0.005)
+    assert result["scale_1920"] == pytest.approx(0.833 / 2, abs=0.005)
+    assert result["x"] == pytest.approx(1000.0, abs=1.5)
+    assert result["y"] == pytest.approx(2000.0, abs=1.5)
+
+
+def test_matches_shifted_2x_frame_uses_the_2x_scale_for_position():
+    texture = _texture()
+    cache = MinimapPlaceCache()
+    _add(cache, texture)
+    zoomed = cv2.resize(texture[60:180, 60:180], (240, 240), interpolation=cv2.INTER_CUBIC)
+    shifted = cv2.warpAffine(
+        zoomed, np.float32([[1, 0, 12], [0, 1, -7]]), (240, 240),
+        borderMode=cv2.BORDER_REFLECT,
+    )
+    result = cache.match(shifted, map_id=2, capture_width=1920)
+    assert result is not None
+    assert result["scale"] == pytest.approx(0.833 / 2, abs=0.005)
+    assert result["center_shift"][0] == pytest.approx(12, abs=1.5)
+    assert result["center_shift"][1] == pytest.approx(-7, abs=1.5)
+    assert result["x"] == pytest.approx(1000.0 - 12 * (0.833 / 2), abs=1.0)
+    assert result["y"] == pytest.approx(2000.0 + 7 * (0.833 / 2), abs=1.0)
+
+
+def test_matches_3x_keyframe_at_the_same_zoom_level():
+    texture = _texture()
+    zoomed = cv2.resize(texture[60:180, 60:180], (240, 240), interpolation=cv2.INTER_CUBIC)
+    cache = MinimapPlaceCache()
+    entry = _add(cache, zoomed, scale=0.833 / 3)
+    assert entry is not None and entry.zoom_level == 3
+
+    result = cache.match(zoomed, map_id=2, capture_width=1920)
+    assert result is not None
+    assert result["cache_id"] == entry.id
+    assert result["entry_zoom_level"] == 3
+    assert result["zoom_level"] == 3
+    assert result["scale"] == pytest.approx(0.833 / 3, abs=0.003)
+    assert result["scale_1920"] == pytest.approx(0.833 / 3, abs=0.003)
+    assert result["x"] == pytest.approx(1000.0, abs=0.5)
+    assert result["y"] == pytest.approx(2000.0, abs=0.5)
+
+
+def test_same_place_zoom_levels_prefer_the_same_level_keyframe():
+    texture = _texture()
+    zoomed = cv2.resize(texture[60:180, 60:180], (240, 240), interpolation=cv2.INTER_CUBIC)
+    cache = MinimapPlaceCache()
+    assert _add(cache, texture) is not None
+    second = _add(cache, zoomed, scale=0.833 / 2)
+    assert second is not None
+    assert len(cache.entries) == 2
+
+    result = cache.match(zoomed, map_id=2, capture_width=1920)
+    assert result is not None
+    # 같은 장소에 1×/2× 키프레임이 모두 있어도 현재 레벨 키프레임을 쓴다.
+    assert result["cache_id"] == second.id
+    assert result["zoom_level"] == 2
+    assert result["scale"] == pytest.approx(0.833 / 2, abs=0.005)
 
 
 def test_match_survives_capture_resolution_change():
@@ -143,12 +204,17 @@ def test_identical_terrain_at_two_places_is_rejected_as_ambiguous():
 def test_candidates_must_confirm_the_same_place():
     first = {"cache_id": "a", "map_id": 2, "floor_id": None, "x": 1000.0, "y": 2000.0, "scale": 0.833}
     same = {**first, "x": 1003.0, "y": 1997.0, "scale": 0.835}
-    other_place = {**first, "cache_id": "b"}
+    # 같은 장소의 다른 배율 키프레임이 뽑혀도 위치·배율이 같으면 같은 장소다.
+    other_level = {**first, "cache_id": "b", "zoom_level": 2, "entry_zoom_level": 1}
+    other_place = {**first, "cache_id": "c", "x": 1200.0}
+    other_map = {**first, "map_id": 3}
     moved_far = {**first, "x": 1020.0}
     wrong_scale = {**first, "scale": 0.86}
     assert place_candidates_consistent(first, first) is True
     assert place_candidates_consistent(first, same) is True
+    assert place_candidates_consistent(first, other_level) is True
     assert place_candidates_consistent(first, other_place) is False
+    assert place_candidates_consistent(first, other_map) is False
     assert place_candidates_consistent(first, moved_far) is False
     assert place_candidates_consistent(first, wrong_scale) is False
     assert place_candidates_consistent(first, None) is False
