@@ -1,7 +1,8 @@
 # 지도 아이콘 캘리브레이션 구현 계획 — 2026-12-09
 
-> 상태: **제안 / 설계 리뷰 대기**. 아직 구현하지 않았다.
-> 기준 버전: `v0.1.22`.
+> 상태: **구현 완료 (2026-12-09)**. Phase 1–5 적용, Phase 6 기본값/문서 정리 진행.
+> 기준 버전: `v0.1.23`.
+> 구현 결과/편차: §17 참고.
 > 선행 작업: 디버그 캡처 토글(`debug.captureOverlay`)과 2026-12-09 실측 완료.
 > 관련 문서:
 > - `docs/plans/2026-12-08-minimap-place-cache.md`
@@ -1199,3 +1200,70 @@ query p:
 4. Phase 3 구조물 스냅을 켜고 라이브 확인한다.
 5. Phase 4 수집품 필드를 켜고 도시 동쪽/중앙/오아시스를 비교한다.
 6. 문제가 없으면 Phase 6에서 기본값을 켠다.
+
+---
+
+## 17. 구현 결과 (2026-12-09)
+
+### 17.1 적용 범위
+
+Phase 1–5를 적용했다.
+
+- **Phase 1**: `markerAnchorDy` + `MarkerCanvas` Pixi/DOM 히트박스. label 2/3만 지도
+  모드에서 배지 아래 끝이 좌표에 온다.
+- **Phase 2**: `app/engine/map_icons.py`, `engine_main.py` 연동, `LocationMessage.icons`
+  프로토콜/검증. 초기 템플릿은 **워프/신상/비경 3종**.
+- **Phase 3**: `map-calibration.ts`의 페어링/synthetic/필드, `main.ts`의 스냅 캐시·
+  synthetic 마커·입력 가드·설정 토글.
+- **Phase 4**: DB v3(`map_calibration`, `map_calibration_meta`), persist CRUD/스탬프,
+  수집품 국소 필드, 1초 upsert 스로틀, atlas/points/version 무효화.
+- **Phase 5**: 설정 UI(상태/토글/전체·현재 지도 초기화), `state:get.calibration`,
+  `map_calibration:settings|clear`, preload allowlist, 로그/진단. 토글은 앱 표시뿐
+  아니라 `app.set_map_icons`로 엔진 검출까지 즉시 켜고 끈다.
+
+### 17.2 템플릿/검출 실측
+
+깨끗한 캡처 `research/fixtures/live-2026-12-08/frames/map_open.png`(3456×2234,
+오버레이 없음)에서 템플릿을 추출했다. `live-2026-12-09` 실촬영본이 아직 없어
+2026-12-08 clean 프레임을 사용했으며, `truth/map_warps.json`의 수동 측정 앵커와
+교차 검증했다.
+
+| kind | source rect | anchor(좌상단→px) | threshold |
+|---|---|---|---|
+| waypoint | 2347, 803, 52, 74 | 25, 70 (핀 끝) | 0.84 |
+| statue | 1721, 1114, 76, 108 | 37, 102 (받침 끝) | 0.80 |
+| domain | 2678, 2028, 84, 84 | 42, 42 (아이콘 중심) | 0.80 |
+
+- 3456/1920 캡처 모두 **워프 9 + 신상 1 + 비경 1** 검출. 워프 핀에 일부 가려진
+  두 번째 비경 아이콘은 오탐하지 않는다.
+- 검출 앵커를 truth affine으로 atlas에 투영한 뒤 같은 종류 HoYoLAB 점과의 거리:
+  **1.66–7.11 atlas px**(비경 2.86 px 포함). 모두 `MAX_PAIR_DISTANCE_ATLAS=12` 안이다.
+- 비경은 게임 아이콘 중심을 앵커로 쓴다. 앱의 비경(154) 구조물 마커는 중심 앵커를
+  유지하므로 별도 렌더 오프셋 없이 게임 아이콘과 일치한다.
+
+### 17.3 계획 대비 편차
+
+1. **검출 비용**: 1920×1241에서 3템플릿 기준 약 **90–120ms**(워커 스레드, 0.5초
+   스로틀). 계획의 10ms 목표는 미달이지만 위치 추적 hot path가 아니며, 2Hz
+   검출로 지도 열림 중 CPU 부담을 제한한다. 필요하면 검출 폭 축소/마스크 NCC
+   최적화를 후속으로 한다.
+2. **페어 confidence**: 계획 6.2의 `1 - dist/12`를 그대로 쓰면 실측 4.5px
+   오프셋 페어가 0.8 gate를 통과하지 못한다. 구현은 `confidence`를 **검출
+   품질**로 두고 `distance`를 별도 보관한다. 필드 가중치는 confidence를 쓴다.
+3. **스냅 만료**: 엔진은 지도가 정지하면 `engine.location`을 다시 보내지 않는다.
+   따라서 스냅/synthetic 만료는 벽시계 재페인트가 아니라 **아이콘이 실린
+   location 프레임**에서만 진행한다. 정지 화면에서 1.5초 후 마커가 사라지던
+   문제를 방지한다.
+4. **개별 페어 좌표 drift 검사**: atlas/points/version 스탬프 무효화는 구현했지만,
+   개별 HoYoLAB 좌표가 저장값과 2px 이상 달라지는 경우의 무효화는 후속이다.
+5. **픽스처**: `research/`는 gitignore 대상이라 `live-2026-12-09` 추출 스크립트와
+   실촬영 픽스처는 커밋되지 않는다. 템플릿 PNG/JSON은 `app/game-data`에 포함된다.
+
+### 17.4 검증
+
+- `app`: `npm run typecheck` 통과, `npx vitest run` **44 files / 376 tests** 통과
+  (Python fixture 통합 + 실측 앵커 픽스처 포함).
+- `app/engine`: `pytest app/engine/tests` **219 passed, 6 skipped**.
+- `map_icons.py` synthetic tests 8개 통과(앵커/스케일/NMS/마스크/누락/설정 gate/성능 상한).
+- 실제 클린 캡처 검출/페어링 교차 검증 완료(§17.2).
+- 라이브 게임 창에서의 최종 육안 확인은 사용자 환경에서 남아 있다.

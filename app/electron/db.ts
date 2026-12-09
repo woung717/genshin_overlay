@@ -17,6 +17,7 @@ export function openDb(userDataDir: string, appRoot: string, overrides?: { dbFil
     const meta = db.prepare("SELECT name FROM sqlite_master WHERE name='schema_meta'").get();
     const version = meta ? (db.prepare("SELECT value FROM schema_meta WHERE name='schema_version'").get() as { value: string } | undefined)?.value : undefined;
     if (existed && version === '1') db.prepare('VACUUM INTO ?').run(file + '.pre-v2-' + Date.now() + '.sqlite3');
+    if (existed && version === '2') db.prepare('VACUUM INTO ?').run(file + '.pre-v3-' + Date.now() + '.sqlite3');
     migrate(db, appRoot);
   } catch (error) { db.close(); throw error; }
   return db;
@@ -106,47 +107,77 @@ export function log(db: Db, level: 'info' | 'warn' | 'error', scope: string, mes
 export function migrate(db: Db, appRoot: string): void {
   const meta = db.prepare("SELECT name FROM sqlite_master WHERE name='schema_meta'").get();
   const version = meta ? Number((db.prepare("SELECT value FROM schema_meta WHERE name='schema_version'").get() as { value: string } | undefined)?.value ?? 1) : 0;
-  if (!Number.isInteger(version) || version > 2 || version < 0) throw new Error('지원하지 않는 DB 버전: ' + version);
-  if (version === 2) return;
+  if (!Number.isInteger(version) || version > 3 || version < 0) throw new Error('지원하지 않는 DB 버전: ' + version);
+  if (version === 3) return;
   db.exec('BEGIN IMMEDIATE');
   try {
-    migrateV1(db, appRoot);
-    db.exec(`
-      CREATE TABLE profiles (
-        id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('local','sync')),
-        account_id TEXT UNIQUE, created_at INTEGER NOT NULL,
-        CHECK((kind='local' AND account_id IS NULL) OR (kind='sync' AND account_id IS NOT NULL))
-      );
-      INSERT INTO profiles VALUES ('default-local','기본 로컬','local',NULL,0);
-      INSERT INTO profiles VALUES ('legacy-quarantine','이전 동기화 기록 (격리)','local',NULL,0);
-      CREATE TABLE profile_settings (
-        profile_id TEXT NOT NULL REFERENCES profiles(id), key TEXT NOT NULL, value TEXT NOT NULL,
-        updated_at INTEGER NOT NULL, PRIMARY KEY(profile_id,key)
-      );
-      INSERT INTO profile_settings SELECT 'default-local',key,value,updated_at FROM settings WHERE key IN ('panel','panel.collapsed');
-      DELETE FROM settings WHERE key IN ('panel','panel.collapsed');
-      INSERT OR REPLACE INTO settings VALUES ('profile.active','"default-local"',0);
-    `);
-    const keys: Record<string, string> = {
-      label_filters: 'label_id', collected_states: 'map_id,point_id', favorite_states: 'map_id,point_id',
-      undo_log: 'id', sync_queue: 'id', remote_snapshot: 'map_id,account_id,point_id',
-    };
-    for (const [table, pk] of Object.entries(keys)) {
-      const ddl = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(table) as { sql: string }).sql;
-      // Keep original columns/constraints; replace the primary key and add explicit ownership.
-      let scoped = ddl.replace(/CREATE TABLE (?:IF NOT EXISTS )?["`]?\w+["`]?/i, 'CREATE TABLE ' + table);
-      scoped = scoped.replace(/PRIMARY KEY\s*\([^)]*\)/i, 'PRIMARY KEY (profile_id,' + pk + ')');
-      if (table === 'label_filters') scoped = scoped.replace('label_id INTEGER PRIMARY KEY', 'label_id INTEGER NOT NULL').replace(/\)\s*$/, ', PRIMARY KEY(profile_id,label_id))');
-      if (pk === 'id') scoped = scoped.replace(/id INTEGER PRIMARY KEY AUTOINCREMENT/i, 'id INTEGER PRIMARY KEY AUTOINCREMENT');
-      scoped = scoped.replace('(', '(profile_id TEXT NOT NULL REFERENCES profiles(id), ');
-      db.exec('ALTER TABLE ' + table + ' RENAME TO legacy_' + table);
-      // Index names survive rename; drop them with the legacy table after copying.
-      db.exec(scoped);
-      const owner = table === 'sync_queue' || table === 'remote_snapshot' ? 'legacy-quarantine' : 'default-local';
-      db.exec("INSERT INTO " + table + " SELECT '" + owner + "', * FROM legacy_" + table);
-      db.exec('DROP TABLE legacy_' + table);
+    if (version < 2) {
+      migrateV1(db, appRoot);
+      db.exec(`
+        CREATE TABLE profiles (
+          id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('local','sync')),
+          account_id TEXT UNIQUE, created_at INTEGER NOT NULL,
+          CHECK((kind='local' AND account_id IS NULL) OR (kind='sync' AND account_id IS NOT NULL))
+        );
+        INSERT INTO profiles VALUES ('default-local','기본 로컬','local',NULL,0);
+        INSERT INTO profiles VALUES ('legacy-quarantine','이전 동기화 기록 (격리)','local',NULL,0);
+        CREATE TABLE profile_settings (
+          profile_id TEXT NOT NULL REFERENCES profiles(id), key TEXT NOT NULL, value TEXT NOT NULL,
+          updated_at INTEGER NOT NULL, PRIMARY KEY(profile_id,key)
+        );
+        INSERT INTO profile_settings SELECT 'default-local',key,value,updated_at FROM settings WHERE key IN ('panel','panel.collapsed');
+        DELETE FROM settings WHERE key IN ('panel','panel.collapsed');
+        INSERT OR REPLACE INTO settings VALUES ('profile.active','"default-local"',0);
+      `);
+      const keys: Record<string, string> = {
+        label_filters: 'label_id', collected_states: 'map_id,point_id', favorite_states: 'map_id,point_id',
+        undo_log: 'id', sync_queue: 'id', remote_snapshot: 'map_id,account_id,point_id',
+      };
+      for (const [table, pk] of Object.entries(keys)) {
+        const ddl = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(table) as { sql: string }).sql;
+        // Keep original columns/constraints; replace the primary key and add explicit ownership.
+        let scoped = ddl.replace(/CREATE TABLE (?:IF NOT EXISTS )?["`]?\w+["`]?/i, 'CREATE TABLE ' + table);
+        scoped = scoped.replace(/PRIMARY KEY\s*\([^)]*\)/i, 'PRIMARY KEY (profile_id,' + pk + ')');
+        if (table === 'label_filters') scoped = scoped.replace('label_id INTEGER PRIMARY KEY', 'label_id INTEGER NOT NULL').replace(/\)\s*$/, ', PRIMARY KEY(profile_id,label_id))');
+        if (pk === 'id') scoped = scoped.replace(/id INTEGER PRIMARY KEY AUTOINCREMENT/i, 'id INTEGER PRIMARY KEY AUTOINCREMENT');
+        scoped = scoped.replace('(', '(profile_id TEXT NOT NULL REFERENCES profiles(id), ');
+        db.exec('ALTER TABLE ' + table + ' RENAME TO legacy_' + table);
+        // Index names survive rename; drop them with the legacy table after copying.
+        db.exec(scoped);
+        const owner = table === 'sync_queue' || table === 'remote_snapshot' ? 'legacy-quarantine' : 'default-local';
+        db.exec("INSERT INTO " + table + " SELECT '" + owner + "', * FROM legacy_" + table);
+        db.exec('DROP TABLE legacy_' + table);
+      }
+      db.exec("CREATE INDEX idx_queue_pending ON sync_queue(profile_id,account_id,state); UPDATE schema_meta SET value='2' WHERE name='schema_version';");
     }
-    db.exec("CREATE INDEX idx_queue_pending ON sync_queue(profile_id,account_id,state); UPDATE schema_meta SET value='2' WHERE name='schema_version';");
+    // v0/v1도 v2를 거쳐 v3까지 이어서 마이그레이션한다.
+    migrateV3(db);
     db.exec('COMMIT');
   } catch (error) { db.exec('ROLLBACK'); throw error; }
+}
+
+function migrateV3(db: Db): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS map_calibration (
+      map_id INTEGER,
+      floor_key INTEGER,
+      point_id INTEGER,
+      area_id INTEGER,
+      kind TEXT,
+      hoyolab_x REAL,
+      hoyolab_y REAL,
+      game_x REAL,
+      game_y REAL,
+      confidence REAL,
+      updated_at INTEGER,
+      PRIMARY KEY(map_id,floor_key,point_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_map_calibration_cell
+      ON map_calibration (map_id,floor_key,hoyolab_x,hoyolab_y);
+    CREATE TABLE IF NOT EXISTS map_calibration_meta (
+      name TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `);
+  db.exec("UPDATE schema_meta SET value='3' WHERE name='schema_version'");
 }

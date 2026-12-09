@@ -92,6 +92,32 @@ describe('engine message validation', () => {
     expect(validateEngineMessage({ ...base, player: { x: 100, y: 200, radius: 0, score: .9 } }).ok).toBe(false);
     expect(validateEngineMessage({ ...base, player: { x: NaN, y: 200, radius: 30, score: .9 } }).ok).toBe(false);
   });
+  it('게임 지도 아이콘 목록은 선택 필드이며 유효한 값만 통과한다', () => {
+    const base = {
+      v: PROTOCOL_VERSION, type: 'engine.location', seq: 0, affine: [1, 0, 0, 0, 1, 0], zoom: 1,
+      inliers: 20, score: .8, floor_id: null, map_id: 2, seeded: false,
+    };
+    const icons = [
+      { kind: 'waypoint', x: 1098.2, y: 925.4, confidence: .93 },
+      { kind: 'statue', x: 1450.1, y: 1120.7, confidence: .91 },
+    ];
+    // icons가 없으면 기존 메시지와 동일하게 유효하다(하위 호환).
+    expect(validateEngineMessage(base).ok).toBe(true);
+    expect(validateEngineMessage({ ...base, icons }).ok).toBe(true);
+    expect(validateEngineMessage({ ...base, icons: [] }).ok).toBe(true);
+    // 잘못된 목록/필드는 메시지 전체를 거부한다.
+    expect(validateEngineMessage({ ...base, icons: 'waypoint' }).ok).toBe(false);
+    expect(validateEngineMessage({ ...base, icons: [null] }).ok).toBe(false);
+    expect(validateEngineMessage({ ...base, icons: [{ ...icons[0], kind: 'chest' }] }).ok).toBe(false);
+    expect(validateEngineMessage({ ...base, icons: [{ ...icons[0], x: NaN }] }).ok).toBe(false);
+    expect(validateEngineMessage({ ...base, icons: [{ ...icons[0], y: -1 }] }).ok).toBe(false);
+    expect(validateEngineMessage({ ...base, icons: [{ ...icons[0], confidence: -0.1 }] }).ok).toBe(false);
+    expect(validateEngineMessage({ ...base, icons: [{ ...icons[0], confidence: 1.1 }] }).ok).toBe(false);
+    // 같은 종류 20개 초과와 전체 200개 초과 프레임은 버린다.
+    expect(validateEngineMessage({ ...base, icons: Array.from({ length: 21 }, () => icons[0]) }).ok).toBe(false);
+    const mixed = Array.from({ length: 201 }, (_, i) => ({ ...icons[i % icons.length] }));
+    expect(validateEngineMessage({ ...base, icons: mixed }).ok).toBe(false);
+  });
   it('게시된 game_window content_rect 누락은 거부한다', () => {
     const r = validateEngineMessage({
       v: PROTOCOL_VERSION, type: 'engine.game_window', seq: 0, window_title: 'x',

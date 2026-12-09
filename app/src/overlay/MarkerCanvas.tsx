@@ -15,6 +15,7 @@ import { recordPress, pressOf, pressDragged } from './press';
 import { reconcileMarkers } from './markerPool';
 import {IconTextureCache,markerIconPath} from './icon-assets';
 import {markerMetrics,minimapMarkerMetrics} from '../../electron/marker-sizing';
+import {markerAnchorDy} from '../../electron/marker-anchor';
 import {insideMinimapCircle} from '../../electron/minimap';
 import type { MarkerDetail, MarkerDetailResult } from '../../electron/marker-detail';
 import { matchesClickChord } from '../../electron/click-chord';
@@ -225,7 +226,7 @@ export default function MarkerCanvas() {
     const size=metrics.radius, alpha=panelRef.current.opacity;
     for(const m of markersRef.current){
       const item=pool.get(markerKey(m))!;
-      item.holder.position.set(m.x,m.y);
+      item.holder.position.set(m.x,m.y+markerAnchorDy(m.label_id,mini,size));
       item.holder.alpha=alpha*(m.collected?.5:1);
       const url=markerIconPath(m.label_id);
       const texture=url?iconCacheRef.current?.get(url):undefined;
@@ -354,6 +355,7 @@ export default function MarkerCanvas() {
 
   // DOM 히트 오버레이(클릭 타깃). hit rect는 마커 표시 크기·좌표와 일치한다.
   const hitHalf = minimap ? minimapMarkerMetrics(panel.markerSize).hitHalf : markerMetrics(panel.markerSize,zoomScale).hitHalf;
+  const mapAnchorRadius = markerMetrics(panel.markerSize,zoomScale).radius;
   return (
     <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
       <div ref={pixiHostRef} style={{ position: 'absolute', inset: 0 }} />
@@ -377,7 +379,7 @@ export default function MarkerCanvas() {
             data-point-id={m.point_id}
             style={{
               position: 'absolute',
-              left: m.x - hitHalf, top: m.y - hitHalf,
+              left: m.x - hitHalf, top: m.y + markerAnchorDy(m.label_id, minimap, minimap ? 0 : mapAnchorRadius) - hitHalf,
               width: hitHalf * 2, height: hitHalf * 2,
               pointerEvents: 'auto', background: 'transparent',
             }}

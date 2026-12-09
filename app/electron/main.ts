@@ -35,6 +35,7 @@ import { SpatialCache } from './spatial-cache';
 import {gameHudExclusions,markerVisible,panelExclusionFromCapture,type Exclusion} from './marker-visibility';
 import {regionLabelEnabled,setRegionLabels} from './region-filters';
 import {MarkerZoomSizer,markerMetrics,minimapMarkerMetrics} from './marker-sizing';
+import {buildField,capturePointAtlas as calibrationCapturePointAtlas,isCollectibleLabel,KIND_LABELS,pairIcons,syntheticPointId,type CalibrationField,type IconPair,type MapIconKind} from './map-calibration';
 import {CAPTURE_OVERLAY_SETTING,parseCaptureOverlayPayload} from './debug-settings';
 import {anchorFromMinimapCalibration,calibrationPlayer,centerAnchorAgrees,insideMinimapCircle,minimapCircleToDip,minimapCloseVerificationPose,minimapCorrectionAccepted,minimapCorrectionPose,minimapMarkerShift,minimapPlaceAccepted,minimapPlacePose,minimapPose,minimapScaleFromReference,minimapScaleVerified,minimapScaleKey,minimapScaleToReference,minimapStoredScale,playerFromMinimapTrack,rebaseMinimapAnchor,rescaleMinimapCircle,rescaleMinimapTrack,snapMinimapScaleFactor,type MinimapAnchor,type MinimapCircle,type MinimapPlace,type MinimapTrack} from './minimap';
 import {overlayWindowOptions,protectOverlayActivation,shouldRaiseSettingsOnActivation} from './overlay-window';
@@ -346,6 +347,291 @@ interface MarkerRow {
   collected: boolean;
   favorite: boolean;
   atlas_x?:number; atlas_y?:number;
+  /** 게임 아이콘에서만 만든 임시 구조물 마커. DB에 저장하지 않는다. */
+  synthetic?: boolean;
+}
+
+// ---- 지도 아이콘 보정(계획 6~9) ----
+// 표시 레이어만 바꾼다. marker_cache/collected_states/HoYoLAB 데이터는 건드리지 않는다.
+const CALIBRATION_ENABLED_KEY = 'map.calibration.enabled';
+const CALIBRATION_VERSION = '1';
+const CALIBRATION_SNAP_GRACE_MS = 1500;
+const CALIBRATION_PERSIST_MIN_MS = 1000;
+const CALIBRATION_LOG_MIN_MS = 1000;
+const CALIBRATION_MAX_SYNTHETIC = 64;
+interface CalibrationSnap { atlas: { x: number; y: number }; at: number; confidence: number }
+interface CalibrationSynthetic { atlas: { x: number; y: number }; label_id: number; kind: MapIconKind; at: number }
+let snapByPointId = new Map<number, CalibrationSnap>();
+let syntheticByKey = new Map<number, CalibrationSynthetic>();
+let calibrationField: CalibrationField | null = null;
+let calibrationFieldKey = '';
+let calibrationFieldStats: { pairs: number; mode: 'affine' | 'idw' | null; coverage: number } | null = null;
+let lastCalibrationIcons: { at: number; count: number; kinds: Record<string, number> } | null = null;
+let lastCalibrationReject: string | null = null;
+let lastCalibrationPersistAt = 0;
+let lastCalibrationDetectLogAt = 0;
+let lastCalibrationPairLogAt = 0;
+let calibrationStampsReady = false;
+let calibrationStamps: { atlas: string; points: string } | null = null;
+const calibrationErrorLogged = new Set<string>();
+
+function calibrationEnabled(): boolean {
+  const stored = persist.getSetting<boolean | null>(CALIBRATION_ENABLED_KEY, null);
+  return typeof stored === 'boolean' ? stored : !app.isPackaged;
+}
+
+function calibrationScopeKey(mapId: number, floorId: number | null): string {
+  return `${mapId}:${floorId ?? -1}`;
+}
+
+function clearCalibrationTracking(): void {
+  snapByPointId = new Map();
+  syntheticByKey = new Map();
+}
+
+function clearCalibrationCaches(): void {
+  clearCalibrationTracking();
+  calibrationField = null;
+  calibrationFieldKey = '';
+  calibrationFieldStats = null;
+}
+
+/** map_regions/points 번들 스탬프를 확인하고, 바뀌었으면 저장된 페어를 한 번 비운다. */
+function ensureCalibrationStamps(): void {
+  if (calibrationStampsReady) return;
+  calibrationStampsReady = true;
+  try {
+    const regions = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'engine', 'map_regions.json'), 'utf8')) as { surface_index_stamp?: unknown };
+    const atlasStamp = JSON.stringify(regions.surface_index_stamp ?? null);
+    const hash = crypto.createHash('sha1');
+    for (const mid of [2, 7, 9, 34]) {
+      try {
+        hash.update(`map${mid}:`);
+        hash.update(fs.readFileSync(path.join(APP_ROOT, 'assets', `points_map${mid}.json`)));
+      } catch {
+        // 번들 일부가 없으면 그 파일만 해시에서 빠진다(개발 트리 진단용).
+      }
+    }
+    const pointsStamp = hash.digest('hex');
+    calibrationStamps = { atlas: atlasStamp, points: pointsStamp };
+    const storedAtlas = persist.getCalibrationMeta('atlas_stamp');
+    const storedPoints = persist.getCalibrationMeta('points_stamp');
+    const storedVersion = persist.getCalibrationMeta('calibration_version');
+    const hasStored = storedAtlas !== null || storedPoints !== null || storedVersion !== null;
+    if (hasStored && (storedAtlas !== atlasStamp || storedPoints !== pointsStamp || storedVersion !== CALIBRATION_VERSION)) {
+      const reasons = [
+        storedAtlas !== atlasStamp ? 'atlas' : '',
+        storedPoints !== pointsStamp ? 'points' : '',
+        storedVersion !== CALIBRATION_VERSION ? 'version' : '',
+      ].filter(Boolean).join(',');
+      persist.clearCalibration();
+      clearCalibrationCaches();
+      log(db, 'info', 'calibration', `calibration invalidate reason=${reasons || 'stamp'}`);
+    }
+    persist.setCalibrationMeta('atlas_stamp', atlasStamp);
+    persist.setCalibrationMeta('points_stamp', pointsStamp);
+    persist.setCalibrationMeta('calibration_version', CALIBRATION_VERSION);
+  } catch (error) {
+    calibrationErrorOnce('stamps', error);
+  }
+}
+
+function calibrationErrorOnce(kind: string, error: unknown): void {
+  if (calibrationErrorLogged.has(kind)) return;
+  calibrationErrorLogged.add(kind);
+  try { log(db, 'warn', 'calibration', `calibration ${kind} 실패: ${String(error)}`); } catch { /* db 미준비 */ }
+}
+
+/** (map,floor) 스코프의 저장 페어로 필드를 다시 만든다. 매 프레임 DB를 읽지 않는다. */
+function rebuildCalibrationField(force = false): void {
+  if (currentMapId === null) {
+    calibrationField = null;
+    calibrationFieldKey = '';
+    calibrationFieldStats = null;
+    return;
+  }
+  const key = calibrationScopeKey(currentMapId, lastFloor);
+  if (!force && key === calibrationFieldKey) return;
+  calibrationFieldKey = key;
+  if (!calibrationEnabled()) {
+    calibrationField = null;
+    calibrationFieldStats = { pairs: 0, mode: null, coverage: 0 };
+    return;
+  }
+  const rows = persist.calibrationPairs(currentMapId, lastFloor);
+  calibrationField = buildField(rows.map(row => ({
+    hoyolab: { x: row.hoyolab_x, y: row.hoyolab_y },
+    game: { x: row.game_x, y: row.game_y },
+    confidence: row.confidence,
+  })));
+  calibrationFieldStats = calibrationField.stats();
+  log(db, 'info', 'calibration', `calibration field map=${currentMapId} floor=${lastFloor ?? '-'} pairs=${calibrationFieldStats.pairs} mode=${calibrationFieldStats.mode ?? '-'} coverage=${calibrationFieldStats.coverage.toFixed(2)}`);
+}
+
+function calibrationSnapAtlas(pointId: number): { x: number; y: number } | null {
+  return snapByPointId.get(pointId)?.atlas ?? null;
+}
+
+function expireCalibrationTracking(now: number): void {
+  for (const [pointId, entry] of snapByPointId) {
+    if (now - entry.at > CALIBRATION_SNAP_GRACE_MS) snapByPointId.delete(pointId);
+  }
+  for (const [key, entry] of syntheticByKey) {
+    if (now - entry.at > CALIBRATION_SNAP_GRACE_MS) syntheticByKey.delete(key);
+  }
+}
+
+function calibrationStatePayload(): {
+  enabled: boolean;
+  pairs: number;
+  maps: Array<{ mapId: number; floorId: number | null; pairs: number; updatedAt: number }>;
+  current: { mapId: number; floorId: number | null; pairs: number; mode: 'affine' | 'idw' | null; coverage: number } | null;
+  lastIcons: { at: number; count: number; kinds: Record<string, number> } | null;
+  lastReject: string | null;
+} {
+  const summary = persist.calibrationSummary();
+  let current: { mapId: number; floorId: number | null; pairs: number; mode: 'affine' | 'idw' | null; coverage: number } | null = null;
+  if (currentMapId !== null) {
+    const scope = calibrationScopeKey(currentMapId, lastFloor);
+    const stats = calibrationField && calibrationFieldKey === scope
+      ? (calibrationFieldStats ?? calibrationField.stats())
+      : null;
+    current = {
+      mapId: currentMapId,
+      floorId: lastFloor,
+      pairs: persist.calibrationPairs(currentMapId, lastFloor).length,
+      mode: stats?.mode ?? null,
+      coverage: stats?.coverage ?? 0,
+    };
+  }
+  return {
+    enabled: calibrationEnabled(),
+    pairs: summary.pairs,
+    maps: summary.maps,
+    current,
+    lastIcons: lastCalibrationIcons,
+    lastReject: lastCalibrationReject,
+  };
+}
+
+function persistCalibrationPairs(pairs: IconPair[], candidates: ReturnType<Persist['markersInBBox']>, mapId: number, floorId: number | null): void {
+  const now = Date.now();
+  if (!pairs.length || now - lastCalibrationPersistAt < CALIBRATION_PERSIST_MIN_MS) return;
+  lastCalibrationPersistAt = now;
+  const areaByPoint = new Map(candidates.map(row => [row.point_id, row.area_id]));
+  const rows = pairs
+    .filter(pair => pair.confidence >= .8 && pair.distance <= 12)
+    .map(pair => ({
+      map_id: mapId,
+      floor_key: floorId ?? -1,
+      point_id: pair.pointId,
+      area_id: areaByPoint.get(pair.pointId) ?? null,
+      kind: pair.kind,
+      hoyolab_x: pair.hoyolab.x,
+      hoyolab_y: pair.hoyolab.y,
+      game_x: pair.game.x,
+      game_y: pair.game.y,
+      confidence: pair.confidence,
+      updated_at: now,
+    }));
+  if (!rows.length) return;
+  persist.upsertCalibrationPairs(rows);
+  ensureCalibrationStamps();
+  if (calibrationStamps) {
+    persist.setCalibrationMeta('atlas_stamp', calibrationStamps.atlas);
+    persist.setCalibrationMeta('points_stamp', calibrationStamps.points);
+  }
+  persist.setCalibrationMeta('calibration_version', CALIBRATION_VERSION);
+  persist.setCalibrationMeta('updated_at', String(now));
+  // 저장된 페어(현재 화면 밖 포함)로 필드를 다시 만든다.
+  rebuildCalibrationField(true);
+  if (now - lastCalibrationPairLogAt >= CALIBRATION_LOG_MIN_MS) {
+    lastCalibrationPairLogAt = now;
+    const detail = rows.slice(0, 20).map(row => ({
+      point: row.point_id,
+      kind: row.kind,
+      dx: Math.round((row.game_x - row.hoyolab_x) * 10) / 10,
+      dy: Math.round((row.game_y - row.hoyolab_y) * 10) / 10,
+      conf: Math.round(row.confidence * 100) / 100,
+    }));
+    log(db, 'info', 'calibration', `calibration pair map=${mapId} floor=${floorId ?? '-'} points=${rows.length} kinds=${[...new Set(rows.map(row => row.kind))].join(',')}`, detail);
+  }
+}
+
+/** 현재 프레임의 아이콘을 HoYoLAB 점과 페어링하고 스냅/synthetic 캐시를 갱신한다. */
+function processCalibrationIcons(msg: LocationMessage, mapId: number, floorId: number | null): void {
+  if (!mapOpen || !mapLocated || !calibrationEnabled()) return;
+  if (msg.inliers < 12 || msg.score < .45 || msg.layer_known === false) return;
+  const icons = msg.icons;
+  if (!Array.isArray(icons)) return;
+  ensureCalibrationStamps();
+  const now = Date.now();
+  // 만료는 아이콘이 실린 location 프레임에서만 진행한다. 엔진은 지도가 정지해 있으면
+  // location을 보내지 않으므로, 렌더러 재페인트(pushMarkers)로 캐시를 늙게 만들면 안 된다.
+  expireCalibrationTracking(now);
+  if (icons.length === 0) {
+    lastCalibrationIcons = { at: now, count: 0, kinds: {} };
+    lastCalibrationReject = null;
+    return;
+  }
+  const kinds: Record<string, number> = {};
+  for (const icon of icons) kinds[icon.kind] = (kinds[icon.kind] ?? 0) + 1;
+  lastCalibrationIcons = { at: now, count: icons.length, kinds };
+  if (now - lastCalibrationDetectLogAt >= CALIBRATION_LOG_MIN_MS) {
+    lastCalibrationDetectLogAt = now;
+    const kindText = Object.entries(kinds).map(([kind, count]) => `${kind}:${count}`).join(',');
+    log(db, 'info', 'calibration', `calibration icons map=${mapId} floor=${floorId ?? '-'} count=${icons.length} kinds=${kindText}`);
+  }
+
+  const bbox = bboxForPose({ mode: 'map', mapId, floor: floorId, affine: msg.affine }, 0);
+  // pushMarkers와 같은 키/bbox를 써서 단일 슬롯 SpatialCache를 공유한다(프레임당 SQL 1회).
+  const candidates = candidateCache.get(
+    `${persist.profileId}:${mapId}:${floorId}:map`,
+    bbox,
+    bounds => persist.markersInBBox(mapId, floorId, bounds),
+  );
+  const pairs = pairIcons(icons, msg.affine, mapId, floorId, candidates);
+
+  for (const pair of pairs) {
+    if (pair.confidence < .8) continue;
+    // 같은 앵커가 이번 프레임에 HoYoLAB 점과 페어링됐다면 이전 synthetic은 더 이상 필요 없다.
+    syntheticByKey.delete(syntheticPointId(pair.kind, pair.game.x, pair.game.y));
+    const previous = snapByPointId.get(pair.pointId);
+    const atlas = previous && now - previous.at <= CALIBRATION_SNAP_GRACE_MS
+      ? {
+          x: previous.atlas.x * .7 + pair.game.x * .3,
+          y: previous.atlas.y * .7 + pair.game.y * .3,
+        }
+      : { x: pair.game.x, y: pair.game.y };
+    snapByPointId.set(pair.pointId, { atlas, at: now, confidence: pair.confidence });
+  }
+
+  const matchedIcons = new Set<string>();
+  for (const pair of pairs) {
+    matchedIcons.add(`${pair.kind}:${pair.game.x}:${pair.game.y}`);
+  }
+  const unmatched: CalibrationSynthetic[] = [];
+  for (const icon of icons) {
+    if (icon.confidence < .8) continue;
+    const atlas = calibrationCapturePointAtlas(msg.affine, icon.x, icon.y);
+    if (!atlas) continue;
+    if (matchedIcons.has(`${icon.kind}:${atlas.x}:${atlas.y}`)) continue;
+    const labelId = KIND_LABELS[icon.kind]?.[0];
+    if (labelId === undefined) continue;
+    unmatched.push({ atlas, label_id: labelId, kind: icon.kind, at: now });
+  }
+  for (const entry of unmatched) {
+    const key = syntheticPointId(entry.kind, entry.atlas.x, entry.atlas.y);
+    syntheticByKey.set(key, entry);
+  }
+  if (syntheticByKey.size > CALIBRATION_MAX_SYNTHETIC) {
+    const oldest = [...syntheticByKey.entries()].sort((a, b) => a[1].at - b[1].at);
+    for (const [key] of oldest.slice(0, syntheticByKey.size - CALIBRATION_MAX_SYNTHETIC)) syntheticByKey.delete(key);
+  }
+
+  const allLowConfidence = icons.every(icon => icon.confidence < .8);
+  lastCalibrationReject = allLowConfidence ? 'low_confidence' : pairs.length === 0 ? 'no_match' : null;
+  persistCalibrationPairs(pairs, candidates, mapId, floorId);
 }
 
 // 입력 정책 상태 (overlay-smoke 이식)
@@ -405,6 +691,7 @@ async function main(): Promise<void> {
   createMainWindow();
   createTray();
   await loadAssetsIntoDb();
+  ensureCalibrationStamps();
   startInputPolicy();
   registerShortcuts();
   // 시작 시 in-flight 멈춤 정리
@@ -687,6 +974,8 @@ function currentEngineConfig() {
     fixture_manifest: path.join(APP_ROOT, 'fixtures', process.argv.some(a => ['--selftest-input','--selftest-profiles','--selftest-profiles-restore'].includes(a)) ? 'input-manifest.json' : 'manifest.json'),
     window_hint: windowTitleHint,
     capture_excludes_overlay: process.platform === 'win32',
+    // 지도 아이콘 보정이 꺼져 있으면 엔진도 검출을 돌리지 않는다(설정 토글과 동기화).
+    map_icons_enabled: calibrationEnabled(),
     minimap_place_cache: minimapSettings().placeCache,
     minimap_place_dir: path.join(userDataDir, 'minimap-places'),
     map_regions_path: path.join(APP_ROOT, 'engine', 'map_regions.json'),
@@ -773,6 +1062,7 @@ function onEngineMessage(msg: EngineMessage): void {
 function clearLocation(reason: string): void {
   rosterSignature='';
   clearMinimapRoster();
+  clearCalibrationCaches();
   mapLocated = false;
   latestLocation = null;
   currentMarkers = [];
@@ -1573,6 +1863,7 @@ function handleDetection(msg: DetectionMessage): void {
       minimapAutoStatus = minimapSettings().auto ? { state: 'idle' } : { state: 'off' };
       candidateCache.clear();
       markerStateCache = null;
+      clearCalibrationTracking();
       clearMinimapRoster();
       clearOverlayInputTargets();
       rosterSignature = '';
@@ -1663,6 +1954,17 @@ function handleLocation(msg: LocationMessage): void {
   latestLocation = { ...msg, floor_id: floorId };
   markerZoomScale=markerZoomSizer.update(mid,msg.zoom,gameScale);
   mapLocated = true;
+  // 표시 레이어 보정은 위치 추적을 절대 깨지 않게 격리한다. 아이콘이 없는 프레임은
+  // 기존 마커 경로와 완전히 동일하게 동작한다.
+  try {
+    ensureCalibrationStamps();
+    rebuildCalibrationField();
+    // icons가 없는(구버전/미지원) 메시지는 기존 마커 경로와 완전히 동일하게 둔다.
+    // 빈 배열은 "이번 프레임에 아이콘 없음"이므로 스냅/synthetic 만료를 진행한다.
+    if (Array.isArray(msg.icons)) processCalibrationIcons(msg, mid, floorId);
+  } catch (error) {
+    calibrationErrorOnce('location', error);
+  }
   // A surface map is a valid minimap anchor. Underground floors are too when
   // the player marker (or the centered map) gives an atlas point on that floor.
   if (minimapAnchorPending || (mapOpen && minimapAnchorSource === 'center' && msg.player)) {
@@ -2061,6 +2363,9 @@ function pushMarkers(refresh = true): void {
   const zones = minimap ? [] : [...gameHudExclusions(viewport),...(gamePanelRect?[gamePanelRect]:[]),...overlayOcclusions.map(r=>({x:r.x*width,y:r.y*height,width:r.width*width,height:r.height*height}))];
   const half=metrics.hitHalf+2;
   const rosterReachDip = minimap && circleDip ? minimapRosterReachDip(metrics, circleDip) : 0;
+  const calibrationFieldForPose = !minimap && calibrationField && calibrationFieldKey === calibrationScopeKey(pose.mapId, pose.floor)
+    ? calibrationField
+    : null;
   const candidates = candidateCache.get(
     `${persist.profileId}:${pose.mapId}:${pose.floor}:${pose.mode}`,
     bboxForPose(pose, rosterReachDip),
@@ -2079,15 +2384,40 @@ function pushMarkers(refresh = true): void {
     }
     const collected = collectedIds.has(m.point_id);
     if (collected && hideDone) { skippedDone++; continue; }
-    const p = projectMarkerDip({x:m.x,y:m.y},pose.affine,gameScale);
+    // 표시용 atlas: 구조물 스냅 > 수집품 국소 필드 > 원본 HoYoLAB 좌표.
+    let atlas = { x: m.x, y: m.y };
+    if (!minimap) {
+      const snap = calibrationSnapAtlas(m.point_id);
+      if (snap) atlas = snap;
+      else if (calibrationFieldForPose && isCollectibleLabel(m.label_id)) {
+        const offset = calibrationFieldForPose.offsetAt(m.x, m.y);
+        if (offset) atlas = { x: m.x + offset.dx, y: m.y + offset.dy };
+      }
+    }
+    const p = projectMarkerDip(atlas,pose.affine,gameScale);
     if (!p) { skippedProject++; continue; }
     if (minimap) {
       // 가장자리에서 곧 보일 마커까지 미리 담는다. 실제 표시/클릭은 renderer가
       // 같은 visibleLimit 규칙으로 visibility를 토글한다.
       if (!circleDip || Math.hypot(p.x-circleDip.x,p.y-circleDip.y) > rosterReachDip) { skippedClip++; continue; }
     } else if (!markerVisible(p,viewport,zones,half)) continue;
-    list.push({ map_id: m.map_id, point_id: m.point_id, label_id: m.label_id, atlas_x:m.x,atlas_y:m.y,x: p.x, y: p.y, collected, favorite: favoriteIds.has(m.point_id) });
+    list.push({ map_id: m.map_id, point_id: m.point_id, label_id: m.label_id, atlas_x:atlas.x,atlas_y:atlas.y,x: p.x, y: p.y, collected, favorite: favoriteIds.has(m.point_id) });
   }
+  // 게임에만 있는 구조물 아이콘(예: 도시 중앙 신상)은 음수 ID의 임시 마커로 추가한다.
+  // DB에 저장하지 않고 1.5초 grace 안에서만 유지하며, 수집/즐겨찾기 대상이 아니다.
+  if (!minimap) {
+    for (const [pointId, entry] of syntheticByKey) {
+      if (!regionLabelEnabled(globalFilters, regionalFilters, { map_id: pose.mapId, area_id: 0, label_id: entry.label_id })) continue;
+      const p = projectMarkerDip(entry.atlas, pose.affine, gameScale);
+      if (!p || !markerVisible(p, viewport, zones, half)) continue;
+      list.push({
+        map_id: pose.mapId, point_id: pointId, label_id: entry.label_id,
+        atlas_x: entry.atlas.x, atlas_y: entry.atlas.y, x: p.x, y: p.y,
+        collected: false, favorite: false, synthetic: true,
+      });
+    }
+  }
+  if (calibrationFieldForPose) calibrationFieldStats = calibrationFieldForPose.stats();
   const previousMinimapCount = minimapMarkerCount;
   currentMarkers = list;
   const signature=list.map(m=>`${m.map_id}:${m.point_id}:${m.label_id}:${m.atlas_x}:${m.atlas_y}:${m.collected}:${m.favorite}${minimap?'':`:${Math.round(m.x)}:${Math.round(m.y)}`}`).join('|');
@@ -2767,6 +3097,7 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
       input: inputSnapshot(),
       counts: countsMapId != null ? { total: persist.markerCountByMap(countsMapId), collected: persist.getCollected(countsMapId).size } : null,
       minimap: { ...minimapStatePayload(), map_open: mapOpen, map_located: mapLocated, capture: startRequested },
+      calibration: calibrationStatePayload(),
       markerCount: currentMarkers.length,
     };
   },
@@ -2910,6 +3241,38 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     notifyEngineMinimapAnchor(minimapAnchorSource, true);
     broadcastMinimapState();
     return { ok: true, ...minimapStatePayload() };
+  },
+  'map_calibration:settings': (payload) => {
+    const p = payload as { enabled?: unknown } | null;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return { error: '지도 보정 설정 형식 오류' };
+    if (p.enabled !== undefined && typeof p.enabled !== 'boolean') return { error: '지도 보정 사용 값 오류' };
+    if (p.enabled === undefined) return { ok: true, ...calibrationStatePayload() };
+    persist.setSetting(CALIBRATION_ENABLED_KEY, p.enabled);
+    clearCalibrationCaches();
+    // 앱 표시뿐 아니라 엔진 검출도 즉시 함께 끈다(재시작 불필요).
+    engineHandleRef?.client.setMapIcons(p.enabled);
+    if (p.enabled) {
+      ensureCalibrationStamps();
+      rebuildCalibrationField(true);
+    }
+    pushMarkers(true);
+    log(db, 'info', 'calibration', `지도 아이콘 보정 ${p.enabled ? '켬' : '끔'} (engine icons ${p.enabled ? 'on' : 'off'})`);
+    return { ok: true, ...calibrationStatePayload() };
+  },
+  'map_calibration:clear': (payload) => {
+    const p = payload as { mapId?: unknown } | null | undefined;
+    if (p !== undefined && p !== null && (typeof p !== 'object' || Array.isArray(p))) return { error: '지도 보정 초기화 형식 오류' };
+    const rawMapId = p?.mapId;
+    if (rawMapId !== undefined && (!Number.isSafeInteger(rawMapId) || Number(rawMapId) <= 0)) return { error: '지도 보정 초기화 지도 ID 오류' };
+    const mapId = rawMapId === undefined ? undefined : Number(rawMapId);
+    const removed = persist.clearCalibration(mapId);
+    clearCalibrationCaches();
+    calibrationStampsReady = false;
+    ensureCalibrationStamps();
+    rebuildCalibrationField(true);
+    pushMarkers(true);
+    log(db, 'info', 'calibration', `calibration reset map=${mapId ?? 'all'} pairs=${removed}`);
+    return { ok: true, removed, ...calibrationStatePayload() };
   },
   'collected:set': (payload) => {
     const p = payload as { map_id?: number; point_id: number; collected: boolean };
@@ -3512,6 +3875,7 @@ function applyResolvedClaim(rc: ResolvedClaim): boolean {
   if (mapOpen !== true && !minimapInputMode()) return fail('해석 시점 지도/미니맵 유효하지 않음');
   const [mapIdRaw, pointIdRaw] = rc.markerKey.split(':');
   const mapId = Number(mapIdRaw), pointId = Number(pointIdRaw);
+  if (!Number.isFinite(pointId) || pointId < 0) return fail('synthetic marker · 수집 불가');
   const marker = currentMarkers.find((m) => m.map_id === mapId && m.point_id === pointId);
   if (!marker) return fail(`해석 시점 표시 마커 없음(${rc.markerKey})`);
   if (!markerHitRegistered(rc.markerKey)) return fail('해석 시점 히트타깃 등록 없음(가림/스크롤/화면밖/언마운트)');
@@ -3557,6 +3921,8 @@ function routeMarkerInput(
   if ((q.kind !== 'click' && q.kind !== 'contextmenu') || !Number.isFinite(q.map_id) || !Number.isFinite(q.point_id)) {
     return reject(`payload 형식 오류(kind=${String(q.kind)})`, null);
   }
+  // 게임 아이콘에서 만든 synthetic 구조물 마커(point_id < 0)는 수집/즐겨찾기 대상이 아니다.
+  if (Number(q.point_id) < 0) return reject('synthetic marker · 수집 불가', q.kind as string);
   let press: { id: number; downAt: number } | null = null;
   if (q.press !== undefined && q.press !== null) {
     if (typeof q.press !== 'object' || !Number.isFinite(q.press.id) || !Number.isFinite(q.press.downAt)) {
@@ -3626,6 +3992,7 @@ function applyDirectMarkerClaim(
   if (Number(press.downAt) <= profileSwitchedAt) return fail('이전 프로필의 press');
   const [mapIdRaw, pointIdRaw] = markerKey.split(':');
   const mapId = Number(mapIdRaw), pointId = Number(pointIdRaw);
+  if (!Number.isFinite(pointId) || pointId < 0) return fail('synthetic marker · 수집 불가');
   const marker = currentMarkers.find((m) => m.map_id === mapId && m.point_id === pointId);
   if (!marker) return fail(`표시 중 마커 없음(${markerKey})`);
   if (!markerHitRegistered(markerKey)) return fail('히트타깃 등록 없음(가림/스크롤/화면밖/언마운트)');
@@ -3652,6 +4019,7 @@ function applyDirectMarkerClaim(
 function startCapture(source: 'window' | 'fixture'): void {
   minimumLocationCapturedAt=0;
   markerZoomSizer.reset();markerZoomScale=1;
+  clearCalibrationCaches();
   resetMinimapState();
   if (source !== 'fixture' && fixtureGuard.denyCapture(`startCapture(${source})`)) return;
   startRequested = true;
@@ -3757,13 +4125,17 @@ function applyRemoteSnapshot(mapId: number, account: string, collected: number[]
 }
 
 function applyCollected(mapId: number, updates: Array<{ point_id: number; collected: boolean }>): { ok: boolean; applied: number } {
+  if (!updates.length) return {ok:true,applied:0};
+  // synthetic(음수) ID는 표시 전용이므로 어떤 경로에서도 수집 DB에 쓰지 않는다.
+  const safeUpdates = updates.filter(u => Number.isFinite(u.point_id) && u.point_id >= 0);
+  if (!safeUpdates.length) return {ok:false,applied:0};
   persist.atomic(() => {
-    const uh = persist.applyCollected(mapId, updates.map(u => ({...u,source:'local'})));
+    const uh = persist.applyCollected(mapId, safeUpdates.map(u => ({...u,source:'local'})));
     persist.pushUndo({kind:'collected',map_id:mapId,entries:uh.previous});
-    persist.enqueue(queueAccount(),mapId,updates.map(u => ({point_id:u.point_id,action:u.collected?'mark':'unmark'})));
+    persist.enqueue(queueAccount(),mapId,safeUpdates.map(u => ({point_id:u.point_id,action:u.collected?'mark':'unmark'})));
   });
   sync.scheduleFlush(); pushMarkers();
-  return {ok:true,applied:updates.length};
+  return {ok:true,applied:safeUpdates.length};
 }
 
 function broadcastProfile(): void { broadcast('profile:changed', {...(ipcHandlerMap['state:get'](null) as object),markers:currentMarkers}); }

@@ -30,9 +30,15 @@ export default function ControlApp(): React.ReactElement {
 
   useEffect(() => {
     void bridge.invoke('game:window_list');
-    const t = setInterval(() => { void bridge.invoke('state:get').then((s) => setState(s as Record<string, unknown>)); }, 2000);
+    const load = () => { void bridge.invoke('state:get').then((s) => setState(s as Record<string, unknown>)); };
+    load();
+    const t = setInterval(load, 2000);
     return () => clearInterval(t);
   }, []);
+  const refreshState = async (): Promise<void> => {
+    const s = await bridge.invoke('state:get');
+    setState(s as Record<string, unknown>);
+  };
 
   const stateAny = state as { engine?: unknown; gameWindows?: unknown; sync?: unknown; shortcuts?: unknown } | null;
   useEffect(() => {
@@ -52,6 +58,7 @@ export default function ControlApp(): React.ReactElement {
       <CaptureControls release={release} />
       <DebugSection state={state} />
       <MinimapSection />
+      <MapCalibrationSection state={state} onRefresh={refreshState} />
       <h2 style={{ fontSize: 14 }}>{ko.settings.searchTitle}</h2>
       <LabelSearchSection />
 
@@ -292,6 +299,115 @@ function MinimapSection(): React.ReactElement {
         장소 캐시는 큰 지도로 한 번 검증한 장소를 기억해, 텔레포트 후 돌아오거나 앱을 다시 켰을 때
         큰 지도 없이 마커를 복구합니다. 캐시에 없는 장소에서는 잘못된 위치를 표시하지 않고 숨깁니다.
         텔레포트하거나 미니맵 확대 단계가 바뀌면 큰 지도를 다시 열어 주세요.
+      </p>
+      <div role="status" style={{ fontSize: 12, marginTop: 6, color: failed ? '#ff9d9d' : '#7deec0' }}>{message}</div>
+    </section>
+  );
+}
+
+function MapCalibrationSection({ state, onRefresh }: {
+  state: Record<string, unknown> | null;
+  onRefresh: () => Promise<void>;
+}): React.ReactElement {
+  interface CalibrationView {
+    enabled?: boolean;
+    pairs?: number;
+    maps?: Array<{ mapId: number; floorId: number | null; pairs: number }>;
+    current?: { mapId: number; floorId: number | null; pairs: number; mode: 'affine' | 'idw' | null; coverage: number } | null;
+    lastIcons?: { at: number; count: number; kinds: Record<string, number> } | null;
+    lastReject?: string | null;
+  }
+  const cal = (state?.calibration ?? null) as CalibrationView | null;
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [message, setMessage] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (typeof cal?.enabled === 'boolean') setEnabled(cal.enabled);
+  }, [cal?.enabled]);
+
+  const toggle = async (value: boolean): Promise<void> => {
+    setEnabled(value);
+    setFailed(false);
+    setBusy(true);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; error?: string }>('map_calibration:settings', { enabled: value });
+      if (r?.error) { setFailed(true); setMessage(r.error); setEnabled(!value); return; }
+      setMessage(value ? '지도 아이콘 보정을 켰습니다.' : '지도 아이콘 보정을 껐습니다. 저장된 페어는 유지됩니다.');
+      await onRefresh();
+    } catch (e) {
+      setFailed(true); setMessage('설정 실패: ' + String(e)); setEnabled(!value);
+    } finally { setBusy(false); }
+  };
+
+  const reset = async (mapId?: number): Promise<void> => {
+    const scope = mapId === undefined ? '모든 지도' : `지도 ${mapId}`;
+    if (!window.confirm(`${scope}의 저장된 지도 보정 페어를 삭제할까요?\n삭제 후 다음 지도 프레임에서 다시 수집됩니다.`)) return;
+    setFailed(false);
+    setBusy(true);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; removed?: number; error?: string }>('map_calibration:clear', mapId === undefined ? {} : { mapId });
+      if (r?.error) { setFailed(true); setMessage(r.error); return; }
+      setMessage(`${scope} 보정 초기화 완료 · 페어 ${Number(r?.removed ?? 0)}개 삭제`);
+      await onRefresh();
+    } catch (e) {
+      setFailed(true); setMessage('초기화 실패: ' + String(e));
+    } finally { setBusy(false); }
+  };
+
+  const current = cal?.current ?? null;
+  const currentStatus = current
+    ? `현재 map ${current.mapId} · floor ${current.floorId ?? '지상'} · 페어 ${current.pairs}개 · 필드 ${current.mode ?? '없음'} · coverage ${Math.round((current.coverage ?? 0) * 100)}%`
+    : '현재 지도/층 없음 · 큰 지도를 열고 위치가 확인되면 표시됩니다.';
+  const iconKinds = cal?.lastIcons ? Object.entries(cal.lastIcons.kinds).map(([kind, count]) => `${kind} ${count}`).join(' · ') : '';
+  const iconStatus = cal?.lastIcons
+    ? `최근 아이콘 ${cal.lastIcons.count}개 (${iconKinds || '-'}) · ${new Date(cal.lastIcons.at).toLocaleTimeString()}`
+    : '아직 게임 아이콘을 검출하지 않았습니다.';
+  const rejectLabel = cal?.lastReject === 'low_confidence' ? '저신뢰 아이콘만 검출됨'
+    : cal?.lastReject === 'no_match' ? '같은 종류의 HoYoLAB 점을 찾지 못함'
+    : cal?.lastReject ? cal.lastReject : '없음';
+  const savedMaps = cal?.maps?.length ?? 0;
+
+  return (
+    <section style={{ padding: 16, border: '1px solid #6f8f84', borderRadius: 10, background: '#171e27', marginBottom: 20 }}>
+      <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>지도 아이콘 보정</h2>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+        <input
+          type="checkbox"
+          checked={enabled === true}
+          disabled={enabled === null || busy}
+          onChange={(e) => void toggle(e.target.checked)}
+        />
+        지도 아이콘 보정
+      </label>
+      <p style={{ fontSize: 12, color: failed ? '#ff9d9d' : '#9fb0a9', margin: '8px 0' }}>
+        저장된 페어 {cal?.pairs ?? 0}개 · {savedMaps}개 지도/층 · {currentStatus}
+      </p>
+      <p style={{ fontSize: 12, color: '#9fb0a9', margin: '0 0 8px' }}>
+        {iconStatus} · 마지막 거부: {rejectLabel}
+      </p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void reset()}
+          style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#3a1d1d', color: '#ffd7d7', border: '1px solid rgba(255,157,157,0.45)', fontSize: 12 }}
+        >지도 보정 초기화</button>
+        {current && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void reset(current.mapId)}
+            style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#2b2313', color: '#ffcf9a', border: '1px solid rgba(255,207,154,0.45)', fontSize: 12 }}
+          >현재 지도만 초기화</button>
+        )}
+      </div>
+      <p style={{ fontSize: 11, lineHeight: 1.55, color: '#9fb0a9', margin: '8px 0 0' }}>
+        게임 지도에 보이는 워프·신상·도메인 아이콘을 기준으로 같은 종류의 HoYoLAB 마커를 맞춥니다.
+        구조물은 아이콘 위치로 스냅하고, HoYoLAB에 없는 아이콘은 임시 구조물 마커로 표시합니다.
+        주변 수집품은 저장된 페어의 국소 오프셋으로만 보정하며, 앵커가 부족하거나 coverage 밖이면 원래 좌표를 그대로 씁니다.
+        보정 데이터는 로컬 DB에만 저장되고 서버로 전송되지 않습니다. 개발 빌드는 기본 켜짐, 패키지 빌드는 기본 꺼짐입니다.
       </p>
       <div role="status" style={{ fontSize: 12, marginTop: 6, color: failed ? '#ff9d9d' : '#7deec0' }}>{message}</div>
     </section>

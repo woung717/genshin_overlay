@@ -19,6 +19,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from server import EngineServer
 from detector import MapUiDetector
+from map_icons import MapIconDetector
 from matcher import AtlasMatcher
 from motion_gate import MotionGate, same_map_view
 from frame_gate import FrameGate
@@ -146,6 +147,12 @@ class Engine:
         self.map_hint = None
         self.motion = MotionGate(20)
         self._settled_location = None
+        # 게임 지도 위 네이티브 아이콘(워프/신상) 검출. 템플릿이 없으면 조용히
+        # 비활성 상태로 남고 위치 추적에는 영향을 주지 않는다.
+        self.map_icon_detector = None
+        self.map_icons_enabled = True
+        self._map_icon_last_at = -1e9
+        self._map_icon_last_log_at = 0.0
         # 마지막으로 위치 인식에 성공한 지도 화면. 눈·안개로 모션 게이트가
         # 흔들려도 이 화면과 사실상 같으면 이전 위치를 그대로 유지한다.
         self._location_view = None
@@ -285,6 +292,24 @@ class Engine:
         self.matcher = None  # failed reconfiguration must not reuse old indices
         self.detector = MapUiDetector(cfg["template_dir"])
         self.detector.configure(cfg.get("tracker", {}))
+        # 지도 아이콘 템플릿은 선택 사항이다. 설정/파일이 없거나 깨져도 위치
+        # 추적을 막지 않고 검출만 비활성화한다.
+        self.map_icon_detector = None
+        self.map_icons_enabled = bool(cfg.get("map_icons_enabled", True))
+        self._map_icon_last_at = -1e9
+        self._map_icon_last_log_at = 0.0
+        try:
+            icon_dir = Path(cfg["template_dir"]) / "map_icons"
+            self.map_icon_detector = MapIconDetector(
+                str(icon_dir), str(icon_dir / "map_icons.json")
+            )
+            if not self.map_icon_detector.available:
+                log(f"map icons disabled: {self.map_icon_detector.reason or 'no templates'}")
+            elif not self.map_icons_enabled:
+                log("map icons disabled by setting")
+        except Exception as exc:
+            log(f"map icons disabled: {type(exc).__name__}: {exc}")
+            self.map_icon_detector = None
         index = cfg["index_paths"]
         regions_path = cfg.get("map_regions_path", str(Path(__file__).with_name("map_regions.json")))
         catalog = json.loads(Path(regions_path).read_text(encoding="utf-8")) if Path(regions_path).exists() else {"regions": []}
@@ -317,6 +342,7 @@ class Engine:
     def _reset(self):
         self.motion.reset()
         self._settled_location=None
+        self._map_icon_last_at=-1e9
         self._location_view=None
         self._last_match_attempt=-1e9
         if self.detector: self.detector.reset()
@@ -1119,6 +1145,13 @@ class Engine:
                 if not isinstance(r, dict) or any(not isinstance(r.get(k), (int, float)) or not 0 <= r[k] <= 1 for k in ("x", "y", "width", "height")):
                     raise ValueError("mask coordinates must be normalized")
             self._masks = rects; return
+        if kind == "app.set_map_icons":
+            enabled = cmd.get("enabled")
+            if not isinstance(enabled, bool): raise ValueError("invalid map icons enabled")
+            self.map_icons_enabled = enabled
+            self._map_icon_last_at = -1e9
+            log(f"map icons {'enabled' if enabled else 'disabled'} by command")
+            return
         if kind == "app.set_layer":
             fid, mid = cmd.get("floor_id"), cmd.get("map_id")
             if cmd.get("mode") not in ("auto", "surface", "floor"): raise ValueError("invalid layer mode")
@@ -1216,6 +1249,53 @@ class Engine:
             if self.capture: await self.work(self.capture.close)
             return
         raise ValueError(f"unknown command {kind}")
+
+    def _map_icons_for_frame(self, frame, capture_width, mask_rects, now, location):
+        """Detect native map icons for a validated pose (best effort).
+
+        Returns ``None`` when detection is disabled/throttled/pose-gated, or a
+        list of protocol-ready icon dicts (possibly empty).  Callers attach the
+        list to the location dict; no separate message is sent.
+        """
+        if not self.map_icons_enabled:
+            return None
+        detector = self.map_icon_detector
+        if detector is None or not getattr(detector, "available", False):
+            return None
+        if not isinstance(location, dict):
+            return None
+        if now - self._map_icon_last_at < .5:
+            return None
+        if not (float(location.get("inliers", 0) or 0) >= 12
+                and float(location.get("ratio", 0) or 0) >= .45
+                and location.get("layer_known") is not False):
+            return None
+        self._map_icon_last_at = now
+        started = time.perf_counter()
+        try:
+            icons = detector.detect(
+                frame, capture_width=capture_width, mask_rects=mask_rects, now=now,
+            )
+            elapsed_ms = (time.perf_counter() - started) * 1000
+            payload = [
+                {"kind": icon.kind, "x": round(float(icon.x), 2),
+                 "y": round(float(icon.y), 2), "confidence": round(float(icon.confidence), 3)}
+                for icon in icons
+            ]
+            if now - self._map_icon_last_log_at >= 1.0:
+                self._map_icon_last_log_at = now
+                counts = {}
+                for icon in payload:
+                    counts[icon["kind"]] = counts.get(icon["kind"], 0) + 1
+                kinds = ",".join(f"{kind}:{count}" for kind, count in sorted(counts.items())) or "-"
+                log(f"map icons detect count={len(payload)} kinds={kinds} ms={elapsed_ms:.1f}")
+            return payload
+        except Exception as exc:
+            # Icon detection must never affect location tracking.
+            if now - self._map_icon_last_log_at >= 1.0:
+                self._map_icon_last_log_at = now
+                log(f"map icons detect failed {type(exc).__name__}: {exc}")
+            return None
 
     def _process(self, masks, floor_hint, surface_only):
         begun=time.perf_counter()
@@ -1400,6 +1480,7 @@ class Engine:
             self._location_view = None
             self._marker_retry_at = 0.0
             self._marker_retries = 0
+            self._map_icon_last_at = -1e9
         if self.map_open and not detection["map_open"]:
             # 닫힘 애니메이션 프레임은 미니맵 추적·자동 보정 기준으로 쓰지 않는다.
             # step()이 강제 세션 리셋과 0.35초 유예를 시작한다.
@@ -1687,6 +1768,18 @@ class Engine:
                 ):
                     player_text = f"{player['x']:.0f},{player['y']:.0f} score={player.get('score', 0):.2f}" if player else "-"
                     log(f"minimap reference map={location.get('map_id')} floor={floor_id or '-'} player={player_text}")
+        if (location is not None and detection.get("map_open")
+                and not packet.get("pending")):
+            # 위치가 검증된 같은 프레임에서 게임 아이콘을 찾는다. 결과는
+            # location에 실려 기존 engine.location 메시지로 함께 나간다.
+            # 상세 패널·지도 UI도 아이콘 검출에서 제외한다. 마스크는 모두
+            # 캡처 px 기준이며 detector가 템플릿 박스 겹침으로 거른다.
+            icon_masks = list(exclusions) + list(detection.get("masked_regions", []))
+            icons = self._map_icons_for_frame(
+                frame, w, icon_masks, time.monotonic(), location,
+            )
+            if icons is not None:
+                location["icons"] = icons
         self._settled_location=location
         self._location_view=self.motion.live_view() if location is not None else None
         packet["location"]=location
@@ -1842,6 +1935,8 @@ class Engine:
                "flow_failure":getattr(self.matcher,"last_flow_failure",None), "anchor_failure":getattr(self.matcher,"last_anchor_failure",None), "map_id": mid, "layer_known": True, "captured_at":packet.get("captured_at"), "timings":self.timings, "seeded": result.get("mode") == "flow", "mode": result.get("mode", "sift")}
         if result.get("player"):
             msg["player"] = result["player"]
+        if "icons" in result:
+            msg["icons"] = result["icons"]
         self.last_location = msg
         await self.broadcast(msg)
         if generation != self.generation or not self.capture_enabled:
