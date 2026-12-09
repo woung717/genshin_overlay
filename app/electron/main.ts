@@ -42,6 +42,7 @@ import {installNativeHost} from './portable-extension';
 import { PROTOCOL_VERSION, BRIDGE_PONG, type EngineMessage, type EngineCommand, type GameWindowMessage, type LocationMessage, type DetectionMessage, type MinimapMessage, type MinimapCorrectionMessage, type MinimapCloseVerificationMessage, type MinimapPlaceMessage, type MinimapAnchorCommand, type MinimapPlaceStats, type HoyolabFocusResponse } from './protocol';
 import { startBridgeHeartbeat } from './bridge-heartbeat';
 import { DETAIL_CACHE_MAX, DETAIL_CACHE_TTL_MS, normalizeDetailContent, normalizeDetailImageUrl, type MarkerDetail, type MarkerDetailResult } from './marker-detail';
+import { planHoverMove, type HoverMoveState } from './hover-move';
 
 const APP_ROOT = path.resolve(__dirname, '..', '..'); // dist/main → app
 const REPO_ROOT = path.normalize(path.join(APP_ROOT, '..'));
@@ -2108,7 +2109,11 @@ function pushMarkers(refresh = true): void {
   }
   const shouldBroadcast = minimap || refresh || signature !== rosterSignature;
   rosterSignature = signature;
-  if (shouldBroadcast) broadcast('markers:set', list);
+  if (shouldBroadcast) {
+    broadcast('markers:set', list);
+    // 마커가 커서 아래 새로 나타난 경우에도 이동 없이 말풍선이 뜨도록 호버를 다시 주입한다.
+    if (!minimap) sendOverlayHoverMove(true);
+  }
   if (minimapRoster) broadcast('markers:shift', { x: 0, y: 0 });
   if (!minimap && list.length > 0 && !autoLogEveryMinute()) log(db, 'info', 'overlay', `마커 ${list.length}개 표시`);
   if (minimap) {
@@ -2205,6 +2210,8 @@ function createOverlay(): void {
         registeredMarkerKeys = new Set((p as { markerKeys: string[] }).markerKeys.filter((k) => typeof k === 'string'));
       }
     } else if (channel === 'overlay:ready') {
+      // 렌더러가 새로 뜨면 DOM 호버 상태도 초기화된다. 다음 tick에 강제로 다시 주입한다.
+      lastHoverMove = null;
       showOverlayIfMapOpen();
     }
   });
@@ -2492,6 +2499,29 @@ function onNativeState(state: number, at: number): void {
 
 /** 마지막 updateInput tick이 계산한 커서(overlay 로컬 DIP). fakeCursor면 그 값을 그대로 쓴다. */
 let lastCursorLocal: { x: number; y: number } | null = null;
+/** 마지막으로 렌더러에 주입한 합성 호버 위치. null이면 다음 tick에 강제 전송한다. */
+let lastHoverMove: HoverMoveState | null = null;
+
+/**
+ * macOS 비활성 패널은 클릭 수신 중(ignore=false) 네이티브 mousemove를 받지 못할 수 있다.
+ * 폴링한 커서 위치를 합성 mousemove로 주입해 클릭 수신 여부와 무관하게 DOM 호버를 유지한다.
+ * (포워딩/네이티브 이동이 정상인 환경에서도 같은 위치의 중복 move는 무해하다.)
+ */
+function sendOverlayHoverMove(force = false): void {
+  if (fixtureMode || !overlayVisible || !overlay || overlay.isDestroyed()) return;
+  if (overlay.webContents.isDestroyed()) return;
+  const local = lastCursorLocal;
+  if (!local) return;
+  const plan = planHoverMove(lastHoverMove, local.x, local.y, Date.now(), force);
+  if (!plan.send) return;
+  lastHoverMove = plan.state;
+  try {
+    overlay.webContents.sendInputEvent({ type: 'mouseMove', x: plan.state.x, y: plan.state.y });
+  } catch {
+    // 렌더러가 내려가는 중이면 다음 tick에서 다시 시도한다.
+    lastHoverMove = null;
+  }
+}
 
 /** 커서가 현재 등록된 조작 대상 rect 위인지(오버레이 로컬 좌표 기준). */
 function computeOverTarget(): boolean {
@@ -2540,6 +2570,7 @@ function updateInput(): void {
   const next = clickMode
     ? (overlayVisible && overTarget)
     : shouldReceiveMouse({ state: modifierState, overTarget, visible: overlayVisible, healthy, wasReceiving: receiving, chordMask: overlayChordMask, minimap });
+  const wasReceiving = receiving;
   if (next !== receiving) {
     receiving = next;
     overlay!.setIgnoreMouseEvents(!receiving, { forward: true });
@@ -2555,6 +2586,9 @@ function updateInput(): void {
   gestureTracker.sweep(Date.now());
   if (!healthy && !clickMode) gestureTracker.invalidate('helper heartbeat 공백');
   else if (!overlayVisible) gestureTracker.invalidate('오버레이 비표시');
+  // 수신으로 전환되는 순간에는 커서가 그대로여도 합성 move를 한 번 보낸다.
+  // (조합키를 다시 눌렀을 때 이동 없이도 말풍선이 즉시 뜨도록)
+  sendOverlayHoverMove(next && !wasReceiving);
   broadcastInputState();
 }
 
@@ -3793,6 +3827,7 @@ function showOverlay(): void {
   raiseOverlay();
   if (overlay && !overlay.isDestroyed()) overlay.showInactive();
   updateInput();
+  sendOverlayHoverMove(true);
 }
 
 function hideOverlay(): void {
@@ -3800,6 +3835,7 @@ function hideOverlay(): void {
   overlayVisible = false;
   // 숨김 전환: 대기 중인 claim 요청을 모두 거부 가능하게 한다(숨김 후 지연 이벤트 방지).
   gestureTracker.invalidate('오버레이 숨김');
+  lastHoverMove = null;
   if (overlay && !overlay.isDestroyed()) overlay.hide();
   updateInput();
 }
