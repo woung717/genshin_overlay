@@ -1,0 +1,251 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  HOYOLAB_MAP_DEFAULT_OPACITY,
+  HOYOLAB_MAP_URL,
+  buildHoyolabPageBridgeScript,
+  defaultHoyolabMapBounds,
+  hoyolabMapTarget,
+  isAllowedHoyolabAuthUrl,
+  isAllowedHoyolabUrl,
+  hoyolabCookieUrl,
+  nextMinimapHeading,
+  placeHoyolabMapWindow,
+  sanitizeHoyolabMapOpacity,
+  sanitizeHoyolabSessionCookies,
+  type ImportedHoyolabCookie,
+  sanitizeHoyolabMapBounds,
+  shouldCenterHoyolabMap,
+  shrinkLegacyHoyolabMapBounds,
+} from '../electron/hoyolab-map';
+
+describe('HoYoLAB 지도 창 좌표/스로틀', () => {
+  it('미니맵 플레이어 atlas 좌표를 HoYoLAB 원격 좌표로 바꾼다', () => {
+    expect(hoyolabMapTarget({ mapId: 2, mode: 'minimap', player: { x: 13000, y: 9000 }, captureWidth: 1920, captureHeight: 1080 }))
+      .toEqual({ mapId: 2, x: 1793, y: 1589 });
+  });
+
+  it('큰 지도에서는 플레이어 마커를 우선하고 없으면 화면 중심을 쓴다', () => {
+    const affine: [number, number, number, number, number, number] = [0.5, 0, 9820, 0, 0.5, 4410];
+    expect(hoyolabMapTarget({ mapId: 2, mode: 'map', affine, playerCapture: { x: 960, y: 540 }, captureWidth: 1920, captureHeight: 1080 }))
+      .toEqual({ mapId: 2, x: -3607, y: -7051 });
+    expect(hoyolabMapTarget({ mapId: 2, mode: 'map', affine, playerCapture: null, captureWidth: 1920, captureHeight: 1080 }))
+      .toEqual({ mapId: 2, x: -3607, y: -7051 });
+  });
+
+  it('지원하지 않는 지도/잘못된 좌표는 null', () => {
+    expect(hoyolabMapTarget({ mapId: 999, mode: 'minimap', player: { x: 1, y: 2 }, captureWidth: 100, captureHeight: 100 })).toBeNull();
+    expect(hoyolabMapTarget({ mapId: 2, mode: 'minimap', player: { x: Number.NaN, y: 2 }, captureWidth: 100, captureHeight: 100 })).toBeNull();
+    expect(hoyolabMapTarget({ mapId: 2, mode: 'map', affine: null, captureWidth: 100, captureHeight: 100 })).toBeNull();
+  });
+
+  it('실제 이동/지도 변경/keepalive에만 중심을 보낸다', () => {
+    const prev = { mapId: 2, x: 100, y: 100, at: 1000 };
+    // 명시적 스로틀(200ms/6px)에서 작은 떨림은 무시한다.
+    expect(shouldCenterHoyolabMap(prev, { mapId: 2, x: 101, y: 101 }, 1200, 200, 6, 1000)).toBe(false);
+    expect(shouldCenterHoyolabMap(prev, { mapId: 2, x: 110, y: 100 }, 1200, 200, 6, 1000)).toBe(true);
+    expect(shouldCenterHoyolabMap(prev, { mapId: 7, x: 100, y: 100 }, 1200, 200, 6, 1000)).toBe(true);
+    expect(shouldCenterHoyolabMap(prev, { mapId: 2, x: 100, y: 100 }, 2100, 200, 6, 1000)).toBe(true);
+  });
+
+  it('기본 스로틀은 20Hz/1px로 미니맵 이동을 즉시 따라간다', () => {
+    const prev = { mapId: 2, x: 100, y: 100, at: 1000 };
+    // 30ms 이내의 잦은 갱신은 합친다.
+    expect(shouldCenterHoyolabMap(prev, { mapId: 2, x: 110, y: 100 }, 1029)).toBe(false);
+    // 30ms가 지나면 1px만 움직여도 지도를 다시 맞춘다.
+    expect(shouldCenterHoyolabMap(prev, { mapId: 2, x: 101, y: 100 }, 1030)).toBe(true);
+  });
+
+  it('미니맵 이동 벡터로 캐릭터 방향을 계산하고 정지 시 null을 돌려준다', () => {
+    // 플레이어는 지형 이동의 반대 방향으로 움직인다. 화면 기준 위=0°, 시계 방향.
+    expect(nextMinimapHeading(null, -1, 0)?.heading).toBeCloseTo(90, 5);   // 오른쪽
+    expect(nextMinimapHeading(null, 0, 1)?.heading).toBeCloseTo(0, 5);     // 위
+    expect(nextMinimapHeading(null, 0, -1)?.heading).toBeCloseTo(180, 5);  // 아래
+    expect(nextMinimapHeading(null, 1, 0)?.heading).toBeCloseTo(270, 5);   // 왼쪽
+    expect(nextMinimapHeading(null, 0.01, -0.02)).toBeNull();
+    // 같은 방향은 유지되고, 반대로 꺾으면 새 방향으로 바로 전환한다.
+    const right = nextMinimapHeading(null, -1, 0)!;
+    expect(nextMinimapHeading(right.vector, -1, 0)?.heading).toBeCloseTo(90, 5);
+    expect(nextMinimapHeading(right.vector, 1, 0)?.heading).toBeCloseTo(270, 5);
+  });
+
+  it('저장된 창 위치가 화면 밖이면 기본값으로 되돌린다', () => {
+    const fallback = { x: 900, y: 80, width: 480, height: 640 };
+    const area = { x: 0, y: 0, width: 1440, height: 900 };
+    expect(sanitizeHoyolabMapBounds({ x: 100, y: 100, width: 500, height: 500 }, [area], fallback))
+      .toEqual({ x: 100, y: 100, width: 500, height: 500 });
+    expect(sanitizeHoyolabMapBounds({ x: 5000, y: 5000, width: 500, height: 500 }, [area], fallback)).toEqual(fallback);
+    expect(sanitizeHoyolabMapBounds({ x: 10, y: 10, width: 10, height: 10 }, [area], fallback)).toEqual(fallback);
+  });
+
+  it('기본 위치는 화면 왼쪽에 완전히 붙고 크기는 한 단계 더 줄어든다', () => {
+    const b = defaultHoyolabMapBounds({ x: 0, y: 0, width: 1440, height: 900 });
+    expect(b).toEqual({ x: 0, y: 150, width: 432, height: 600 });
+    expect(shrinkLegacyHoyolabMapBounds({ x: 10, y: 10, width: 520, height: 720 }))
+      .toEqual({ x: 10, y: 10, width: 432, height: 600 });
+    expect(shrinkLegacyHoyolabMapBounds({ x: 10, y: 10, width: 468, height: 648 }))
+      .toEqual({ x: 10, y: 10, width: 432, height: 600 });
+    // 사용자가 직접 맞춘 다른 크기는 유지한다.
+    expect(shrinkLegacyHoyolabMapBounds({ x: 10, y: 10, width: 600, height: 700 }))
+      .toEqual({ x: 10, y: 10, width: 600, height: 700 });
+  });
+
+  it('지도 창 불투명도는 기본 80%이고 30~100%로 제한한다', () => {
+    expect(HOYOLAB_MAP_DEFAULT_OPACITY).toBe(0.8);
+    expect(sanitizeHoyolabMapOpacity(undefined)).toBe(0.8);
+    expect(sanitizeHoyolabMapOpacity(0.55)).toBe(0.55);
+    expect(sanitizeHoyolabMapOpacity(0.1)).toBe(0.3);
+    expect(sanitizeHoyolabMapOpacity(1.5)).toBe(1);
+    expect(sanitizeHoyolabMapOpacity(Number.NaN)).toBe(0.8);
+  });
+
+  it('HoYoLAB/호요버스/미호요 HTTPS만 허용한다', () => {
+    expect(isAllowedHoyolabUrl(HOYOLAB_MAP_URL)).toBe(true);
+    expect(isAllowedHoyolabUrl('https://account.hoyoverse.com/login')).toBe(true);
+    expect(isAllowedHoyolabUrl('https://example.com')).toBe(false);
+    expect(isAllowedHoyolabUrl('http://act.hoyolab.com')).toBe(false);
+    expect(isAllowedHoyolabUrl('javascript:alert(1)')).toBe(false);
+    expect(isAllowedHoyolabAuthUrl('https://accounts.google.com/o/oauth2/auth')).toBe(true);
+    expect(isAllowedHoyolabAuthUrl('https://appleid.apple.com/auth/authorize')).toBe(true);
+    expect(isAllowedHoyolabAuthUrl('https://example.com')).toBe(false);
+  });
+
+  it('큰 지도가 열리면 게임 지도 영역 중앙에 둔다', () => {
+    const placed = placeHoyolabMapWindow({
+      game: { x: 100, y: 50, width: 1280, height: 720 },
+      mapOpen: true,
+      size: { width: 520, height: 400 },
+      workArea: { x: 0, y: 0, width: 1920, height: 1080 },
+    });
+    expect(placed).toEqual({ x: 480, y: 210, width: 520, height: 400 });
+  });
+
+  it('월드에서는 게임 화면 왼쪽 가장자리에 완전히 붙인다', () => {
+    const placed = placeHoyolabMapWindow({
+      game: { x: 100, y: 50, width: 1280, height: 720 },
+      mapOpen: false,
+      size: { width: 432, height: 600 },
+      workArea: { x: 0, y: 0, width: 1920, height: 1080 },
+    });
+    expect(placed).toEqual({ x: 100, y: 110, width: 432, height: 600 });
+  });
+
+  it('게임 창이 움직이면 왼쪽 가장자리 위치도 즉시 갱신한다', () => {
+    const base = {
+      mapOpen: false,
+      size: { width: 432, height: 600 },
+      workArea: { x: 0, y: 0, width: 1920, height: 1080 },
+    };
+    const first = placeHoyolabMapWindow({ ...base, game: { x: 100, y: 50, width: 1280, height: 720 } });
+    const moved = placeHoyolabMapWindow({ ...base, game: { x: 300, y: 100, width: 1280, height: 720 } });
+    expect(first).toEqual({ x: 100, y: 110, width: 432, height: 600 });
+    expect(moved).toEqual({ x: 300, y: 160, width: 432, height: 600 });
+  });
+
+  it('게임 영역이 너무 작으면 위치를 계산하지 않는다', () => {
+    expect(placeHoyolabMapWindow({ game: { x: 0, y: 0, width: 0, height: 0 }, mapOpen: false, size: { width: 500, height: 500 } })).toBeNull();
+  });
+
+  it('확장 세션 쿠키는 HoYoLAB 인증 이름/도메인만 남기고 중복을 제거한다', () => {
+    const rows = [
+      { name: 'ltoken_v2', value: 'a', domain: '.hoyolab.com', path: '/', secure: true, httpOnly: true, sameSite: 'no_restriction', expirationDate: 123 },
+      { name: 'ltuid_v2', value: '42', domain: '.hoyolab.com', path: '/', secure: true, httpOnly: true },
+      { name: '_ga', value: 'x', domain: '.hoyolab.com', path: '/', secure: false, httpOnly: false },
+      { name: 'ltoken', value: 'bad-domain', domain: '.example.com', path: '/', secure: true, httpOnly: true },
+      { name: 'ltoken_v2', value: 'dup', domain: '.hoyolab.com', path: '/', secure: true, httpOnly: true },
+      { name: 'cookie_token_v2', value: 'b', domain: 'act.hoyolab.com', path: '/ys', secure: true, httpOnly: true, sameSite: 'lax' },
+    ];
+    const cookies = sanitizeHoyolabSessionCookies(rows);
+    expect(cookies.map((c: ImportedHoyolabCookie) => `${c.name}@${c.domain}`)).toEqual([
+      'ltoken_v2@.hoyolab.com',
+      'ltuid_v2@.hoyolab.com',
+      'cookie_token_v2@act.hoyolab.com',
+    ]);
+    expect(hoyolabCookieUrl('.hoyolab.com', '/')).toBe('https://hoyolab.com/');
+    expect(hoyolabCookieUrl('act.hoyolab.com', '/ys')).toBe('https://act.hoyolab.com/ys');
+    expect(hoyolabCookieUrl('example.com', '/')).toBeNull();
+  });
+});
+
+interface FakeListener { type: string; fn: (event: Record<string, unknown>) => void }
+
+function installFakePage(options: { mapId?: number; paused?: boolean } = {}) {
+  const listeners: FakeListener[] = [];
+  const posts: unknown[] = [];
+  const setView = vi.fn();
+  const replace = vi.fn();
+  const router = { currentRoute: { params: { mapId: String(options.mapId ?? 2) }, query: { shown_types: '' } }, replace };
+  const marker = { getLatLng: () => ({ lat: 300, lng: 400 }) };
+  const component = {
+    currentMapId: options.mapId ?? 2,
+    map: {
+      setView,
+      getZoom: () => -3,
+      getContainer: () => ({
+        getBoundingClientRect: () => ({ left: 0, top: 0 }),
+        clientWidth: 800,
+        clientHeight: 600,
+      }),
+      latLngToContainerPoint: (ll: { lat: number; lng: number }) => ({ x: ll.lng, y: ll.lat }),
+    },
+    markerList: [{ id: 101, marker }],
+  };
+  const root = { $router: router, $children: [component], $store: {} };
+  const fakeDocument = {
+    querySelector: (selector: string) => selector === '#root' ? { __vue__: root } : null,
+    addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => { listeners.push({ type, fn }); },
+    getElementById: () => null,
+    createElement: () => ({ style: {}, appendChild: () => undefined }),
+    body: { appendChild: () => undefined },
+    documentElement: { appendChild: () => undefined },
+  };
+  const fakeWindow = {
+    addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => { listeners.push({ type, fn }); },
+    postMessage: (payload: unknown) => { posts.push(payload); },
+  };
+  const fakeLocation = { origin: 'https://act.hoyolab.com' };
+  const run = new Function('window', 'document', 'location', buildHoyolabPageBridgeScript());
+  run(fakeWindow, fakeDocument, fakeLocation);
+  const bridge = (fakeWindow as { __genshinOverlayHoyolab?: Record<string, (...args: unknown[]) => unknown> }).__genshinOverlayHoyolab;
+  if (!bridge) throw new Error('bridge not installed');
+  return { bridge, listeners, posts, setView, replace, router };
+}
+
+describe('HoYoLAB 페이지 브리지 스크립트', () => {
+  it('같은 지도면 Leaflet setView를 애니메이션 없이 호출한다', () => {
+    const { bridge, setView } = installFakePage({ mapId: 2 });
+    expect(bridge.setCenter(2, 100, 200)).toEqual({ ok: true, via: 'map' });
+    expect(setView).toHaveBeenCalledWith([200, 100], -3, { animate: false });
+  });
+
+  it('다른 지도면 라우터로 전환하고 center 쿼리를 남긴다', () => {
+    const { bridge, replace } = installFakePage({ mapId: 2 });
+    expect(bridge.setCenter(7, 100, 200)).toEqual({ ok: true, via: 'router', switched: true });
+    expect(replace).toHaveBeenCalledWith({ path: '/map/7', query: { shown_types: '', center: '200,100' } });
+  });
+
+  it('지도 컨테이너 중앙에 캐릭터 위치/방향 마커를 표시하고 숨긴다', () => {
+    const { bridge } = installFakePage({ mapId: 2 });
+    expect(bridge.setPlayerMarker(90, true)).toEqual({ ok: true });
+    expect(bridge.setPlayerMarker(90, false)).toEqual({ ok: true, hidden: true });
+  });
+
+  it('우클릭 좌표에서 가장 가까운 마커 point_id를 찾아 전달한다', () => {
+    const { bridge, listeners, posts } = installFakePage({ mapId: 2 });
+    expect(bridge.markerHit(400, 300)).toEqual({ map_id: 2, point_id: 101 });
+    const context = listeners.find((l) => l.type === 'contextmenu');
+    expect(context).toBeTruthy();
+    const event = { clientX: 400, clientY: 300, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    context!.fn(event);
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(posts).toContainEqual({ __genshinOverlayHoyolab: true, type: 'marker_context', map_id: 2, point_id: 101 });
+  });
+
+  it('드래그/휠 직후에는 잠시 중심 이동을 멈춘다', () => {
+    const { bridge, listeners } = installFakePage({ mapId: 2 });
+    const down = listeners.find((l) => l.type === 'pointerdown');
+    expect(down).toBeTruthy();
+    down!.fn({});
+    expect(bridge.setCenter(2, 100, 200)).toEqual({ ok: true, paused: true });
+    expect(bridge.setPlayerMarker(0, true)).toEqual({ ok: true, paused: true });
+  });
+});

@@ -15,6 +15,7 @@ import { useReleaseMode } from './release';
 import { wireStoreElectron } from '../overlay/storeSync';
 import { childrenOf, parentChecked, type LabelRowLike } from '../overlay/panelFilter';
 import {CHORD_ALT, CHORD_CTRL, CHORD_META, CHORD_SHIFT, DEFAULT_CLICK_CHORD, clickChordLabel, parseClickChord} from '../../electron/click-chord';
+import {HOYOLAB_MAP_DEFAULT_HEIGHT, HOYOLAB_MAP_DEFAULT_WIDTH, HOYOLAB_MAP_MAX_WIDTH, HOYOLAB_MAP_MIN_WIDTH, HOYOLAB_MAP_SIZE_STEP} from '../../electron/hoyolab-map';
 
 export default function ControlApp(): React.ReactElement {
   const [state, setState] = useState<Record<string, unknown> | null>(null);
@@ -58,6 +59,7 @@ export default function ControlApp(): React.ReactElement {
       <CaptureControls release={release} />
       <DebugSection state={state} />
       <MinimapSection />
+      <HoyolabMapSection />
       <MapCalibrationSection state={state} onRefresh={refreshState} />
       <h2 style={{ fontSize: 14 }}>{ko.settings.searchTitle}</h2>
       <LabelSearchSection />
@@ -113,8 +115,8 @@ function DebugSection({ state }: { state: Record<string, unknown> | null }): Rea
       const next = r?.enabled === true;
       setEnabled(next);
       setMessage(next
-        ? '오버레이 캡처를 허용했습니다. 이제 스크린샷·녹화에 마커가 함께 찍힙니다.'
-        : '오버레이 캡처를 다시 제외했습니다.');
+        ? '오버레이/지도 창 캡처를 허용했습니다. 이제 스크린샷·녹화에 마커와 HoYoLAB 지도 창이 함께 찍힙니다.'
+        : '오버레이/지도 창 캡처를 다시 제외했습니다.');
     } catch (e) {
       setFailed(true);
       setMessage('설정 실패: ' + String(e));
@@ -132,10 +134,10 @@ function DebugSection({ state }: { state: Record<string, unknown> | null }): Rea
           disabled={enabled === null}
           onChange={(e) => void toggle(e.target.checked)}
         />
-        디버그: 오버레이를 화면 캡처에 포함
+        디버그: 오버레이·지도 창을 화면 캡처에 포함
       </label>
       <p style={{ fontSize: 12, color: failed ? '#ff9d9d' : '#c9b98d', margin: '8px 0 0' }}>
-        켜면 전체 화면 스크린샷·화면 녹화에 마커가 함께 찍힙니다. 마커 위치 확인이 끝나면 반드시 다시 끄세요.
+        켜면 전체 화면 스크린샷·화면 녹화에 마커와 HoYoLAB 지도 창이 함께 찍힙니다. 위치 확인이 끝나면 반드시 다시 끄세요.
         {message ? ` ${message}` : ''}
       </p>
     </section>
@@ -303,6 +305,288 @@ function MinimapSection(): React.ReactElement {
       <div role="status" style={{ fontSize: 12, marginTop: 6, color: failed ? '#ff9d9d' : '#7deec0' }}>{message}</div>
     </section>
   );
+}
+
+function HoyolabMapSection(): React.ReactElement {
+  const status = useApp((s) => s.hoyolabMap);
+  const sync = useApp((s) => s.sync);
+  const captureStarted = useApp((s) => s.capture.requested);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [opacity, setOpacity] = useState(status.opacity);
+  const [sizeWidth, setSizeWidth] = useState(() => {
+    const width = Number(status.bounds?.width);
+    return Number.isFinite(width) && width > 0 ? Math.round(width) : HOYOLAB_MAP_DEFAULT_WIDTH;
+  });
+  const sizeRequest = useRef(0);
+
+  useEffect(() => {
+    void bridge.invoke('hoyolab_map:status').catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    setOpacity(status.opacity);
+  }, [status.opacity]);
+
+  useEffect(() => {
+    const width = Number(status.bounds?.width);
+    if (Number.isFinite(width) && width > 0) setSizeWidth(Math.round(width));
+  }, [status.bounds?.width]);
+
+  const sizeMax = Math.max(HOYOLAB_MAP_MIN_WIDTH, Math.min(HOYOLAB_MAP_MAX_WIDTH, status.size_max_width || HOYOLAB_MAP_MAX_WIDTH));
+  const sizeValue = Math.max(HOYOLAB_MAP_MIN_WIDTH, Math.min(sizeMax, sizeWidth));
+  const sizeHeight = Math.round(sizeValue * HOYOLAB_MAP_DEFAULT_HEIGHT / HOYOLAB_MAP_DEFAULT_WIDTH);
+
+  const changeSize = (value: number): void => {
+    const next = Math.round(value);
+    const seq = ++sizeRequest.current;
+    setSizeWidth(next);
+    setFailed(false);
+    void bridge.invoke<{ ok?: boolean; width?: number; height?: number; error?: string }>('hoyolab_map:size', { width: next })
+      .then((r) => {
+        if (r?.error || r?.ok === false) {
+          setFailed(true);
+          setMessage(r?.error ?? '지도 창 크기 설정 실패');
+          return;
+        }
+        if (seq === sizeRequest.current && typeof r?.width === 'number') {
+          setSizeWidth(Math.round(r.width));
+        }
+      })
+      .catch((error) => {
+        if (seq === sizeRequest.current) {
+          setFailed(true);
+          setMessage('지도 창 크기 설정 실패: ' + String(error));
+        }
+      });
+  };
+
+  const previewSize = (): void => {
+    void bridge.invoke('hoyolab_map:size_preview', { show: true }).catch(() => undefined);
+  };
+
+  const changeOpacity = (value: number): void => {
+    const next = Math.round(Math.min(1, Math.max(0.3, value)) * 100) / 100;
+    setOpacity(next);
+    setFailed(false);
+    void bridge.invoke<{ ok?: boolean; opacity?: number; error?: string }>('hoyolab_map:opacity', { opacity: next })
+      .then((r) => {
+        if (r?.error || r?.ok === false) {
+          setFailed(true);
+          setMessage(r?.error ?? '지도 창 투명도 설정 실패');
+        } else if (typeof r?.opacity === 'number') {
+          setOpacity(r.opacity);
+        }
+      })
+      .catch((error) => {
+        setFailed(true);
+        setMessage('지도 창 투명도 설정 실패: ' + String(error));
+      });
+  };
+
+  const toggleFollow = async (enabled: boolean): Promise<void> => {
+    setBusy(true); setFailed(false);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; follow?: boolean; error?: string }>('hoyolab_map:follow', { enabled });
+      if (r?.error || r?.ok === false) { setFailed(true); setMessage(r?.error ?? '위치 추적 설정 실패'); return; }
+      setMessage(r?.follow ? '지도 창이 월드에서 게임 화면 왼쪽에 붙어 실시간으로 따라갑니다. 게임 지도 화면에서는 숨깁니다.' : '지도 창 위치 따라가기를 껐습니다. 저장된 위치를 씁니다.');
+    } catch (error) {
+      setFailed(true); setMessage('위치 추적 설정 실패: ' + String(error));
+    } finally { setBusy(false); }
+  };
+
+  const toggleExtensionAccount = async (enabled: boolean): Promise<void> => {
+    setBusy(true); setFailed(false);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; extension_account?: boolean; error?: string }>('hoyolab_map:extension_account', { enabled });
+      if (r?.error || r?.ok === false) { setFailed(true); setMessage(r?.error ?? '확장 계정 설정 실패'); return; }
+      setMessage(r?.extension_account
+        ? '브라우저 확장 계정 자동 로그인을 켰습니다. 확장/지도 창이 준비되면 적용됩니다.'
+        : '확장 계정 자동 로그인을 껐습니다. 지도 창에서 직접 로그인합니다.');
+    } catch (error) {
+      setFailed(true); setMessage('확장 계정 설정 실패: ' + String(error));
+    } finally { setBusy(false); }
+  };
+
+  const importSession = async (): Promise<void> => {
+    setBusy(true); setFailed(false);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; skipped?: boolean; cookies?: number; account?: string | null; error?: string }>('hoyolab_map:import_session');
+      if (r?.ok) {
+        setMessage(r.skipped
+          ? '이미 같은 확장 계정 세션이 적용되어 있습니다.'
+          : `확장 계정 세션을 적용했습니다${r.account ? ` (${r.account})` : ''}. 지도 창이 다시 로드됩니다.`);
+      } else {
+        setFailed(true); setMessage(r?.error ?? '확장 계정 세션을 가져오지 못했습니다.');
+      }
+    } catch (error) {
+      setFailed(true); setMessage('확장 계정 세션 실패: ' + String(error));
+    } finally { setBusy(false); }
+  };
+
+  const toggle = async (enabled: boolean): Promise<void> => {
+    setBusy(true); setFailed(false);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; enabled?: boolean; error?: string }>('hoyolab_map:toggle', { enabled });
+      if (r?.error) { setFailed(true); setMessage(r.error); return; }
+      setMessage(r?.enabled ? 'HoYoLAB 지도 창을 켰습니다. 미니맵 마커는 창을 끌 때까지 숨기며, 캡처 중일 때 지도가 표시됩니다.' : 'HoYoLAB 지도 창을 껐습니다. 미니맵 마커가 다시 표시됩니다.');
+    } catch (error) {
+      setFailed(true); setMessage('설정 실패: ' + String(error));
+    } finally { setBusy(false); }
+  };
+
+  const interaction = async (): Promise<void> => {
+    setBusy(true); setFailed(false);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; interaction?: boolean; error?: string }>('hoyolab_map:interaction', { enabled: !status.interaction });
+      if (r?.error || r?.ok === false) { setFailed(true); setMessage(r?.error ?? '조작 모드 전환 실패'); return; }
+      setMessage(r?.interaction
+        ? '조작 모드: 2분 동안 지도 창에서 로그인·검색·드래그가 가능합니다.'
+        : '플레이 모드: 지도 창 클릭이 게임 포커스를 빼앗지 않습니다.');
+    } catch (error) {
+      setFailed(true); setMessage('조작 모드 실패: ' + String(error));
+    } finally { setBusy(false); }
+  };
+
+  const focusNow = async (): Promise<void> => {
+    setBusy(true); setFailed(false);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; reason?: string; error?: string }>('hoyolab_map:focus_now');
+      setFailed(r?.ok !== true);
+      setMessage(r?.ok ? '현재 인식된 캐릭터 위치로 지도 중심을 옮겼습니다.' : (r?.reason ?? r?.error ?? '아직 위치가 인식되지 않았습니다.'));
+    } catch (error) {
+      setFailed(true); setMessage('지도 이동 실패: ' + String(error));
+    } finally { setBusy(false); }
+  };
+
+  const account = async (): Promise<void> => {
+    setBusy(true); setFailed(false);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; account?: string; name?: string | null; error?: string }>('hoyolab_map:account');
+      if (r?.ok && r.account) {
+        setMessage(`HoYoLAB 로그인됨: ${r.name ? `${r.name} (${r.account})` : r.account}`);
+      } else {
+        setFailed(true); setMessage(r?.error ?? 'HoYoLAB에 로그인되어 있지 않습니다.');
+      }
+    } catch (error) {
+      setFailed(true); setMessage('로그인 확인 실패: ' + String(error));
+    } finally { setBusy(false); }
+  };
+
+  const resetBounds = async (): Promise<void> => {
+    setBusy(true); setFailed(false);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; error?: string }>('hoyolab_map:reset_bounds');
+      setFailed(r?.ok !== true);
+      setMessage(r?.ok ? '지도 창 위치와 크기를 기본값으로 되돌렸습니다.' : (r?.error ?? '창 위치 초기화 실패'));
+    } catch (error) {
+      setFailed(true); setMessage('창 위치 초기화 실패: ' + String(error));
+    } finally { setBusy(false); }
+  };
+
+  const reload = async (): Promise<void> => {
+    setBusy(true); setFailed(false);
+    try {
+      const r = await bridge.invoke<{ ok?: boolean; error?: string }>('hoyolab_map:reload');
+      setFailed(r?.ok !== true);
+      setMessage(r?.ok ? '지도 페이지를 새로고침했습니다.' : (r?.error ?? '새로고침 실패'));
+    } catch (error) {
+      setFailed(true); setMessage('새로고침 실패: ' + String(error));
+    } finally { setBusy(false); }
+  };
+
+  const stateLabel = !status.enabled
+    ? '꺼짐'
+    : !status.open
+      ? '창 없음'
+      : !status.visible
+        ? (captureStarted ? '게임 지도 화면 · 숨김' : '캡처 중지 · 숨김')
+        : status.tracking
+          ? (status.page_ready ? '캐릭터 추적 중' : '지도 페이지 준비 중')
+          : '위치 대기';
+  const mapLabel = status.map_id
+    ? `지도 ${status.map_id}${status.area_name ? ` · ${status.area_name}` : ''}${status.floor ? ` · 층 ${status.floor}` : ''}`
+    : '지도 미확인';
+  const lastCenter = status.last_center_at ? new Date(status.last_center_at).toLocaleTimeString() : '-';
+  const mapAccount = status.account
+    ? `${status.account_name ? `${status.account_name} (${status.account})` : status.account}`
+    : (status.session_source === 'extension' ? '확장 계정 확인 중' : '로그인 미확인');
+  const extensionAccount = sync.account
+    ? `${sync.account_name ? `${sync.account_name} (${sync.account})` : sync.account}`
+    : '연결 계정 없음';
+
+  return <section style={{ padding: 16, border: '1px solid #3d5d52', borderRadius: 10, background: '#111a17', marginBottom: 20, fontSize: 12 }}>
+    <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>HoYoLAB 지도 창</h2>
+    <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+      <input type="checkbox" checked={status.enabled} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
+      미니맵 마커 대신 HoYoLAB 지도 창 표시
+    </label>
+    <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
+      <input type="checkbox" checked={status.follow} disabled={busy} onChange={(e) => void toggleFollow(e.target.checked)} />
+      게임 화면 위치 실시간 따라가기 — 월드 왼쪽에 붙이고, 게임 지도 화면에서는 숨김
+    </label>
+    <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
+      <span>지도 창 불투명도</span>
+      <input type="range" min={0.3} max={1} step={0.05} value={opacity} onChange={(e) => changeOpacity(Number(e.target.value))}
+        style={{ width: 160, accentColor: '#7deec0' }} />
+      <span style={{ minWidth: 38, color: '#7deec0' }}>{Math.round(opacity * 100)}%</span>
+      <span style={{ color: '#9fb0a9' }}>낮출수록 게임 화면이 더 비칩니다 (기본 80%)</span>
+    </label>
+    <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
+      <span>지도 창 크기</span>
+      <input type="range" min={HOYOLAB_MAP_MIN_WIDTH} max={sizeMax} step={HOYOLAB_MAP_SIZE_STEP} value={sizeValue}
+        disabled={busy || !status.open}
+        onChange={(e) => changeSize(Number(e.target.value))}
+        onPointerDown={previewSize}
+        style={{ width: 160, accentColor: '#7deec0' }} />
+      <span style={{ minWidth: 86, color: '#7deec0' }}>{sizeValue} × {sizeHeight}</span>
+      <span style={{ color: '#9fb0a9' }}>432:600 비율을 유지합니다. 슬라이더를 움직이는 동안 지도 창이 보입니다.</span>
+    </label>
+    <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
+      <input type="checkbox" checked={status.extension_account} disabled={busy} onChange={(e) => void toggleExtensionAccount(e.target.checked)} />
+      브라우저 확장 계정으로 자동 로그인
+    </label>
+    <div style={{ marginTop: 6, color: failed ? '#ff9d9d' : '#9fb0a9' }}>
+      상태: {stateLabel} · {mapLabel} · 지도 창 계정: {mapAccount} · 마지막 중심 이동: {lastCenter}
+      {status.interaction ? ' · 조작 모드' : ''}
+    </div>
+    <div style={{ marginTop: 2, color: '#9fb0a9' }}>
+      브라우저 확장 계정: {extensionAccount}
+    </div>
+    {status.last_error && <div style={{ color: '#ffcf9a', marginTop: 4 }}>{status.last_error}</div>}
+    <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+      <button disabled={busy || !status.open || !status.visible} onClick={() => void interaction()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: status.interaction ? '#3b1d1d' : '#1d3b31', color: '#e7f2ee', border: `1px solid ${status.interaction ? '#f5ce71' : 'rgba(125,238,192,0.4)'}` }}>
+        {status.interaction ? '플레이 모드로' : '조작 모드 (로그인·검색)'}
+      </button>
+      <button disabled={busy || !status.open} onClick={() => void importSession()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>확장 계정으로 지금 로그인</button>
+      <button disabled={busy || !status.open || !status.visible} onClick={() => void focusNow()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>현재 위치로 이동</button>
+      <button disabled={busy || !status.open} onClick={() => void account()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>로그인 확인</button>
+      <button disabled={busy || !status.open} onClick={() => void reload()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>페이지 새로고침</button>
+      <button disabled={busy} onClick={() => void resetBounds()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#1d3b31', color: '#e7f2ee', border: '1px solid rgba(125,238,192,0.4)' }}>창 위치·크기 초기화</button>
+    </div>
+    <p style={{ color: '#9fb0a9', margin: '8px 0 0' }}>
+      지도 창은 실제 HoYoLAB 인터랙티브 맵을 임베드합니다. <b>브라우저 확장 계정으로 자동 로그인</b>이 켜져 있고
+      확장이 연결되어 있으면, 확장이 로그인된 HoYoLAB 계정의 최소 인증 쿠키만 받아 지도 창 세션에 넣습니다.
+      쿠키 값은 앱 로그/DB에 저장하지 않습니다. 자동 로그인이 안 되면 <b>확장 계정으로 지금 로그인</b>을 누르거나
+      <b>조작 모드</b>에서 직접 로그인하세요.
+    </p>
+    <p style={{ color: '#9fb0a9', margin: '4px 0 0' }}>
+      지도 중앙에는 캐릭터 위치와 이동 방향 화살표가 표시됩니다. 게임에서 큰 지도를 열면 지도 창은 자동으로
+      숨겨지고, 지도를 닫으면 왼쪽에 다시 나타납니다. 캡처를 중지하면 지도 창도 함께 숨겨지고, 다시 캡처를
+      시작하면 같은 페이지 세션으로 나타납니다(페이지를 새로 로드하지 않음). 지도창이 켜져 있는 동안 5초마다
+      미니맵 지형을 지도 이미지와 대조해 위치 오차를 자동 보정합니다. 창은 타이틀 표시줄 없이 표시되며, 위
+      슬라이더로 불투명도와 창 크기를 바꿀 수 있습니다(기본 80%, 432×600). 크기 슬라이더는 432:600 비율을
+      유지하며, 조절하는 동안에는 캡처/지도 화면 상태와 무관하게 지도 창을 잠시 보여 줍니다.
+      플레이 중에는 창을 클릭해도 게임 포커스를 빼앗지 않으며, 마커 호버 툴팁과 HoYoLAB 수집/해제는 페이지 그대로
+      동작합니다. 앱 즐겨찾기는 마커 <b>우클릭</b>으로 토글됩니다. 좁은 창에서도 마커 설명 팝업이 창 안에
+      맞춰 표시되며, 클릭해도 지도 중심이 밀리지 않습니다. 팝업 이미지를 클릭하면 창 크기에 맞춰 크게 볼 수
+      있습니다. 지도 창을 열면 왼쪽 마커 표시 선택 패널은 접힌 상태로 시작하고, 필요할 때 직접 펼칠 수
+      있습니다. 지도 창의 수집/해제는 HoYoLAB 계정 상태이며, 앱 프로필 기록과는 별도입니다. 필요하면 기존
+      동기화 구역의 <b>HoYoLAB → 앱</b>으로 맞출 수 있습니다.
+    </p>
+    {message && <span role="status" style={{ display: 'block', marginTop: 6, color: failed ? '#ff8f8f' : '#7deec0' }}>{message}</span>}
+  </section>;
 }
 
 function MapCalibrationSection({ state, onRefresh }: {

@@ -5,7 +5,8 @@
 // 테스트: tests/store-sync.test.ts — snapshot/이벤트/해제 경쟁 + deferred 응답.
 import { bridge } from '../bridge';
 import {projectMarkerDip,type Affine6,type Scale} from '../../electron/projection';
-import { useApp, type AppState, type LabelMeta, type MarkerItem, type MinimapState } from '../store';
+import {HOYOLAB_MAP_MAX_WIDTH,HOYOLAB_MAP_MIN_WIDTH} from '../../electron/hoyolab-map';
+import { useApp, type AppState, type HoyolabMapState, type LabelMeta, type MarkerItem, type MinimapState } from '../store';
 
 /** preload INPUT_API와 동일한 모양의 구독 가능 브리지(테스트에서 fake로 대체). */
 export interface WirableBridge {
@@ -26,6 +27,7 @@ export interface WirableBridge {
     onGameContent: (cb: (v: unknown) => void) => () => void;
     onMapState: (cb: (v: unknown) => void) => () => void;
     onMinimap?: (cb: (v: unknown) => void) => () => void;
+    onHoyolabMap?: (cb: (v: unknown) => void) => () => void;
   };
 }
 
@@ -87,6 +89,41 @@ function sanitizeMinimap(v: unknown): MinimapState {
 
 const isMarkerList = (v: unknown): v is MarkerItem[] =>
   Array.isArray(v) && v.every((m) => m && typeof m === 'object' && typeof (m as MarkerItem).point_id === 'number');
+
+function sanitizeHoyolabMap(v: unknown): HoyolabMapState {
+  const m = v && typeof v === 'object' ? v as Partial<HoyolabMapState> : {};
+  const b = m.bounds;
+  const bounds = b && ['x', 'y', 'width', 'height'].every((key) => Number.isFinite((b as unknown as Record<string, unknown>)[key]))
+    ? { x: Number(b.x), y: Number(b.y), width: Number(b.width), height: Number(b.height) }
+    : null;
+  const opacity = Number.isFinite(m.opacity)
+    ? Math.round(Math.min(1, Math.max(0.3, Number(m.opacity))) * 100) / 100
+    : 0.8;
+  return {
+    enabled: m.enabled === true,
+    open: m.open === true,
+    visible: m.visible === true,
+    follow: m.follow !== false,
+    extension_account: m.extension_account !== false,
+    opacity,
+    account: typeof m.account === 'string' && m.account ? m.account : null,
+    account_name: typeof m.account_name === 'string' && m.account_name ? m.account_name : null,
+    session_source: m.session_source === 'extension' || m.session_source === 'manual' ? m.session_source : null,
+    page_ready: m.page_ready === true,
+    tracking: m.tracking === true,
+    interaction: m.interaction === true,
+    map_id: Number.isSafeInteger(m.map_id) && Number(m.map_id) > 0 ? Number(m.map_id) : null,
+    area_id: Number.isSafeInteger(m.area_id) && Number(m.area_id) >= 0 ? Number(m.area_id) : null,
+    area_name: typeof m.area_name === 'string' && m.area_name ? m.area_name : null,
+    floor: Number.isSafeInteger(m.floor) && Number(m.floor) > 0 ? Number(m.floor) : null,
+    last_center_at: Number.isFinite(m.last_center_at) ? Number(m.last_center_at) : null,
+    last_error: typeof m.last_error === 'string' ? m.last_error : null,
+    bounds,
+    size_max_width: Number.isFinite(m.size_max_width)
+      ? Math.round(Math.min(HOYOLAB_MAP_MAX_WIDTH, Math.max(HOYOLAB_MAP_MIN_WIDTH, Number(m.size_max_width))))
+      : HOYOLAB_MAP_MAX_WIDTH,
+  };
+}
 
 const apply = (patch: Partial<AppState>) => useApp.setState(patch);
 
@@ -168,6 +205,7 @@ export function wireStore(b: WirableBridge, onSnapshotApplied?: () => void): () 
     apply({ engine: { state: String(s.state ?? 'idle'), detail: String(s.detail ?? '') } });
   });
   if (b.input.onMinimap) on('minimap', b.input.onMinimap, (v) => apply({ minimap: sanitizeMinimap(v) }));
+  if (b.input.onHoyolabMap) on('hoyolabMap', b.input.onHoyolabMap, (v) => apply({ hoyolabMap: sanitizeHoyolabMap(v) }));
   on('gameContent', b.input.onGameContent, (_v) => { /* rect는 메인이 창 bounds를 조정하므로 store엔 반영하지 않는다 */ });
   on('map', b.input.onMapState, (v) => {
     const m = v as { open?: boolean } | null;
@@ -195,6 +233,7 @@ export function wireStore(b: WirableBridge, onSnapshotApplied?: () => void): () 
       }
       if(state.gameWindows !== undefined)setIfCurrent('gameWindows',state.gameWindows,v=>apply({gameWindows:v as AppState['gameWindows']}));
       if(state.minimap !== undefined)setIfCurrent('minimap',state.minimap,v=>apply({minimap:sanitizeMinimap(v)}));
+      if(state.hoyolabMap !== undefined)setIfCurrent('hoyolabMap',state.hoyolabMap,v=>apply({hoyolabMap:sanitizeHoyolabMap(v)}));
       if(state.capture !== undefined)setIfCurrent('capture',state.capture,v=>apply({capture:v as AppState['capture']}));
       if (state.engine !== undefined) setIfCurrent('engine', state.engine, (v) => apply({ engine: v as AppState['engine'] }));
       if (state.map !== undefined) setIfCurrent('map', state.map, (v) => apply({ map: v as AppState['map'] }));

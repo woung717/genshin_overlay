@@ -42,6 +42,7 @@ function makeFakeBridge(): { bridge: unknown; state: FakeBridgeState } {
     onEngineStatus: reg('engine:status'),
     onGameContent: reg('game:content'),
     onMapState: reg('engine:map'),
+    onHoyolabMap: reg('hoyolab_map:state'),
   };
   const bridge = {
     invoke: vi.fn((ch: string) => Promise.resolve((state.invokeHandlers.get(ch) ?? (() => null))())),
@@ -79,6 +80,7 @@ function resetStore(): void {
     engine: { state: 'idle', detail: '' },
     map: { open: false, located: false, zoom: null, floor: null, map_id: null },
     sync: { state: 'disconnected', account: null, account_known: false, last_error: null, pending_writes: 0, interval_missing: null },
+    hoyolabMap: { enabled: false, open: false, visible: false, follow: true, extension_account: true, opacity: 0.8, account: null, account_name: null, session_source: null, page_ready: false, tracking: false, interaction: false, map_id: null, floor: null, last_center_at: null, last_error: null, bounds: null },
     filters: {},
     labels: [],
     markers: [],
@@ -286,4 +288,25 @@ it('a delayed initial marker snapshot uses the newest camera pose',async()=>{
  await new Promise(r=>setTimeout(r,0));
  expect(useApp.getState().markers[0].x).toBe(5);expect(useApp.getState().markers[0].y).toBe(20);
  off();state.invokeHandlers.delete('markers:current');
+});
+
+it('HoYoLAB 지도 창 상태 이벤트/스냅샷을 store에 반영한다', async () => {
+  const off = wireStore(bridge as never);
+  await vi.waitFor(() => expect(useApp.getState().engine.state).toBe('tracking'));
+  push('hoyolab_map:state', {
+    enabled: true, open: true, visible: true, page_ready: true,
+    tracking: true, interaction: false, map_id: 2, floor: null,
+    last_center_at: 123, last_error: null, opacity: 0.55,
+    bounds: { x: 10, y: 20, width: 480, height: 640 },
+  });
+  const st = useApp.getState().hoyolabMap;
+  expect(st.enabled).toBe(true);
+  expect(st.page_ready).toBe(true);
+  expect(st.opacity).toBe(0.55);
+  expect(st.bounds).toEqual({ x: 10, y: 20, width: 480, height: 640 });
+  push('hoyolab_map:state', { enabled: false, open: false, visible: false, page_ready: false, tracking: false, interaction: false, map_id: null, floor: null, last_center_at: null, last_error: 'x' });
+  expect(useApp.getState().hoyolabMap.enabled).toBe(false);
+  expect(useApp.getState().hoyolabMap.last_error).toBe('x');
+  expect(useApp.getState().hoyolabMap.opacity).toBe(0.8);
+  off();
 });

@@ -1,0 +1,1028 @@
+// HoYoLAB 지도 창의 순수 계산/검증 로직.
+// - 게임 미니맵/큰 지도 포즈(atlas)를 HoYoLAB 원격 좌표로 바꾼다.
+// - 캐릭터가 움직일 때만 최대 20Hz로 지도 중심을 갱신한다.
+// - 저장된 창 위치가 화면 밖으로 사라지지 않게 검증한다.
+// 실제 BrowserWindow/페이지 제어는 main.ts가 담당하고, 이 파일은 Electron 없이 테스트 가능하다.
+import { atlasCenter, atlasToHoyolab, type FocusPoint } from './browser-focus';
+import type { Affine6 } from './projection';
+
+export const HOYOLAB_MAP_SETTING = 'hoyolab.map_window';
+export const HOYOLAB_MAP_FOLLOW_SETTING = 'hoyolab.map_window_follow';
+export const HOYOLAB_MAP_EXTENSION_ACCOUNT_SETTING = 'hoyolab.map_window_extension_account';
+export const HOYOLAB_MAP_BOUNDS_SETTING = 'hoyolab.map_window_bounds';
+export const HOYOLAB_MAP_OPACITY_SETTING = 'hoyolab.map_window_opacity';
+export const HOYOLAB_MAP_URL = 'https://act.hoyolab.com/ys/app/interactive-map/index.html?lang=ko-kr';
+export const HOYOLAB_MAP_PARTITION = 'persist:hoyolab-map';
+
+/** 지도 창 갱신 주기(ms). 미니맵 이동 추적(20fps)과 같은 20Hz로 따라간다. */
+export const HOYOLAB_MAP_TICK_MS = 50;
+/** 같은 위치라도 페이지 로딩/리사이즈 후 보정을 위해 이 간격마다 한 번 더 보낸다. */
+export const HOYOLAB_MAP_KEEPALIVE_MS = 1000;
+/** 이 거리(원격 px) 이상 움직였을 때만 지도를 다시 맞춘다. */
+export const HOYOLAB_MAP_MIN_DISTANCE = 1;
+/** tick이 50ms여도 페이지 호출 왕복 시간 때문에 다음 tick이 조금 일찍 와도 보낸다. */
+export const HOYOLAB_MAP_MIN_INTERVAL_MS = 30;
+
+/** 지도 창 불투명도 기본값(1 = 완전 불투명). */
+export const HOYOLAB_MAP_DEFAULT_OPACITY = 0.8;
+export const HOYOLAB_MAP_MIN_OPACITY = 0.3;
+export const HOYOLAB_MAP_MAX_OPACITY = 1;
+
+/** 저장/입력된 불투명도를 안전 범위로 맞춘다. */
+export function sanitizeHoyolabMapOpacity(value: unknown): number {
+  const numeric = typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : HOYOLAB_MAP_DEFAULT_OPACITY;
+  const clamped = Math.min(HOYOLAB_MAP_MAX_OPACITY, Math.max(HOYOLAB_MAP_MIN_OPACITY, numeric));
+  return Math.round(clamped * 100) / 100;
+}
+
+export interface WindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface HoyolabMapPoseInput {
+  mapId: number;
+  mode: 'map' | 'minimap';
+  /** 미니맵: 플레이어 atlas 좌표. */
+  player?: { x: number; y: number } | null;
+  /** 큰 지도: 캡처 → atlas affine. */
+  affine?: Affine6 | null;
+  /** 큰 지도: 캡처 px 기준 플레이어 마커. 없으면 화면 중심을 쓴다. */
+  playerCapture?: { x: number; y: number } | null;
+  captureWidth: number;
+  captureHeight: number;
+}
+
+function finite(x: unknown): x is number {
+  return typeof x === 'number' && Number.isFinite(x);
+}
+
+/** 캡처 px 점을 atlas로 투영한다. */
+export function capturePointToAtlas(affine: Affine6, x: number, y: number): { x: number; y: number } | null {
+  if (!affine.every(finite) || !finite(x) || !finite(y)) return null;
+  const [a00, a01, tx, a10, a11, ty] = affine;
+  const ax = a00 * x + a01 * y + tx;
+  const ay = a10 * x + a11 * y + ty;
+  return Number.isFinite(ax) && Number.isFinite(ay) ? { x: ax, y: ay } : null;
+}
+
+/** 현재 포즈에서 HoYoLAB 지도 중심 좌표를 계산한다. 지원하지 않는 지도/좌표는 null. */
+export function hoyolabMapTarget(input: HoyolabMapPoseInput): FocusPoint | null {
+  if (!Number.isSafeInteger(input.mapId) || input.mapId <= 0) return null;
+  let atlas: { x: number; y: number } | null = null;
+  if (input.mode === 'minimap') {
+    if (!finite(input.player?.x) || !finite(input.player?.y)) return null;
+    atlas = { x: input.player.x, y: input.player.y };
+  } else if (input.affine) {
+    atlas = input.playerCapture
+      ? capturePointToAtlas(input.affine, input.playerCapture.x, input.playerCapture.y)
+      : atlasCenter(input.affine, input.captureWidth, input.captureHeight);
+  }
+  if (!atlas) return null;
+  const remote = atlasToHoyolab(input.mapId, atlas);
+  return remote ? { mapId: input.mapId, x: remote.x, y: remote.y } : null;
+}
+
+export interface HoyolabMapFocusPoint extends FocusPoint {
+  at: number;
+}
+
+/** HoYoLAB 지도 페이지의 지역(area) 선택 항목. 좌표는 페이지 Leaflet 좌표계다. */
+export interface HoyolabArea {
+  id: number;
+  name: string;
+  map_id: number;
+  l_x: number;
+  l_y: number;
+  r_x: number;
+  r_y: number;
+}
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** 페이지가 돌려준 지역 목록을 검증해 지도별 지역 선택에 쓸 수 있는 형태로 만든다. */
+export function parseHoyolabAreas(value: unknown): HoyolabArea[] {
+  const source = value && typeof value === 'object' && Array.isArray((value as { areas?: unknown }).areas)
+    ? (value as { areas: unknown[] }).areas
+    : Array.isArray(value) ? value : [];
+  const areas: HoyolabArea[] = [];
+  const seen = new Set<number>();
+  for (const item of source) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    const id = finiteNumber(row.id);
+    const mapId = finiteNumber(row.map_id);
+    const lX = finiteNumber(row.l_x);
+    const lY = finiteNumber(row.l_y);
+    const rX = finiteNumber(row.r_x);
+    const rY = finiteNumber(row.r_y);
+    if (id === null || !Number.isSafeInteger(id) || id < 0 || seen.has(id)) continue;
+    if (mapId === null || !Number.isSafeInteger(mapId) || mapId <= 0) continue;
+    if (lX === null || lY === null || rX === null || rY === null) continue;
+    if (rX <= lX || rY <= lY) continue;
+    seen.add(id);
+    areas.push({
+      id,
+      name: typeof row.name === 'string' && row.name ? row.name : `지역 ${id}`,
+      map_id: mapId,
+      l_x: lX,
+      l_y: lY,
+      r_x: rX,
+      r_y: rY,
+    });
+  }
+  return areas;
+}
+
+/** 지역 사각형의 넓이. 여러 지역이 겹칠 때 더 구체적인(작은) 지역을 고른다. */
+function areaRectSize(area: HoyolabArea): number {
+  return (area.r_x - area.l_x) * (area.r_y - area.l_y);
+}
+
+/**
+ * 현재 게임 위치(HoYoLAB 원격 좌표)에 맞는 지역을 고른다.
+ * - 게임 지도 페이지가 이미 같은 지역을 보고 있으면 그 지역을 유지한다.
+ * - 현재 지역이 범위를 벗어나고 다른 지역 안으로 들어가면 그 지역으로 바꾼다.
+ * - 어느 지역에도 들어가지 않으면(바다/경계 틈) 현재 지역을 유지하고,
+ *   처음 맞추는 경우에만 티바트(0)로 떨어진다.
+ */
+export function selectHoyolabArea(
+  areas: readonly HoyolabArea[],
+  mapId: number,
+  x: number,
+  y: number,
+  currentAreaId: number | null,
+): HoyolabArea | null {
+  if (!Number.isSafeInteger(mapId) || mapId <= 0 || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const forMap = areas.filter((area) => area.map_id === mapId);
+  if (!forMap.length) return null;
+  const specific = forMap.filter((area) => area.id > 0);
+  // 연하궁/층암거연처럼 한 지도에 지역이 하나뿐이면 좌표와 무관하게 그 지역이다.
+  if (specific.length === 1) return specific[0]!;
+  const contains = (area: HoyolabArea, margin = 0): boolean =>
+    x >= area.l_x - margin && x <= area.r_x + margin
+    && y >= area.l_y - margin && y <= area.r_y + margin;
+  // 경계에서 1px 떨림으로 지역이 빠르게 왕복하지 않게, 현재 지역은 경계 밖
+  // 조금까지 유지한다. 새 지역 안으로 확실히 들어가면 그때 바꾼다.
+  const current = specific.find((area) => area.id === currentAreaId);
+  if (current && contains(current, 24)) return current;
+  const inside = specific.filter((area) => contains(area));
+  if (inside.length) {
+    const same = inside.find((area) => area.id === currentAreaId);
+    if (same) return same;
+    return inside.slice().sort((a, b) => areaRectSize(a) - areaRectSize(b))[0]!;
+  }
+  if (current) return current;
+  return forMap.find((area) => area.id === 0) ?? null;
+}
+
+/** 너무 잦은 setView를 막고, 실제로 움직였거나 keepalive 시간이 지났을 때만 보낸다. */
+export function shouldCenterHoyolabMap(
+  previous: HoyolabMapFocusPoint | null,
+  next: FocusPoint,
+  now: number,
+  minIntervalMs = HOYOLAB_MAP_MIN_INTERVAL_MS,
+  minDistance = HOYOLAB_MAP_MIN_DISTANCE,
+  keepAliveMs = HOYOLAB_MAP_KEEPALIVE_MS,
+): boolean {
+  if (!previous) return true;
+  if (previous.mapId !== next.mapId) return true;
+  if (!finite(now) || now < previous.at) return false;
+  if (now - previous.at < minIntervalMs) return false;
+  if (Math.hypot(next.x - previous.x, next.y - previous.y) >= minDistance) return true;
+  return now - previous.at >= keepAliveMs;
+}
+
+/** 미니맵 이동 벡터에서 캐릭터 방향(위쪽=0°, 시계 방향)을 계산한다. */
+export const MINIMAP_HEADING_MIN_MOVE = 0.08;
+export const MINIMAP_HEADING_BLEND = 0.35;
+
+/**
+ * 미니맵 지형 이동량(dx,dy)의 증분에서 플레이어 이동 방향을 구한다.
+ * 플레이어는 지형이 움직인 반대 방향으로 이동한다. 정지/미세 떨림이면 null을
+ * 돌려 호출부가 마지막 방향을 유지하게 한다.
+ */
+export function nextMinimapHeading(
+  previous: { x: number; y: number } | null,
+  dx: number,
+  dy: number,
+): { vector: { x: number; y: number }; heading: number } | null {
+  if (!finite(dx) || !finite(dy)) return null;
+  const playerX = -dx;
+  const playerY = -dy;
+  const magnitude = Math.hypot(playerX, playerY);
+  if (!finite(magnitude) || magnitude < MINIMAP_HEADING_MIN_MOVE) return null;
+  const next = { x: playerX / magnitude, y: playerY / magnitude };
+  let vector = next;
+  const previousLength = previous ? Math.hypot(previous.x, previous.y) : 0;
+  if (previous && finite(previousLength) && previousLength > 1e-6) {
+    const old = { x: previous.x / previousLength, y: previous.y / previousLength };
+    const dot = old.x * next.x + old.y * next.y;
+    // 반대 방향으로 꺾으면 중간 각도로 돌지 않고 새 방향으로 바로 전환한다.
+    const blend = dot < -0.2 ? 1 : MINIMAP_HEADING_BLEND;
+    const vx = old.x * (1 - blend) + next.x * blend;
+    const vy = old.y * (1 - blend) + next.y * blend;
+    const length = Math.hypot(vx, vy);
+    if (length > 1e-6) vector = { x: vx / length, y: vy / length };
+  }
+  return {
+    vector,
+    heading: (Math.atan2(vector.y, vector.x) * 180 / Math.PI + 90 + 360) % 360,
+  };
+}
+
+/** 기본 창 크기. 이전 520×720/468×648보다 한 단계 더 줄인 값. */
+export const HOYOLAB_MAP_DEFAULT_WIDTH = 432;
+export const HOYOLAB_MAP_DEFAULT_HEIGHT = 600;
+/** 크기 슬라이더 범위(DIP). 높이는 기본 비율(432:600)을 유지한다. */
+export const HOYOLAB_MAP_MIN_WIDTH = 320;
+export const HOYOLAB_MAP_MAX_WIDTH = 720;
+export const HOYOLAB_MAP_SIZE_STEP = 4;
+export const HOYOLAB_MAP_ASPECT = HOYOLAB_MAP_DEFAULT_WIDTH / HOYOLAB_MAP_DEFAULT_HEIGHT;
+
+export interface HoyolabMapSize {
+  width: number;
+  height: number;
+}
+
+/**
+ * 가로 폭 기준으로 기본 비율을 유지한 창 크기를 계산한다.
+ * 화면 작업 영역이 작으면 높이가 넘치지 않도록 폭도 함께 줄인다.
+ */
+export function hoyolabMapSizeForWidth(
+  requestedWidth: number,
+  workArea?: { width: number; height: number } | null,
+): HoyolabMapSize {
+  const maxByWidth = workArea && workArea.width > 0 ? workArea.width - 24 : HOYOLAB_MAP_MAX_WIDTH;
+  const maxByHeight = workArea && workArea.height > 0
+    ? (workArea.height - 24) * HOYOLAB_MAP_ASPECT
+    : HOYOLAB_MAP_MAX_WIDTH;
+  const maxWidth = Math.max(
+    HOYOLAB_MAP_MIN_WIDTH,
+    Math.min(HOYOLAB_MAP_MAX_WIDTH, maxByWidth, maxByHeight),
+  );
+  const base = Number.isFinite(requestedWidth) ? requestedWidth : HOYOLAB_MAP_DEFAULT_WIDTH;
+  const stepped = Math.round(Math.max(HOYOLAB_MAP_MIN_WIDTH, Math.min(maxWidth, base)) / HOYOLAB_MAP_SIZE_STEP) * HOYOLAB_MAP_SIZE_STEP;
+  const width = Math.max(HOYOLAB_MAP_MIN_WIDTH, Math.min(maxWidth, stepped));
+  return { width: Math.round(width), height: Math.round(width / HOYOLAB_MAP_ASPECT) };
+}
+
+/** 이전 기본 크기를 그대로 저장한 사용자 설정을 한 번만 줄인다. */
+const LEGACY_HOYOLAB_MAP_SIZES: ReadonlyArray<readonly [number, number]> = [
+  [520, 720],
+  [468, 648],
+];
+
+/** 기본 창 위치: 화면 왼쪽에 완전히 붙이고 세로 중앙에 둔다. */
+export function defaultHoyolabMapBounds(workArea: WindowBounds): WindowBounds {
+  const margin = 8;
+  const width = Math.max(320, Math.min(HOYOLAB_MAP_DEFAULT_WIDTH, workArea.width));
+  const height = Math.max(280, Math.min(HOYOLAB_MAP_DEFAULT_HEIGHT, workArea.height - margin * 2));
+  return {
+    x: Math.round(workArea.x),
+    y: Math.round(workArea.y + Math.max(0, (workArea.height - height) / 2)),
+    width: Math.round(width),
+    height: Math.round(height),
+  };
+}
+
+/** 이전 기본 크기(520×720, 468×648)만 현재 기본 크기로 줄인다. 사용자가 직접 맞춘 크기는 유지. */
+export function shrinkLegacyHoyolabMapBounds(bounds: WindowBounds): WindowBounds {
+  if (LEGACY_HOYOLAB_MAP_SIZES.some(([w, h]) => bounds.width === w && bounds.height === h)) {
+    return { ...bounds, width: HOYOLAB_MAP_DEFAULT_WIDTH, height: HOYOLAB_MAP_DEFAULT_HEIGHT };
+  }
+  return { ...bounds };
+}
+
+function overlap(a: WindowBounds, b: WindowBounds): { x: number; y: number } {
+  return {
+    x: Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)),
+    y: Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)),
+  };
+}
+
+/** 저장된 창 위치가 최소 일부라도 화면 안에 있는지 검증한다. 아니면 기본값으로 되돌린다. */
+export function sanitizeHoyolabMapBounds(
+  value: unknown,
+  workAreas: WindowBounds[],
+  fallback: WindowBounds,
+  minVisible = 96,
+): WindowBounds {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { ...fallback };
+  const v = value as Partial<WindowBounds>;
+  const x = v.x, y = v.y, rawWidth = v.width, rawHeight = v.height;
+  if (!finite(x) || !finite(y) || !finite(rawWidth) || !finite(rawHeight)) return { ...fallback };
+  if (rawWidth < 320 || rawHeight < 240) return { ...fallback };
+  const width = Math.round(Math.min(rawWidth, 1800));
+  const height = Math.round(Math.min(rawHeight, 1400));
+  const candidate: WindowBounds = { x: Math.round(x), y: Math.round(y), width, height };
+  const visible = workAreas.some((area) => {
+    const o = overlap(candidate, area);
+    return o.x >= minVisible && o.y >= minVisible;
+  });
+  return visible ? candidate : { ...fallback };
+}
+
+export interface HoyolabMapPlacementInput {
+  /** 게임 콘텐츠 화면 영역(DIP). */
+  game: WindowBounds;
+  mapOpen: boolean;
+  /** 현재 창 크기(사용자가 조절한 크기를 유지한다). */
+  size: { width: number; height: number };
+  /** 창이 완전히 벗어나지 않도록 클램프할 디스플레이 작업 영역. */
+  workArea?: WindowBounds | null;
+  margin?: number;
+}
+
+/**
+ * 게임 화면 기준으로 지도 창 위치를 계산한다.
+ * - 월드에서는 게임 화면 왼쪽 가장자리에 완전히 붙인다.
+ * - 큰 지도가 열려 있으면(지도 창을 숨기기 전) 게임 지도 영역 중앙.
+ * - 크기는 유지하고, 작업 영역 안으로 클램프한다.
+ */
+export function placeHoyolabMapWindow(input: HoyolabMapPlacementInput): WindowBounds | null {
+  const { game, size } = input;
+  if (![game.x, game.y, game.width, game.height, size.width, size.height].every(finite)) return null;
+  if (game.width < 64 || game.height < 64) return null;
+  const width = Math.max(320, Math.min(size.width, 1800));
+  const height = Math.max(240, Math.min(size.height, 1400));
+  const margin = finite(input.margin) ? Math.max(0, input.margin) : 0;
+  let x: number;
+  let y: number;
+  if (input.mapOpen) {
+    x = game.x + (game.width - width) / 2;
+    y = game.y + (game.height - height) / 2;
+  } else {
+    // 왼쪽에 완전히 붙이고 세로로만 게임 화면 중앙에 맞춘다.
+    x = game.x + margin;
+    y = game.y + (game.height - height) / 2;
+  }
+  if (input.workArea) {
+    const wa = input.workArea;
+    const maxX = wa.x + Math.max(0, wa.width - width);
+    const maxY = wa.y + Math.max(8, wa.height - height - 8);
+    // 왼쪽은 화면 경계에 여백 없이 붙일 수 있게 한다.
+    x = Math.min(Math.max(x, wa.x), maxX);
+    y = Math.min(Math.max(y, wa.y + 8), maxY);
+  }
+  return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+}
+
+/** HoYoLAB 로그인/지도 페이지에서 허용할 HTTPS 도메인. */
+export function isAllowedHoyolabUrl(value: unknown): boolean {
+  if (typeof value !== 'string' || value.length > 4096) return false;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:') return false;
+    return /(^|\.)(hoyolab\.com|hoyoverse\.com|mihoyo\.com)$/i.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** HoYoLAB 로그인 페이지가 여는 외부 OAuth 제공자. 지도 창의 로그인 팝업에만 쓴다. */
+export function isAllowedHoyolabAuthUrl(value: unknown): boolean {
+  if (typeof value !== 'string' || value.length > 4096) return false;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:') return false;
+    return /(^|\.)(google\.com|googleusercontent\.com|apple\.com|facebook\.com|twitter\.com|x\.com)$/i.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export interface ImportedHoyolabCookie {
+  name: string;
+  value: string;
+  domain: string;
+  path: string;
+  secure: boolean;
+  httpOnly: boolean;
+  expirationDate?: number;
+  sameSite?: 'unspecified' | 'no_restriction' | 'lax' | 'strict';
+}
+
+const AUTH_COOKIE_NAME = /^(ltoken|ltuid|ltmid|cookie_token|account_id|account_mid|login_ticket|stoken|stuid)(_v2)?$/i;
+const AUTH_COOKIE_DOMAIN = /(^|\.)(hoyolab\.com|hoyoverse\.com|mihoyo\.com)$/i;
+const SAME_SITE_VALUES = new Set(['unspecified', 'no_restriction', 'lax', 'strict']);
+
+/**
+ * 확장이 보낸 쿠키 목록에서 HoYoLAB 지도 로그인에 필요한 최소 집합만 검증해 남긴다.
+ * 쿠키 값은 로그/DB에 남기지 않고 Electron 세션에만 넣는다.
+ */
+export function sanitizeHoyolabSessionCookies(value: unknown): ImportedHoyolabCookie[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: ImportedHoyolabCookie[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const c = raw as Record<string, unknown>;
+    const name = typeof c.name === 'string' ? c.name.trim() : '';
+    const cookieValue = typeof c.value === 'string' ? c.value : '';
+    const domain = typeof c.domain === 'string' ? c.domain.trim() : '';
+    const path = typeof c.path === 'string' && c.path.startsWith('/') ? c.path : '/';
+    if (!name || name.length > 64 || !AUTH_COOKIE_NAME.test(name)) continue;
+    if (cookieValue.length > 4096 || !AUTH_COOKIE_DOMAIN.test(domain) || domain.length > 255 || path.length > 255) continue;
+    if (typeof c.secure !== 'boolean' || typeof c.httpOnly !== 'boolean') continue;
+    const sameSite = typeof c.sameSite === 'string' && SAME_SITE_VALUES.has(c.sameSite)
+      ? c.sameSite as ImportedHoyolabCookie['sameSite']
+      : undefined;
+    const expirationDate = typeof c.expirationDate === 'number' && Number.isFinite(c.expirationDate) && c.expirationDate > 0
+      ? c.expirationDate
+      : undefined;
+    const key = `${domain}|${path}|${name}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      name, value: cookieValue, domain, path,
+      secure: c.secure, httpOnly: c.httpOnly,
+      ...(expirationDate === undefined ? {} : { expirationDate }),
+      ...(sameSite === undefined ? {} : { sameSite }),
+    });
+    if (out.length >= 64) break;
+  }
+  return out;
+}
+
+/** Electron cookies.set에 넘길 URL. 허용된 HoYoLAB 계열 도메인만 만든다. */
+export function hoyolabCookieUrl(domain: string, path: string): string | null {
+  const clean = typeof domain === 'string' ? domain.trim() : '';
+  if (!AUTH_COOKIE_DOMAIN.test(clean)) return null;
+  const host = clean.startsWith('.') ? clean.slice(1) : clean;
+  if (!host || host.length > 255) return null;
+  const cleanPath = typeof path === 'string' && path.startsWith('/') ? path : '/';
+  return `https://${host}${cleanPath}`;
+}
+
+/** 지도 창 세션에서 지워도 되는 HoYoLAB 인증 쿠키 이름인가. */
+export function isHoyolabAuthCookieName(name: unknown): boolean {
+  return typeof name === 'string' && name.length <= 64 && AUTH_COOKIE_NAME.test(name);
+}
+
+/**
+ * HoYoLAB 페이지(main world)에 설치하는 브리지 스크립트.
+ * 이 스크립트는 Vue internals를 읽어 Leaflet 지도 중심을 옮기고, 우클릭한 마커를
+ * 화면 좌표로 찾아 preload에 point_id를 전달한다. 페이지가 개편되면 setCenter가
+ * {ok:false}를 돌려주고 앱은 상태 로그만 남긴다(마커 오표시보다 안전).
+ */
+export function buildHoyolabPageBridgeScript(): string {
+  return String.raw`(() => {
+  const KEY = '__genshinOverlayHoyolab';
+  if (window[KEY]) {
+    if (window[KEY].version === 5) return true;
+    // 구버전 브리지는 이벤트 리스너를 깔끔히 제거할 수 없다. 페이지를 다시
+    // 읽어 새 브리지만 설치되게 한다(앱은 로드 후 다시 주입한다).
+    try { location.reload(); } catch (e) {}
+    return false;
+  }
+  const post = (payload) => {
+    try { window.postMessage(Object.assign({ __genshinOverlayHoyolab: true }, payload), location.origin); } catch (e) {}
+  };
+  const findRoot = () => {
+    for (const selector of ['#root', '#app']) {
+      const el = document.querySelector(selector);
+      if (el && el.__vue__) return el.__vue__;
+    }
+    return null;
+  };
+  const routeMapId = (root) => {
+    const route = Number(root && root.$router && root.$router.currentRoute && root.$router.currentRoute.params && root.$router.currentRoute.params.mapId);
+    if (Number.isSafeInteger(route) && route > 0) return route;
+    if (!root) return null;
+    const queue = [root];
+    const seen = new Set();
+    let budget = 4000;
+    while (queue.length && budget-- > 0) {
+      const node = queue.shift();
+      if (!node || typeof node !== 'object' || seen.has(node)) continue;
+      seen.add(node);
+      const id = Number(node.currentMapId);
+      if (Number.isSafeInteger(id) && id > 0) return id;
+      for (const child of node.$children || []) queue.push(child);
+    }
+    return null;
+  };
+  const findMapComponent = (root, mapId) => {
+    if (!root) return null;
+    const wildcard = !Number.isSafeInteger(mapId) || mapId <= 0;
+    const queue = [root];
+    const seen = new Set();
+    const route = routeMapId(root);
+    const routeMatches = route === mapId || wildcard;
+    let fallback = null;
+    let budget = 4000;
+    while (queue.length && budget-- > 0) {
+      const node = queue.shift();
+      if (!node || typeof node !== 'object' || seen.has(node)) continue;
+      seen.add(node);
+      if (node.map && typeof node.map.setView === 'function') {
+        if (wildcard) return node;
+        if (Number(node.currentMapId) === mapId) return node;
+        if (!fallback && routeMatches) fallback = node;
+      }
+      for (const child of node.$children || []) queue.push(child);
+    }
+    return fallback;
+  };
+  const findMarkerComponent = (root, mapId) => {
+    if (!root) return null;
+    const wildcard = !Number.isSafeInteger(mapId) || mapId <= 0;
+    const queue = [root];
+    const seen = new Set();
+    const route = routeMapId(root);
+    let best = null;
+    let bestScore = -Infinity;
+    let budget = 5000;
+    while (queue.length && budget-- > 0) {
+      const node = queue.shift();
+      if (!node || typeof node !== 'object' || seen.has(node)) continue;
+      seen.add(node);
+      if (Array.isArray(node.markerList) && node.markerList.length > 0) {
+        let score = 0;
+        const current = Number(node.currentMapId);
+        if (wildcard && node.map) score += 100;
+        else if (current === mapId) score += 100;
+        else if (route === mapId && node.map) score += 20;
+        score += Math.min(node.markerList.length, 8000) / 10000;
+        if (score > bestScore) { best = node; bestScore = score; }
+      }
+      for (const child of node.$children || []) queue.push(child);
+    }
+    return best;
+  };
+  const findAreaComponent = (root) => {
+    if (!root) return null;
+    const queue = [root];
+    const seen = new Set();
+    let budget = 5000;
+    while (queue.length && budget-- > 0) {
+      const node = queue.shift();
+      if (!node || typeof node !== 'object' || seen.has(node)) continue;
+      seen.add(node);
+      const methods = node.$options && node.$options.methods;
+      if (methods && typeof methods.switchArea === 'function' && Array.isArray(node.areaList)) return node;
+      for (const child of node.$children || []) queue.push(child);
+    }
+    return null;
+  };
+  const currentArea = (root, component) => {
+    let area = component && component.activeArea;
+    if (!area) {
+      const state = root && root.$store && root.$store.state;
+      area = state && state.areaInfo;
+    }
+    if (!area) area = component && component.$store && component.$store.state && component.$store.state.areaInfo;
+    if (!area || !Number.isSafeInteger(Number(area.id))) return null;
+    return {
+      id: Number(area.id),
+      name: typeof area.name === 'string' ? area.name : null,
+      map_id: Number.isSafeInteger(Number(area.map_id)) ? Number(area.map_id) : null,
+    };
+  };
+  const areaPayload = (area) => ({
+    id: Number(area.id),
+    name: typeof area.name === 'string' ? area.name : null,
+    map_id: Number(area.map_id),
+    l_x: Number(area.l_x),
+    l_y: Number(area.l_y),
+    r_x: Number(area.r_x),
+    r_y: Number(area.r_y),
+  });
+  const state = () => {
+    const root = findRoot();
+    if (!root) return null;
+    const mapId = routeMapId(root);
+    const component = findMapComponent(root, mapId === null ? 0 : mapId);
+    const markerComponent = findMarkerComponent(root, mapId === null ? 0 : mapId);
+    const map = (markerComponent && markerComponent.map) || (component && component.map) || null;
+    if (map) ensurePopupHook(map);
+    disablePopupAutoPan(markerComponent);
+    collapseFilterPanelOnce({ root, component, markerComponent });
+    return { root, mapId, component, markerComponent, map };
+  };
+  let pauseUntil = 0;
+  let markerContainer = null;
+  let popupOpen = false;
+  let popupHookInstalled = false;
+  let popupAutoPanDisabled = false;
+  let imageViewer = null;
+  let filterCollapseDone = false;
+  const pause = () => { pauseUntil = Date.now() + 1200; };
+  const toast = (text) => {
+    try {
+      const id = 'genshin-overlay-hoyolab-toast';
+      let el = document.getElementById(id);
+      if (!el) {
+        el = document.createElement('div');
+        el.id = id;
+        el.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;padding:8px 14px;border-radius:8px;background:rgba(15,18,22,.92);color:#e7f2ee;font:13px system-ui;border:1px solid rgba(125,238,192,.5);pointer-events:none;transition:opacity .2s;';
+        (document.body || document.documentElement).appendChild(el);
+      }
+      el.textContent = text;
+      el.style.opacity = '1';
+      if (el.__hideTimer) clearTimeout(el.__hideTimer);
+      el.__hideTimer = setTimeout(() => { el.style.opacity = '0'; }, 1600);
+    } catch (e) {}
+  };
+  const installPopupStyle = () => {
+    try {
+      if (document.getElementById('genshin-overlay-map-popup-style')) return;
+      const style = document.createElement('style');
+      style.id = 'genshin-overlay-map-popup-style';
+      style.textContent = ''
+        + '.genshin-overlay-map-popup{max-width:calc(100vw - 8px)!important;}'
+        + '.genshin-overlay-map-popup .leaflet-popup-content-wrapper{max-height:calc(100vh - 20px);overflow:hidden;}'
+        + '.genshin-overlay-map-popup .leaflet-popup-content{max-width:calc(100vw - 36px)!important;max-height:calc(100vh - 64px);overflow-y:auto;overflow-x:hidden;margin:8px 6px!important;}'
+        + '.genshin-overlay-map-popup .map-popup{width:min(310px,calc(100vw - 52px))!important;font-size:12px!important;padding:8px 10px!important;}'
+        + '.genshin-overlay-map-popup .map-popup h4{font-size:14px;line-height:18px;}'
+        + '.genshin-overlay-map-popup .map-popup__desc{font-size:12px;line-height:17px;}'
+        + '.genshin-overlay-map-popup .map-popup__content{height:auto!important;max-height:28vh;overflow-y:auto;}'
+        + '.genshin-overlay-map-popup .map-popup__img{max-width:100%!important;max-height:140px!important;width:auto!important;height:auto!important;display:block;margin:0 auto;cursor:zoom-in;}'
+        + '.genshin-overlay-map-popup .map-popup__desc{white-space:pre-wrap;}'
+        + '.genshin-overlay-map-popup .leaflet-popup-close-button{display:block!important;}'
+        + '#genshin-overlay-image-viewer{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(6,8,10,.9);cursor:zoom-out;}'
+        + '#genshin-overlay-image-viewer img{max-width:96vw;max-height:92vh;width:auto;height:auto;object-fit:contain;box-shadow:0 8px 32px rgba(0,0,0,.6);}'
+        + '#genshin-overlay-image-viewer button{position:absolute;top:8px;right:10px;width:32px;height:32px;border:1px solid rgba(125,238,192,.6);border-radius:16px;background:rgba(15,18,22,.85);color:#e7f2ee;font:20px/30px system-ui;cursor:pointer;}';
+      (document.head || document.documentElement).appendChild(style);
+    } catch (e) {}
+  };
+  const closeImageViewer = () => {
+    if (imageViewer && imageViewer.parentNode) imageViewer.parentNode.removeChild(imageViewer);
+    imageViewer = null;
+  };
+  const showImageViewer = (src) => {
+    if (!src) return;
+    closeImageViewer();
+    const viewer = document.createElement('div');
+    viewer.id = 'genshin-overlay-image-viewer';
+    const img = document.createElement('img');
+    img.alt = '';
+    img.src = src;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = '×';
+    close.setAttribute('aria-label', '닫기');
+    viewer.appendChild(img);
+    viewer.appendChild(close);
+    viewer.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.target === viewer || event.target === close) closeImageViewer();
+    }, true);
+    document.addEventListener('keydown', function onKey(event) {
+      if (event.key === 'Escape') {
+        closeImageViewer();
+        document.removeEventListener('keydown', onKey, true);
+      }
+    }, true);
+    (document.body || document.documentElement).appendChild(viewer);
+    imageViewer = viewer;
+  };
+  const adjustPopup = (popup) => {
+    if (!popup || !popup.options) return;
+    try {
+      installPopupStyle();
+      popup.options.offset = { x: 0, y: 7 };
+      popup.options.minWidth = Math.min(310, Math.max(220, window.innerWidth - 52));
+      popup.options.maxWidth = Math.max(240, Math.min(330, window.innerWidth - 44));
+      // 지도 중심을 팝업에 맞춰 pan하면 클릭할 때마다 화면이 밀린다.
+      // autoPan을 끄고 팝업 요소만 창 안으로 이동시킨다.
+      popup.options.autoPan = false;
+      popup.options.className = 'genshin-overlay-map-popup';
+      setTimeout(() => {
+        try {
+          const container = popup._container;
+          if (!container || container.isConnected === false) return;
+          // 좁은 화면에서는 사이트가 Leaflet 팝업을 CSS로 숨기고 모바일 팝업을
+          // 따로 띄운다. 모바일 팝업이 있으면 그쪽을 그대로 쓰고, 데스크톱
+          // 팝업만 있으면 현재 창 크기에 맞춰 표시한다.
+          if (document.querySelector('.mhy-map-popup-mobile')) return;
+          if (!container.querySelector('.map-popup')) return;
+          container.classList.add('genshin-overlay-map-popup');
+          container.style.setProperty('display', 'block', 'important');
+          if (typeof popup.update === 'function') popup.update();
+          clampPopup(container);
+          // 상세 정보(이미지/설명)가 비동기로 채워지면 높이가 달라진다. 한 번 더
+          // 맞춰 팝업이 창 밖으로 나가지 않게 한다.
+          setTimeout(() => {
+            try {
+              if (container.isConnected === false) return;
+              if (typeof popup.update === 'function') popup.update();
+              clampPopup(container);
+            } catch (e) {}
+          }, 500);
+        } catch (e) {}
+      }, 0);
+    } catch (e) {}
+  };
+  const clampPopup = (container) => {
+    try {
+      if (!container || container.isConnected === false) return;
+      container.style.transform = '';
+      const rect = container.getBoundingClientRect();
+      const width = window.innerWidth || 432;
+      const height = window.innerHeight || 600;
+      // 좌우의 지도 도구/필터 UI를 피하고, 세로로만 창 가장자리에 붙인다.
+      const marginX = width >= 420 ? 44 : 8;
+      const marginY = 8;
+      let dx = 0;
+      let dy = 0;
+      if (rect.left < marginX) dx = marginX - rect.left;
+      else if (rect.right > width - marginX) dx = width - marginX - rect.right;
+      if (rect.top < marginY) dy = marginY - rect.top;
+      else if (rect.bottom > height - marginY) dy = height - marginY - rect.bottom;
+      if (dx || dy) container.style.transform = 'translate(' + Math.round(dx) + 'px,' + Math.round(dy) + 'px)';
+    } catch (e) {}
+  };
+  const ensurePopupHook = (map) => {
+    if (!map || popupHookInstalled) return;
+    try {
+      map.on('popupopen', (event) => {
+        popupOpen = true;
+        if (event && event.popup) adjustPopup(event.popup);
+      });
+      map.on('popupclose', () => { popupOpen = false; });
+      popupHookInstalled = true;
+    } catch (e) {}
+  };
+  const disablePopupAutoPan = (markerComponent) => {
+    if (popupAutoPanDisabled) return;
+    try {
+      const list = markerComponent && Array.isArray(markerComponent.markerList) ? markerComponent.markerList : [];
+      let popup = null;
+      for (const item of list) {
+        const marker = item && item.marker;
+        if (!marker || typeof marker.getPopup !== 'function') continue;
+        const candidate = marker.getPopup();
+        if (candidate) { popup = candidate; break; }
+      }
+      const leaflet = window.L;
+      if (!popup && leaflet && leaflet.Popup && leaflet.Popup.prototype) {
+        if (typeof leaflet.Popup.prototype._adjustPan === 'function') {
+          leaflet.Popup.prototype._adjustPan = function() {};
+          popupAutoPanDisabled = true;
+        }
+        return;
+      }
+      if (!popup) return;
+      const proto = Object.getPrototypeOf(popup);
+      if (!proto || typeof proto._adjustPan !== 'function') return;
+      // 사이트는 마커 클릭 직전에 autoPan을 true로 다시 켠다. 옵션을 끄는 것만으로는
+      // Leaflet이 팝업을 화면에 맞추려고 지도를 pan하므로, pan 단계 자체를 막는다.
+      proto._adjustPan = function() {};
+      popupAutoPanDisabled = true;
+    } catch (e) {}
+  };
+  const collapseFilterPanelOnce = (s) => {
+    if (filterCollapseDone || !s) return;
+    try {
+      let vm = null;
+      for (const parent of [s.markerComponent, s.component, s.root]) {
+        const refs = parent && parent.$refs;
+        if (!refs) continue;
+        const candidate = refs.filterPanelPC || refs.filterPanel;
+        if (candidate && typeof candidate.togglePanel === 'function' && typeof candidate.folded === 'boolean') {
+          vm = candidate;
+          break;
+        }
+      }
+      if (!vm) {
+        const elements = document.querySelectorAll('.filter-panel');
+        for (const el of elements) {
+          const candidate = el.__vue__;
+          if (!candidate || typeof candidate.togglePanel !== 'function' || typeof candidate.folded !== 'boolean') continue;
+          try {
+            if (window.getComputedStyle(el).position !== 'fixed') continue;
+          } catch (e) {}
+          vm = candidate;
+          break;
+        }
+      }
+      if (!vm) return;
+      filterCollapseDone = true;
+      // 지도 창은 좁아 펼친 필터 패널이 지도 대부분을 가린다. 첫 표시에서만
+      // 접어 두고, 이후 사용자가 펼치는 동작은 건드리지 않는다.
+      if (!vm.folded) vm.togglePanel('menu');
+    } catch (e) {}
+  };
+  const playerMarker = (heading, visible) => {
+    try {
+      const id = 'genshin-overlay-player-marker';
+      let el = document.getElementById(id);
+      if (visible === false) {
+        if (el) el.style.display = 'none';
+        return { ok: true, hidden: true };
+      }
+      if (Date.now() < pauseUntil) {
+        if (el) el.style.display = 'none';
+        return { ok: true, paused: true };
+      }
+      if (!markerContainer || markerContainer.isConnected === false) {
+        const s = state();
+        const map = s && s.map;
+        markerContainer = map && typeof map.getContainer === 'function' ? map.getContainer() : null;
+      }
+      const target = markerContainer;
+      if (!target || typeof target.getBoundingClientRect !== 'function') {
+        if (el) el.style.display = 'none';
+        return { ok: false, reason: 'no-map' };
+      }
+      if (!el) {
+        el = document.createElement('div');
+        el.id = id;
+        // 0×0 요소에 translate(-50%,-50%)를 걸면 변환량이 0이라 SVG가 중심에서
+        // 오른쪽 아래로 밀린다. 컨테이너를 SVG와 같은 크기로 두어 정확히 중심에 놓는다.
+        el.style.cssText = 'position:fixed;left:0;top:0;width:38px;height:38px;pointer-events:none;z-index:2147483646;transform:translate(-50%,-50%);filter:drop-shadow(0 0 6px rgba(125,238,192,.85));display:none;';
+        el.innerHTML = '<svg width="38" height="38" viewBox="-19 -19 38 38" aria-hidden="true" style="display:block;overflow:visible">'
+          + '<circle cx="0" cy="0" r="13" fill="rgba(10,18,16,.82)" stroke="#7deec0" stroke-width="2"/>'
+          + '<path data-arrow d="M0,-11 L6,7 L0,3 L-6,7 Z" fill="#7deec0"/>'
+          + '<circle cx="0" cy="0" r="2.2" fill="#0b1210"/>'
+          + '</svg>';
+        (document.body || document.documentElement).appendChild(el);
+      }
+      const box = target.getBoundingClientRect();
+      const width = Number(target.clientWidth) || Number(box.width) || 0;
+      const height = Number(target.clientHeight) || Number(box.height) || 0;
+      if (width <= 0 || height <= 0) {
+        markerContainer = null;
+        if (el) el.style.display = 'none';
+        return { ok: false, reason: 'no-map' };
+      }
+      el.style.left = (Number(box.left) + width / 2) + 'px';
+      el.style.top = (Number(box.top) + height / 2) + 'px';
+      el.style.display = 'block';
+      const arrow = el.querySelector ? el.querySelector('[data-arrow]') : null;
+      const degrees = Number.isFinite(Number(heading)) ? Number(heading) : 0;
+      if (arrow && typeof arrow.setAttribute === 'function') {
+        arrow.setAttribute('transform', 'rotate(' + degrees.toFixed(1) + ')');
+      }
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: String(e) };
+    }
+  };
+  const markerHit = (clientX, clientY) => {
+    const s = state();
+    if (!s || !s.map || !s.markerComponent) return null;
+    const map = s.map;
+    const container = typeof map.getContainer === 'function' ? map.getContainer() : null;
+    if (!container || typeof map.latLngToContainerPoint !== 'function') return null;
+    const rect = typeof container.getBoundingClientRect === 'function' ? container.getBoundingClientRect() : { left: 0, top: 0 };
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const width = Number(container.clientWidth) || 0;
+    const height = Number(container.clientHeight) || 0;
+    if (px < 0 || py < 0 || (width > 0 && px > width) || (height > 0 && py > height)) return null;
+    let best = null;
+    let bestD = 22 * 22;
+    const list = Array.isArray(s.markerComponent.markerList) ? s.markerComponent.markerList : [];
+    for (const item of list) {
+      const marker = item && item.marker;
+      if (!marker || typeof marker.getLatLng !== 'function') continue;
+      let ll = null;
+      try { ll = marker.getLatLng(); } catch (e) {}
+      if (!ll) continue;
+      let p = null;
+      try { p = map.latLngToContainerPoint(ll); } catch (e) {}
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+      const dx = p.x - px;
+      const dy = p.y - py;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = item; }
+    }
+    if (!best) return null;
+    const pointId = Number(best.id);
+    if (!Number.isSafeInteger(pointId) || pointId <= 0) return null;
+    return { map_id: s.mapId, point_id: pointId };
+  };
+  document.addEventListener('contextmenu', (event) => {
+    const hit = markerHit(event.clientX, event.clientY);
+    if (!hit) return;
+    event.preventDefault();
+    event.stopPropagation();
+    post(Object.assign({ type: 'marker_context' }, hit));
+  }, true);
+  document.addEventListener('click', (event) => {
+    const target = event.target;
+    if (!target || !target.closest) return;
+    if (imageViewer && imageViewer.contains(target)) return;
+    const img = target.closest('.map-popup__img');
+    if (!img) return;
+    const large = img.getAttribute('large');
+    const src = large || img.currentSrc || img.src;
+    if (!src) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+    showImageViewer(src);
+  }, true);
+  window.addEventListener('message', (event) => {
+    if (!event || event.origin !== location.origin || event.source !== window) return;
+    const data = event.data || {};
+    if (data.__genshinOverlayHoyolab !== true) return;
+    if (data.type === 'marker_state') toast(data.error === 'not_found' ? '앱 마커를 찾지 못했습니다' : (data.favorite ? '즐겨찾기 추가' : '즐겨찾기 해제'));
+  });
+  document.addEventListener('pointerdown', pause, true);
+  document.addEventListener('wheel', pause, { capture: true, passive: true });
+  window[KEY] = {
+    version: 5,
+    areas() {
+      const root = findRoot();
+      if (!root) return { ok: false, reason: 'no-root' };
+      const component = findAreaComponent(root);
+      if (!component) return { ok: false, reason: 'no-area' };
+      const list = Array.isArray(component.areaList)
+        ? component.areaList
+        : (root.$store && root.$store.state && Array.isArray(root.$store.state.areaList) ? root.$store.state.areaList : null);
+      if (!list) return { ok: false, reason: 'no-area-list' };
+      return {
+        ok: true,
+        current: currentArea(root, component),
+        areas: list.map(areaPayload),
+      };
+    },
+    async setArea(areaId) {
+      if (!Number.isSafeInteger(areaId) || areaId < 0) return { ok: false, reason: 'invalid-area' };
+      if (Date.now() < pauseUntil) return { ok: true, paused: true };
+      if (popupOpen) return { ok: true, paused: true };
+      const root = findRoot();
+      if (!root) return { ok: false, reason: 'no-root' };
+      const component = findAreaComponent(root);
+      if (!component) return { ok: false, reason: 'no-area' };
+      const list = component.areaList;
+      if (!Array.isArray(list)) return { ok: false, reason: 'no-area-list' };
+      const area = list.find((item) => item && Number(item.id) === areaId);
+      if (!area) return { ok: false, reason: 'unknown-area' };
+      const mapId = routeMapId(root);
+      if (mapId !== null && Number(area.map_id) !== mapId) {
+        return { ok: false, reason: 'map-mismatch', current: currentArea(root, component) };
+      }
+      const before = currentArea(root, component);
+      if (before && before.id === areaId) {
+        return { ok: true, changed: false, area: areaPayload(area), current: before };
+      }
+      // 지역 선택은 사이트가 fitBounds까지 수행한다. 좁은 창에서는 추적 중심/배율이
+      // 지역 전체로 튀므로, switchArea가 부르는 fitBounds만 잠시 무력화한다.
+      const map = component.map;
+      const originalFitBounds = map && typeof map.fitBounds === 'function' ? map.fitBounds : null;
+      if (map && originalFitBounds) {
+        map.fitBounds = function fitBoundsSuppressed() { return map; };
+      }
+      try {
+        if (typeof component.switchArea === 'function') await component.switchArea(area);
+        const after = currentArea(root, component);
+        return { ok: true, changed: true, area: areaPayload(area), current: after };
+      } finally {
+        if (map && originalFitBounds) map.fitBounds = originalFitBounds;
+      }
+    },
+    setCenter(mapId, x, y) {
+      if (!Number.isSafeInteger(mapId) || mapId <= 0 || !Number.isFinite(x) || !Number.isFinite(y)) {
+        return { ok: false, reason: 'invalid-target' };
+      }
+      if (Date.now() < pauseUntil) return { ok: true, paused: true };
+      // 팝업을 읽는 동안 20Hz 중심 이동이 팝업을 화면 밖으로 밀지 않게 한다.
+      if (popupOpen) return { ok: true, paused: true };
+      const root = findRoot();
+      if (!root) return { ok: false, reason: 'no-root' };
+      const current = routeMapId(root);
+      const router = root.$router;
+      if (current !== null && current !== mapId && router && typeof router.replace === 'function') {
+        const route = router.currentRoute || {};
+        try {
+          router.replace({ path: '/map/' + mapId, query: Object.assign({}, route.query || {}, { center: y + ',' + x }) });
+        } catch (e) {
+          return { ok: false, reason: 'router-failed' };
+        }
+        markerContainer = null;
+        return { ok: true, via: 'router', switched: true };
+      }
+      const component = findMapComponent(root, mapId);
+      if (!component || !component.map || typeof component.map.setView !== 'function') {
+        return { ok: false, reason: 'no-map' };
+      }
+      const map = component.map;
+      const zoom = typeof map.getZoom === 'function' ? map.getZoom() : undefined;
+      map.setView([y, x], Number.isFinite(zoom) ? zoom : undefined, { animate: false });
+      return { ok: true, via: 'map' };
+    },
+    mapInfo() {
+      const s = state();
+      if (!s) return null;
+      return { map_id: s.mapId, has_map: !!s.map };
+    },
+    setPlayerMarker: playerMarker,
+    markerHit,
+  };
+  // 설치 직후 팝업 pan 방지/필터 접기 훅을 먼저 걸어 첫 클릭부터 적용되게 한다.
+  try { state(); } catch (e) {}
+  return true;
+})()`;
+}

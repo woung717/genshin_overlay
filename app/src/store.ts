@@ -85,6 +85,29 @@ export interface MinimapState {
   captured_at?: number;
 }
 
+export interface HoyolabMapState {
+  enabled: boolean;
+  open: boolean;
+  visible: boolean;
+  follow: boolean;
+  extension_account: boolean;
+  opacity: number;
+  account: string | null;
+  account_name: string | null;
+  session_source: 'extension' | 'manual' | null;
+  page_ready: boolean;
+  tracking: boolean;
+  interaction: boolean;
+  map_id: number | null;
+  area_id: number | null;
+  area_name: string | null;
+  floor: number | null;
+  last_center_at: number | null;
+  last_error: string | null;
+  bounds: { x: number; y: number; width: number; height: number } | null;
+  size_max_width: number;
+}
+
 export interface AppState {
   capture: CaptureDiagnostics;
   profile: ProfileInfo | null;
@@ -93,6 +116,7 @@ export interface AppState {
   engine: { state: string; detail: string; started?: boolean; source?: string };
   map: { open: boolean; located: boolean; zoom: number | null; floor: number | null; map_id: number | null; captured_at?:number;marker_zoom_scale?:number };
   minimap: MinimapState;
+  hoyolabMap: HoyolabMapState;
   sync: {
     state: string;
     account: string | null;
@@ -125,6 +149,7 @@ export interface AppState {
   setEngine: (e: AppState['engine']) => void;
   setMap: (m: AppState['map']) => void;
   setMinimap: (m: AppState['minimap']) => void;
+  setHoyolabMap: (m: AppState['hoyolabMap']) => void;
   setSync: (s: AppState['sync']) => void;
   setGameWindows: (w: GameWindowEntry[]) => void;
   setFilters: (f: Record<string, boolean>) => void;
@@ -146,6 +171,7 @@ export const useApp = create<AppState>((set) => ({
   engine: { state: 'idle', detail: '' },
   map: { open: false, located: false, zoom: null, floor: null, map_id: null },
   minimap: { enabled: true, auto: true, calibration: { state: 'idle' }, active: false, anchored: false, anchor_map_id: null, anchor_floor: null, anchor_source: null, visible: false, lost: false, tracking: false, circle: null, scale: 1, dx: 0, dy: 0, visible_markers: 0, calibrating: false, pending: false },
+  hoyolabMap: { enabled: false, open: false, visible: false, follow: true, extension_account: true, opacity: 0.8, account: null, account_name: null, session_source: null, page_ready: false, tracking: false, interaction: false, map_id: null, area_id: null, area_name: null, floor: null, last_center_at: null, last_error: null, bounds: null, size_max_width: 720 },
   sync: { state: 'disconnected', account: null, account_name: null, account_known: false, last_error: null, pending_writes: 0, interval_missing: null, page_map_id: null },
   gameWindows: [],
   filters: {},
@@ -165,6 +191,7 @@ export const useApp = create<AppState>((set) => ({
   setEngine: (e) => set({ engine: e }),
   setMap: (m) => set({ map: m }),
   setMinimap: (m) => set({ minimap: m }),
+  setHoyolabMap: (m) => set({ hoyolabMap: m }),
   setSync: (s) => set({ sync: s }),
   setGameWindows: (w) => set({ gameWindows: w }),
   setFilters: (f) => set({ filters: f }),

@@ -85,6 +85,11 @@ const INPUT_API = {
     ipcRenderer.on('minimap:state', l);
     return () => ipcRenderer.removeListener('minimap:state', l);
   },
+  onHoyolabMap: (cb: (v: unknown) => void) => {
+    const l = (_e: unknown, v: unknown) => cb(v);
+    ipcRenderer.on('hoyolab_map:state', l);
+    return () => ipcRenderer.removeListener('hoyolab_map:state', l);
+  },
 };
 
 const API = {
@@ -98,6 +103,7 @@ const API = {
       'game:window_select', 'game:window_list', 'capture:start', 'capture:stop', 'capture:source',
       'recognition:catalog', 'recognition:layer', 'floor:set', 'map:select', 'logs:recent',
       'performance:rendered', 'markers:current', 'markers:input', 'hoyolab:detail', 'labels:list', 'sync:connect', 'sync:refresh', 'sync:diff', 'sync:apply_remote', 'sync:push_all', 'sync:flush', 'sync:follow', 'sync:focus_now', 'sync:filters_pull', 'sync:filters_push',
+      'hoyolab_map:status', 'hoyolab_map:toggle', 'hoyolab_map:interaction', 'hoyolab_map:focus_now', 'hoyolab_map:follow', 'hoyolab_map:extension_account', 'hoyolab_map:opacity', 'hoyolab_map:size', 'hoyolab_map:size_preview', 'hoyolab_map:import_session', 'hoyolab_map:reset_bounds', 'hoyolab_map:account', 'hoyolab_map:reload',
       'import:progress', 'export:progress', 'panel:input', 'shortcuts:set', 'input:set_click_mode',
     ]);
     if (!allowed.has(channel)) return Promise.reject(new Error(`허용되지 않은 IPC 채널: ${channel}`));
