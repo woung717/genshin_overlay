@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Genshin Overlay Bridge",
-  "version": "0.2.3",
-  "description": "HoYoLAB 인터랙티브 지도와 Genshin Overlay를 연결한다. 인증·쿠키는 페이지 안에만 유지된다.",
+  "version": "0.2.4",
+  "description": "HoYoLAB 인터랙티브 지도와 Genshin Overlay를 연결한다. 인증 정보는 로컬에서만 사용된다.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAiz91gvbIhs+7hHKD+ZGkBIHQTnCQtPTQN2Y3p3fp9R5BMOTcfKGjq5blO9Bm1KKcqretaA00/5AkGU7LPMQMmGx9RI+3lIiTHDoTdciYoTyuouiR4QbOXd9j15/3CM9A0DotAslZ+oi5+ZegJV9uCHsQRDxKtszohW1ETedNdc2na1GP9jedGG6NKUG9l+9ur9Ijbiv+VBzU5PJB4CDqV8jo/k899eBjoWv5bcqbD2F4FuzmEp548lZRkh7WV2CLzVWWF60aRmOmg8qhEkTrqp2dxJYAVXxv+RPgNuU32/ANgOF4TfvWk95mwOUoB9Cij8gG8yjP3fL1+nFEc3S84QIDAQAB",
   "minimum_chrome_version": "116",
-  "permissions": ["nativeMessaging", "alarms"],
+  "permissions": ["nativeMessaging", "alarms", "cookies"],
   "host_permissions": [
     "https://act.hoyolab.com/*",
+    "https://*.hoyolab.com/*",
     "https://sg-public-api.hoyolab.com/*",
     "https://sg-public-api-static.hoyolab.com/*"
   ],

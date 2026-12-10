@@ -31,6 +31,6 @@ writeFileSync(path.join(out, 'LOADING.md'), [
   '포터블 폴더를 옮긴 뒤에는 앱을 다시 실행하면 레지스트리 경로가 새 위치로 갱신된다.',
   '브라우저를 완전히 종료했다가 다시 열어야 Native Host 변경이 반영된다.',
   '',
-  '앱과 브라우저 확장은 Native Messaging(`app.genshinoverlay.overlay`)으로 연결된다. 쿠키·비밀번호는 확장이나 앱으로 전달되지 않는다.',
+  '앱과 브라우저 확장은 Native Messaging(`app.genshinoverlay.overlay`)으로 연결된다. 기본적으로 쿠키·비밀번호는 확장이나 앱으로 전달되지 않는다. 예외적으로 앱의 HoYoLAB 지도 창 자동 로그인을 켠 경우에만, 앱 요청 시 HoYoLAB 인증 쿠키를 로컬 Native Messaging으로 전달하며 앱 로그/DB에는 남기지 않는다.',
 ].join('\n'));
 console.log(`extension packed: ${out} (${extensionId})`);

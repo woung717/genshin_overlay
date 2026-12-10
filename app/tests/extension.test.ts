@@ -86,6 +86,9 @@ function fakeChrome(tabs: Array<Record<string, unknown>> = []) {
     runtime,
     tabs: tabsApi,
     alarms: { create: vi.fn(), onAlarm },
+    cookies: {
+      getAll: vi.fn(async () => [] as Array<Record<string, unknown>>),
+    },
   };
   return { chrome, tabs, ports, onMessage, onStartup, onInstalled, onAlarm, onRemoved, sendMessage, connectNative };
 }
@@ -218,6 +221,31 @@ describe('MV3 service worker', () => {
     });
     await tick();
     expect(port.posted.at(-1)).toMatchObject({ type: 'hoyolab.account_response', query_id: 'a1', account: '1' });
+  });
+
+  it('확장 세션 요청은 HoYoLAB 인증 쿠키만 골라 앱에 전달한다', async () => {
+    const h = fakeChrome([]);
+    (h.chrome.cookies.getAll as unknown as { mockResolvedValue: (v: unknown) => void }).mockResolvedValue([
+      { name: 'ltoken_v2', value: 'token-value', domain: '.hoyolab.com', path: '/', secure: true, httpOnly: true, sameSite: 'no_restriction', expirationDate: 1893456000 },
+      { name: 'ltuid_v2', value: '12345', domain: '.hoyolab.com', path: '/', secure: true, httpOnly: true },
+      { name: '_ga', value: 'analytics', domain: '.hoyolab.com', path: '/', secure: false, httpOnly: false },
+      { name: 'ltoken', value: 'wrong-domain', domain: '.example.com', path: '/', secure: true, httpOnly: true },
+    ]);
+    run(bundle('background'), { chrome: h.chrome, setTimeout, clearTimeout, setInterval, clearInterval, console, URL });
+    const port = h.ports[0];
+    port.onMessage.emit({ v: 1, type: 'hoyolab.session', query_id: 's1', nonce: 'abcdefgh' });
+    await tick();
+    const response = port.posted.find((m) => (m as { type?: string }).type === 'hoyolab.session_response') as {
+      ok?: boolean;
+      account?: string;
+      cookies?: Array<{ name: string; value: string; domain: string }>;
+      error?: string;
+    } | undefined;
+    expect(response?.ok).toBe(true);
+    expect(response?.account).toBe('12345');
+    expect(response?.cookies?.map((c) => c.name)).toEqual(['ltoken_v2', 'ltuid_v2']);
+    expect(JSON.stringify(response)).not.toContain('analytics');
+    expect(h.sendMessage).not.toHaveBeenCalled();
   });
 
   it('focus 요청과 응답을 같은 지도 탭에 상관시킨다', async () => {

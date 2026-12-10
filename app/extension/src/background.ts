@@ -12,6 +12,11 @@ import {
 
 const KEEPALIVE_ALARM = 'genshin-overlay-native-keepalive';
 const RECONNECT_ALARM = 'genshin-overlay-native-reconnect';
+const SESSION_COOKIE_URL = 'https://act.hoyolab.com/ys/app/interactive-map/';
+/** 지도 창 로그인에 필요한 HoYoLAB 인증 쿠키만 전달한다(분석/광고 쿠키 제외). */
+const AUTH_COOKIE_NAME = /^(ltoken|ltuid|ltmid|cookie_token|account_id|account_mid|login_ticket|stoken|stuid)(_v2)?$/i;
+const AUTH_COOKIE_DOMAIN = /(^|\.)(hoyolab\.com|hoyoverse\.com|mihoyo\.com)$/i;
+const AUTH_COOKIE_MAX = 64;
 
 let nativePort: chrome.runtime.Port | null = null;
 let mapTabId: number | null = null;
@@ -180,12 +185,52 @@ function failPending(reason: string): void {
   }
 }
 
+/** 앱의 HoYoLAB 지도 창이 같은 계정으로 로그인할 수 있도록 최소 인증 쿠키만 전달한다. */
+async function handleHoyolabSessionRequest(raw: Record<string, unknown>): Promise<void> {
+  const queryId = typeof raw.query_id === 'string' && raw.query_id.length > 0 && raw.query_id.length <= 128 ? raw.query_id : '';
+  if (!queryId) return;
+  try {
+    if (!chrome.cookies?.getAll) throw new Error('쿠키 권한이 없습니다. 확장을 다시 로드해 주세요.');
+    const rows = await chrome.cookies.getAll({ url: SESSION_COOKIE_URL });
+    const cookies = rows
+      .filter((cookie) => AUTH_COOKIE_NAME.test(cookie.name) && AUTH_COOKIE_DOMAIN.test(cookie.domain))
+      .slice(0, AUTH_COOKIE_MAX)
+      .map((cookie) => ({
+        name: cookie.name,
+        value: cookie.value,
+        domain: cookie.domain,
+        path: cookie.path || '/',
+        secure: cookie.secure === true,
+        httpOnly: cookie.httpOnly === true,
+        ...(typeof cookie.expirationDate === 'number' && Number.isFinite(cookie.expirationDate)
+          ? { expirationDate: cookie.expirationDate }
+          : {}),
+        ...(cookie.sameSite ? { sameSite: cookie.sameSite } : {}),
+      }));
+    if (!cookies.length) {
+      throw new Error('HoYoLAB 로그인 쿠키를 찾지 못했습니다. 지도 페이지에서 로그인한 뒤 다시 시도해 주세요.');
+    }
+    const account = cookies.find((cookie) => cookie.name === 'ltuid_v2')?.value
+      ?? cookies.find((cookie) => cookie.name === 'ltuid')?.value
+      ?? cookies.find((cookie) => cookie.name === 'account_id_v2')?.value
+      ?? cookies.find((cookie) => cookie.name === 'account_id')?.value
+      ?? null;
+    postNative({ v: V, type: 'hoyolab.session_response', query_id: queryId, ok: true, cookies, account });
+  } catch (error) {
+    postNative({ v: V, type: 'hoyolab.session_response', query_id: queryId, ok: false, error: String(error).slice(0, 300) });
+  }
+}
+
 function handleNativeMessage(raw: unknown): void {
   // 앱에서 온 모든 메시지는 생존 신호로 본다. bridge.ping이 오면 즉시 pong.
   lastNativeAt = Date.now();
   if (isRecord(raw) && raw.v === V && raw.type === BRIDGE_PING) {
     heartbeatArmed = true;
     postPong(raw.seq);
+    return;
+  }
+  if (isRecord(raw) && raw.v === V && raw.type === 'hoyolab.session') {
+    void handleHoyolabSessionRequest(raw);
     return;
   }
   const validated = validateRequest(raw);
