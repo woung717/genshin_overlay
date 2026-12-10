@@ -614,6 +614,9 @@ export function buildHoyolabPageBridgeScript(): string {
   let popupAutoPanDisabled = false;
   let imageViewer = null;
   let filterCollapseDone = false;
+  // HoYoLAB 데스크톱 필터 패널의 고정 폭(px). 창이 이보다 좁으면 같은 비율로
+  // 줄여 항목이 잘리지 않게 하고, 넓을 때는 사이트 원래 크기를 유지한다.
+  const PANEL_BASE_WIDTH = 415;
   const pause = () => { pauseUntil = Date.now() + 1200; };
   const toast = (text) => {
     try {
@@ -651,6 +654,39 @@ export function buildHoyolabPageBridgeScript(): string {
         + '#genshin-overlay-image-viewer img{max-width:96vw;max-height:92vh;width:auto;height:auto;object-fit:contain;box-shadow:0 8px 32px rgba(0,0,0,.6);}'
         + '#genshin-overlay-image-viewer button{position:absolute;top:8px;right:10px;width:32px;height:32px;border:1px solid rgba(125,238,192,.6);border-radius:16px;background:rgba(15,18,22,.85);color:#e7f2ee;font:20px/30px system-ui;cursor:pointer;}';
       (document.head || document.documentElement).appendChild(style);
+    } catch (e) {}
+  };
+  const installPanelScaleStyle = () => {
+    try {
+      if (document.getElementById('genshin-overlay-map-layout-style')) return;
+      const style = document.createElement('style');
+      style.id = 'genshin-overlay-map-layout-style';
+      // zoom은 레이아웃과 클릭 좌표를 함께 축소하므로 패널 안의 항목/스크롤이
+      // 그대로 동작한다. 높이는 역수로 늘려 축소 후에도 창 높이를 채운다.
+      // 펼친 패널의 접기 탭은 사이트 기본값(오른쪽 바깥)이면 좁은 창에서
+      // 화면 밖으로 나가므로, 펼친 동안만 패널 안쪽으로 옮긴다. 접힌 상태의
+      // 좁은 탭은 원래 위치가 창 안에 들어오므로 건드리지 않는다.
+      style.textContent = ''
+        + ':root{--genshin-overlay-panel-scale:1;--genshin-overlay-panel-inverse:1;}'
+        + '.filter-panel{zoom:var(--genshin-overlay-panel-scale)!important;height:calc(100vh * var(--genshin-overlay-panel-inverse))!important;}'
+        + '.filter-panel:not(.filter-panel--hidden) .filter-panel__fold{right:0!important;z-index:2!important;}';
+      (document.head || document.documentElement).appendChild(style);
+    } catch (e) {}
+  };
+  let lastPanelViewportWidth = 0;
+  const applyPanelScale = () => {
+    try {
+      const raw = Number(window.innerWidth);
+      const width = Number.isFinite(raw) && raw > 0 ? raw : 432;
+      if (width === lastPanelViewportWidth) return;
+      lastPanelViewportWidth = width;
+      const ratio = Math.max(0.6, Math.min(1, width / PANEL_BASE_WIDTH));
+      const root = document.documentElement;
+      if (!root || !root.style || typeof root.style.setProperty !== 'function') return;
+      // rAF는 숨겨진 지도 창에서 스로틀링되어 크기 변경을 놓칠 수 있다. resize
+      // 이벤트는 브라우저가 이미 합쳐서 보내므로 CSS 변수 두 개는 바로 쓴다.
+      root.style.setProperty('--genshin-overlay-panel-scale', String(ratio));
+      root.style.setProperty('--genshin-overlay-panel-inverse', String(1 / ratio));
     } catch (e) {}
   };
   const closeImageViewer = () => {
@@ -780,11 +816,13 @@ export function buildHoyolabPageBridgeScript(): string {
       popupAutoPanDisabled = true;
     } catch (e) {}
   };
+  let filterCollapseAttempts = 0;
+  let filterCollapseRetryPending = false;
   const collapseFilterPanelOnce = (s) => {
-    if (filterCollapseDone || !s) return;
+    if (filterCollapseDone) return;
     try {
       let vm = null;
-      for (const parent of [s.markerComponent, s.component, s.root]) {
+      for (const parent of s ? [s.markerComponent, s.component, s.root] : []) {
         const refs = parent && parent.$refs;
         if (!refs) continue;
         const candidate = refs.filterPanelPC || refs.filterPanel;
@@ -805,7 +843,19 @@ export function buildHoyolabPageBridgeScript(): string {
           break;
         }
       }
-      if (!vm) return;
+      if (!vm) {
+        // 브리지가 Vue 마운트 전에 주입되면 패널을 아직 찾지 못한다. 첫 표시
+        // 접기는 한 번만 적용해야 하므로, 성공할 때까지 잠깐만 다시 찾는다.
+        if (!filterCollapseRetryPending && filterCollapseAttempts < 20) {
+          filterCollapseRetryPending = true;
+          filterCollapseAttempts += 1;
+          setTimeout(() => {
+            filterCollapseRetryPending = false;
+            try { collapseFilterPanelOnce({ root: findRoot() }); } catch (e) {}
+          }, 500);
+        }
+        return;
+      }
       filterCollapseDone = true;
       // 지도 창은 좁아 펼친 필터 패널이 지도 대부분을 가린다. 첫 표시에서만
       // 접어 두고, 이후 사용자가 펼치는 동작은 건드리지 않는다.
@@ -929,8 +979,23 @@ export function buildHoyolabPageBridgeScript(): string {
     if (data.__genshinOverlayHoyolab !== true) return;
     if (data.type === 'marker_state') toast(data.error === 'not_found' ? '앱 마커를 찾지 못했습니다' : (data.favorite ? '즐겨찾기 추가' : '즐겨찾기 해제'));
   });
-  document.addEventListener('pointerdown', pause, true);
+  const onPointerDown = () => {
+    pause();
+    // 창이 숨겨진 동안 크기가 바뀌어 resize 이벤트를 놓쳤을 수 있다.
+    // 사용자가 패널을 건드리는 시점에 한 번 더 현재 폭으로 맞춘다.
+    applyPanelScale();
+  };
+  document.addEventListener('pointerdown', onPointerDown, true);
   document.addEventListener('wheel', pause, { capture: true, passive: true });
+  installPanelScaleStyle();
+  applyPanelScale();
+  try { window.addEventListener('resize', applyPanelScale, { passive: true }); } catch (e) {}
+  try { document.addEventListener('visibilitychange', applyPanelScale, true); } catch (e) {}
+  try {
+    if (typeof ResizeObserver === 'function' && document.documentElement) {
+      new ResizeObserver(applyPanelScale).observe(document.documentElement);
+    }
+  } catch (e) {}
   window[KEY] = {
     version: 5,
     areas() {

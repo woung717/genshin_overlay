@@ -93,6 +93,8 @@ let hoyolabMapDestroying = false;
 let hoyolabMapInteraction = false;
 let hoyolabMapBridgeReady = false;
 let hoyolabMapPageReady = false;
+/** 페이지 로드 완료 시각. 로그인 SDK가 준비되기 전에 쿠키를 덮어쓰지 않기 위해 쓴다. */
+let hoyolabMapPageLoadedAt = 0;
 let hoyolabMapMarkerHidden = false;
 let hoyolabMapRetryAt = 0;
 let hoyolabMapLastSent: HoyolabMapFocusPoint | null = null;
@@ -118,7 +120,6 @@ const hoyolabSessionInflight = new Map<string, { resolve: (value: ExtensionHoyol
 let hoyolabSessionPromise: Promise<{ ok: boolean; skipped?: boolean; cookies?: number; account?: string | null; error?: string }> | null = null;
 let hoyolabSessionImportAt = 0;
 let hoyolabImportedCookieHash = '';
-let hoyolabImportedAccount: string | null = null;
 let hoyolabMapAccount: string | null = null;
 let hoyolabMapAccountName: string | null = null;
 let hoyolabMapSessionSource: 'extension' | 'manual' | null = null;
@@ -3006,22 +3007,15 @@ function failHoyolabSessionRequests(reason: string): void {
   }
 }
 
-/** 지도 창 파티션에 저장된 세션이 이미 어느 HoYoLAB 계정인지 확인한다. */
-async function partitionHoyolabAccount(): Promise<string | null> {
-  try {
-    const ses = session.fromPartition(HOYOLAB_MAP_PARTITION);
-    const cookies = await ses.cookies.get({ url: 'https://act.hoyolab.com/ys/app/interactive-map/' });
-    if (!cookies.some((cookie) => isHoyolabAuthCookieName(cookie.name))) return null;
-    const account = cookies.find((cookie) => cookie.name === 'account_id_v2')
-      || cookies.find((cookie) => cookie.name === 'ltuid_v2')
-      || cookies.find((cookie) => cookie.name === 'account_id')
-      || cookies.find((cookie) => cookie.name === 'ltuid');
-    if (!account || !account.value) return null;
-    const raw = String(account.value).trim();
-    return /^\d+$/.test(raw) ? raw : null;
-  } catch {
-    return null;
-  }
+/** 인증 쿠키 집합이 같은지 비교하기 위한 지문. 쿠키 값은 로그에 남기지 않는다. */
+function hoyolabAuthCookieFingerprint(cookies: ReadonlyArray<{ name: string; value: string; domain: string; path: string }>): string {
+  return crypto.createHash('sha256')
+    .update(cookies
+      .filter((cookie) => isHoyolabAuthCookieName(cookie.name) && cookie.value)
+      .map((cookie) => `${cookie.domain}|${cookie.path}|${cookie.name}|${cookie.value}`)
+      .sort()
+      .join('\n'))
+    .digest('hex');
 }
 
 /**
@@ -3038,7 +3032,7 @@ async function importHoyolabSessionFromExtension(
   const win = hoyolabMapWin;
   if (win.webContents.isLoading()) {
     // 첫 로드 중에는 쿠키를 덮어쓰고 새로고침하지 않는다. 로드가 끝난 뒤
-    // 현재 세션이 이미 같은 계정이면 그대로 사용하고, 아니면 그때 한 번만
+    // 현재 세션이 같은 계정으로 유효하면 그대로 사용하고, 아니면 그때 한 번만
     // 쿠키를 적용한다. 세션이 유효한 경우 페이지는 다시 로드되지 않는다.
     if (!hoyolabMapImportAfterLoad) {
       hoyolabMapImportAfterLoad = true;
@@ -3052,6 +3046,25 @@ async function importHoyolabSessionFromExtension(
       });
     }
     return { ok: true, skipped: true };
+  }
+  if (!force && hoyolabMapPageLoadedAt > 0) {
+    // 페이지 로드 직후에는 HoYoLAB 로그인 SDK가 아직 초기화 중일 수 있다.
+    // 이때 바로 쿠키를 덮어쓰고 새로고침하면 매번 페이지가 다시 로드되므로,
+    // 로그인 상태가 준비될 때까지 잠시 기다린 뒤 확인한다.
+    const settleMs = 3000;
+    const elapsed = Date.now() - hoyolabMapPageLoadedAt;
+    if (elapsed < settleMs) {
+      if (!hoyolabMapImportAfterLoad) {
+        hoyolabMapImportAfterLoad = true;
+        setTimeout(() => {
+          hoyolabMapImportAfterLoad = false;
+          if (hoyolabMapWin === win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+            void importHoyolabSessionFromExtension(reason, force);
+          }
+        }, settleMs - elapsed + 100);
+      }
+      return { ok: true, skipped: true };
+    }
   }
   if (hoyolabSessionPromise) return hoyolabSessionPromise;
   const now = Date.now();
@@ -3071,48 +3084,49 @@ async function importHoyolabSessionFromExtension(
         log(db, 'warn', 'hoyolab-map', `확장 계정 세션 없음(${reason})`);
         return { ok: false, error };
       }
-      const hash = crypto.createHash('sha256')
-        .update(cookies.map((c) => `${c.domain}|${c.path}|${c.name}|${c.value}`).join('\n'))
-        .digest('hex');
-      if (!force && hash === hoyolabImportedCookieHash) {
-        return { ok: true, skipped: true, cookies: cookies.length, account: hoyolabImportedAccount };
-      }
       const account = typeof response.account === 'string' && response.account ? response.account : null;
-      if (!force) {
-        // Electron 파티션에 이미 같은 계정의 세션이 저장되어 있으면 쿠키를 다시
-        // 넣거나 페이지를 새로 로드하지 않는다. 앱을 다시 켜도 첫 로드 한 번으로
-        // 로그인 상태가 유지된다.
-        const storedAccount = await partitionHoyolabAccount();
-        if (storedAccount && account && storedAccount === account) {
-          hoyolabImportedCookieHash = hash;
-          hoyolabImportedAccount = account;
-          hoyolabMapAccount = account;
-          const status = sync.status;
-          hoyolabMapAccountName = account && status.account === account ? status.account_name : null;
-          hoyolabMapSessionSource = 'extension';
-          hoyolabMapLastError = null;
-          log(db, 'info', 'hoyolab-map', `확장 계정 세션 유지 account=${account} reason=${reason} (저장된 세션 재사용)`);
-          broadcastHoyolabMapState(true);
-          return { ok: true, skipped: true, cookies: cookies.length, account };
-        }
-        // 파티션 쿠키를 읽지 못한 경우 페이지의 로그인 상태를 확인한다.
+      const hash = hoyolabAuthCookieFingerprint(cookies);
+      const ses = session.fromPartition(HOYOLAB_MAP_PARTITION);
+      let partitionCookies: ImportedHoyolabCookie[] = [];
+      try {
+        const existing = await ses.cookies.get({ url: 'https://act.hoyolab.com/ys/app/interactive-map/' });
+        partitionCookies = sanitizeHoyolabSessionCookies(existing);
+      } catch { /* 쿠키를 읽지 못하면 확장 세션을 그대로 적용한다. */ }
+      const sameSession = partitionCookies.length > 0
+        && hoyolabAuthCookieFingerprint(partitionCookies) === hash;
+      if (!force && partitionCookies.length > 0) {
+        // 계정 ID(ltuid/account_id)만 같다고 세션을 재사용하면, ltoken만 만료·교체된
+        // 경우 account_id 쿠키가 남아 있어도 페이지는 로그아웃 상태가 된다. 그러면
+        // 수집/핀 같은 쓰기가 서버 계정이 아니라 로컬 브라우저 세션에만 머문다.
+        // 쿠키 값이 달라도 파티션의 페이지·서버 세션이 같은 계정으로 살아 있으면
+        // 사이트가 스스로 갱신한 최신 토큰을 덮어쓰지 않고 그대로 쓴다.
         try {
           const current = await checkHoyolabMapAccount();
-          if (current.ok && current.account && account && current.account === account) {
-            hoyolabImportedCookieHash = hash;
-            hoyolabImportedAccount = account;
-            hoyolabMapAccount = account;
+          if (current.ok && current.account && (!account || current.account === account)) {
+            hoyolabMapAccount = current.account;
             const status = sync.status;
-            hoyolabMapAccountName = account && status.account === account ? status.account_name : null;
+            hoyolabMapAccountName = current.name
+              ?? (current.account && status.account === current.account ? status.account_name : null);
             hoyolabMapSessionSource = 'extension';
             hoyolabMapLastError = null;
-            log(db, 'info', 'hoyolab-map', `확장 계정 세션 유지 account=${account} reason=${reason} (페이지 재로드 없음)`);
+            log(db, 'info', 'hoyolab-map', `확장 계정 세션 유지 account=${current.account} reason=${reason} (페이지·서버 세션 확인)`);
             broadcastHoyolabMapState(true);
-            return { ok: true, skipped: true, cookies: cookies.length, account };
+            return { ok: true, skipped: true, cookies: cookies.length, account: current.account };
           }
-        } catch { /* 확인 실패 시 쿠키를 적용하고 한 번 새로고침한다. */ }
+          if (sameSession && hash === hoyolabImportedCookieHash) {
+            // 이미 같은 쿠키를 적용하고 새로고침했는데도 로그인되지 않았다면
+            // 새로고침을 반복하지 않고 브라우저 쪽 로그인 상태를 확인하게 한다.
+            const error = current.error ?? 'HoYoLAB 지도 창 세션이 유효하지 않습니다. 브라우저 확장의 HoYoLAB 로그인을 확인해 주세요.';
+            hoyolabMapAccount = null;
+            hoyolabMapAccountName = null;
+            hoyolabMapSessionSource = null;
+            hoyolabMapLastError = error;
+            log(db, 'warn', 'hoyolab-map', `확장 계정 세션 무효(${reason}): ${error.slice(0, 200)}`);
+            broadcastHoyolabMapState(true);
+            return { ok: false, error };
+          }
+        } catch { /* 확인 실패 시 아래에서 쿠키를 한 번 적용하고 새로고침한다. */ }
       }
-      const ses = session.fromPartition(HOYOLAB_MAP_PARTITION);
       try {
         const existing = await ses.cookies.get({ url: 'https://act.hoyolab.com/ys/app/interactive-map/' });
         for (const cookie of existing) {
@@ -3145,12 +3159,13 @@ async function importHoyolabSessionFromExtension(
       if (!applied) return { ok: false, error: 'HoYoLAB 세션 쿠키를 적용하지 못했습니다.' };
       try { await ses.cookies.flushStore(); } catch { /* ignore */ }
       hoyolabImportedCookieHash = hash;
-      hoyolabImportedAccount = account;
-      hoyolabMapAccount = account;
-      const status = sync.status;
-      hoyolabMapAccountName = account && status.account === account ? status.account_name : null;
+      // 페이지가 실제로 새 세션으로 로그인했는지는 새로고침 뒤에 확인한다.
+      // 여기서 account를 바로 확정하면 페이지가 게스트인데도 로그인으로 표시된다.
+      hoyolabMapAccount = null;
+      hoyolabMapAccountName = null;
       hoyolabMapSessionSource = 'extension';
-      log(db, 'info', 'hoyolab-map', `확장 계정 세션 적용 account=${account ?? '-'} cookies=${applied} reason=${reason}`);
+      hoyolabMapLastError = null;
+      log(db, 'info', 'hoyolab-map', `확장 계정 세션 적용 account=${account ?? '-'} cookies=${applied} reason=${reason} (페이지 확인 대기)`);
       broadcastHoyolabMapState(true);
       if (!win.isDestroyed() && !win.webContents.isDestroyed()) {
         win.webContents.reload();
@@ -3173,6 +3188,11 @@ async function refreshHoyolabMapAccount(source: 'extension' | 'manual'): Promise
   const result = await checkHoyolabMapAccount();
   if (!result.ok || !result.account) {
     if (source === 'extension' && !/아직 로드 중/.test(result.error ?? '')) {
+      // 새 쿠키를 넣었는데도 페이지가 로그인되지 않았다. 확장 계정을 로그인된
+      // 것으로 표시하지 않고, 원인(만료/권한)을 상태에 남긴다.
+      hoyolabMapAccount = null;
+      hoyolabMapAccountName = null;
+      hoyolabMapSessionSource = null;
       hoyolabMapLastError = typeof result.error === 'string' ? result.error : '지도 창 로그인 확인 실패';
       broadcastHoyolabMapState(true);
     }
@@ -3452,6 +3472,7 @@ function createHoyolabMapWindow(): BrowserWindow | null {
   hoyolabMapDestroying = false;
   hoyolabMapBridgeReady = false;
   hoyolabMapPageReady = false;
+  hoyolabMapPageLoadedAt = 0;
   hoyolabMapMarkerHidden = false;
   hoyolabMapLastSent = null;
   hoyolabMapLastError = null;
@@ -3464,7 +3485,6 @@ function createHoyolabMapWindow(): BrowserWindow | null {
   hoyolabMapRetryAt = 0;
   hoyolabMapInteraction = false;
   hoyolabImportedCookieHash = '';
-  hoyolabImportedAccount = null;
   hoyolabMapAccount = null;
   hoyolabMapAccountName = null;
   hoyolabMapSessionSource = null;
@@ -3508,9 +3528,17 @@ function createHoyolabMapWindow(): BrowserWindow | null {
   win.webContents.on('did-finish-load', () => {
     hoyolabMapBridgeReady = false;
     hoyolabMapPageReady = false;
+    hoyolabMapPageLoadedAt = Date.now();
     hoyolabMapLastError = null;
     resetHoyolabMapAreas();
     broadcastHoyolabMapState(true);
+    // 위치 추적이 아직 시작되지 않았어도(조작 모드/캡처 중지 직후) 페이지
+    // 브리지의 패널 비율·접기 같은 UI 보정이 적용되게 한다.
+    setTimeout(() => {
+      const current = hoyolabMapWin;
+      if (!current || current.isDestroyed() || current.webContents.isDestroyed() || current.webContents.isLoading()) return;
+      void ensureHoyolabPageBridge().catch(() => {});
+    }, 800);
     if (hoyolabMapReloadAfterLoad && !shuttingDown) {
       // 확장 쿠키가 페이지 로드 중에 들어온 경우, 로그인 상태로 다시 읽는다.
       hoyolabMapReloadAfterLoad = false;
@@ -3522,6 +3550,7 @@ function createHoyolabMapWindow(): BrowserWindow | null {
   });
   win.webContents.on('did-fail-load', (_e, code, desc, url) => {
     hoyolabMapPageReady = false;
+    hoyolabMapPageLoadedAt = 0;
     hoyolabMapLastError = `페이지 로드 실패(${code}): ${desc}`;
     log(db, 'warn', 'hoyolab-map', `${hoyolabMapLastError} ${String(url).slice(0, 160)}`);
     broadcastHoyolabMapState(true);
@@ -3558,6 +3587,7 @@ function createHoyolabMapWindow(): BrowserWindow | null {
     clearHoyolabMapSizePreview();
     hoyolabMapBridgeReady = false;
     hoyolabMapPageReady = false;
+    hoyolabMapPageLoadedAt = 0;
     hoyolabMapMarkerHidden = false;
     hoyolabMapLastSent = null;
     hoyolabMapLastTargetAt = 0;
@@ -3566,7 +3596,6 @@ function createHoyolabMapWindow(): BrowserWindow | null {
     hoyolabMapLastFloor = null;
     resetHoyolabMapAreas();
     hoyolabImportedCookieHash = '';
-    hoyolabImportedAccount = null;
     hoyolabMapAccount = null;
     hoyolabMapAccountName = null;
     hoyolabMapSessionSource = null;
@@ -3622,6 +3651,7 @@ function destroyHoyolabMapWindow(reason: string, disableSetting = false): void {
   }
   hoyolabMapBridgeReady = false;
   hoyolabMapPageReady = false;
+  hoyolabMapPageLoadedAt = 0;
   hoyolabMapMarkerHidden = false;
   hoyolabMapLastSent = null;
   hoyolabMapLastTargetAt = 0;
@@ -3631,7 +3661,6 @@ function destroyHoyolabMapWindow(reason: string, disableSetting = false): void {
   resetHoyolabMapAreas();
   hoyolabMapLastError = null;
   hoyolabImportedCookieHash = '';
-  hoyolabImportedAccount = null;
   hoyolabMapAccount = null;
   hoyolabMapAccountName = null;
   hoyolabMapSessionSource = null;
@@ -4015,21 +4044,56 @@ async function checkHoyolabMapAccount(): Promise<{ ok: boolean; account?: string
   try {
     // 지도 페이지 Vuex가 알고 있는 로그인 계정을 먼저 쓴다. 지도 API의 user/info는
     // 계정에 따라 빈 응답을 주므로, 실제 페이지 로그인 상태와 다를 수 있다.
-    const pageUser = await wc.executeJavaScript(`(() => {
+    const readPageUser = () => wc.executeJavaScript(`(() => {
       try {
         const root = document.querySelector('#root') && document.querySelector('#root').__vue__;
         const state = root && root.$store && root.$store.state;
         const user = state && (state.userInfo || state.user);
-        if (!user) return null;
-        if (user.loginStatus !== undefined && Number(user.loginStatus) === 0) return null;
+        if (!user) return { pending: true };
+        if (user.loginStatus === null || user.loginStatus === undefined) return { pending: true };
+        if (Number(user.loginStatus) === 0) return null;
         const raw = user.uid ?? user.account_id ?? user.id;
         if (raw === undefined || raw === null || String(raw) === '0' || String(raw) === '') return null;
         return { ok: true, account: String(raw), name: typeof user.nickname === 'string' ? user.nickname : null };
       } catch (error) {
         return null;
       }
-    })()`, true) as { ok?: unknown; account?: unknown; name?: unknown } | null;
+    })()`, true) as Promise<{ ok?: unknown; account?: unknown; name?: unknown; pending?: unknown } | null>;
+    let pageUser = await readPageUser();
+    if (pageUser && pageUser.pending === true) {
+      // 페이지가 막 로드되어 로그인 SDK가 아직 상태를 확정하지 않았을 수 있다.
+      // 이 상태를 '로그아웃'으로 오인해 쿠키를 덮어쓰지 않도록 잠깐 기다린다.
+      const deadline = Date.now() + 2500;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        if (wc.isDestroyed()) return { ok: false, error: 'HoYoLAB 지도 창이 닫혔습니다.' };
+        pageUser = await readPageUser();
+        if (!pageUser || pageUser.pending !== true) break;
+      }
+    }
+    if (pageUser && pageUser.pending === true) {
+      return { ok: false, error: 'HoYoLAB 로그인 상태 확인 중입니다. 잠시 후 다시 확인해 주세요.' };
+    }
     if (pageUser && pageUser.ok === true && typeof pageUser.account === 'string' && pageUser.account) {
+      // Vuex userInfo는 페이지가 마지막으로 확인한 값이라, ltoken만 만료된 경우
+      // 로그인된 것처럼 남아 있을 수 있다. 쿠키를 사용하는 가벼운 인증 API로
+      // 실제 서버 세션이 살아 있는지 확인한다(-2004 = 로그인 필요).
+      const sessionProbe = await wc.executeJavaScript(`(async () => {
+        try {
+          const res = await fetch('https://sg-public-api.hoyolab.com/common/map_user/ys_obc/v1/map/spot_kind/get_spot_kinds?map_id=2&app_sn=ys_obc&lang=ko-kr&ts=' + Date.now(), { credentials: 'include', cache: 'no-store' });
+          const json = await res.json();
+          return { retcode: Number(json && json.retcode), message: typeof json?.message === 'string' ? json.message : null };
+        } catch (error) {
+          return { error: String(error) };
+        }
+      })()`, true) as { retcode?: unknown; message?: unknown; error?: unknown } | null;
+      if (sessionProbe && Number(sessionProbe.retcode) === -2004) {
+        return { ok: false, retcode: -2004, error: 'HoYoLAB 지도 창 세션이 만료되었습니다. 브라우저 확장의 HoYoLAB 로그인을 확인한 뒤 다시 시도해 주세요.' };
+      }
+      if (sessionProbe && typeof sessionProbe.error === 'string') {
+        // 네트워크 오류만으로 페이지 로그인 상태를 뒤집지는 않는다.
+        return { ok: true, account: pageUser.account, name: typeof pageUser.name === 'string' ? pageUser.name : null };
+      }
       return { ok: true, account: pageUser.account, name: typeof pageUser.name === 'string' ? pageUser.name : null };
     }
     const result = await wc.executeJavaScript(`(async () => {
