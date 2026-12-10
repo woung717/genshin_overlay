@@ -23,7 +23,7 @@ from map_icons import MapIconDetector
 from matcher import AtlasMatcher
 from motion_gate import MotionGate, same_map_view
 from frame_gate import FrameGate
-from minimap_tracker import POST_CLOSE_GRACE_SECONDS, MinimapScaleChecker, MinimapTracker, match_close_terrain, minimap_circle
+from minimap_tracker import POST_CLOSE_GRACE_SECONDS, MinimapScaleChecker, MinimapTracker, match_close_terrain, minimap_circle, tracking_mask
 from minimap_calibrator import MinimapCalibrator
 from minimap_place_cache import (
     TRACK_MIN_ATLAS_PX,
@@ -225,6 +225,13 @@ class Engine:
         self._minimap_sig = None
         self._minimap_live = False
         self._minimap_resume_at = 0.0
+        # 지도창 모드에서 5초마다 미니맵 지형을 atlas 지도 이미지와 대조해
+        # 누적 위치 오차를 절대 위치로 보정한다.
+        self._minimap_self_check_enabled = False
+        self._minimap_self_check_interval = 5.0
+        self._minimap_self_check_next_at = 0.0
+        self._minimap_self_check_id = 0
+        self._minimap_self_check_last: dict | None = None
         self._minimap_open_hold_logged = False
         # 지도 닫힘 직후 옛 앵커 검증. 지도 열기 직전 프레임을 보관했다가 첫
         # 안정 월드 프레임과 비교한다. 다르면 텔레포트로 보고 lost 처리한다.
@@ -303,6 +310,7 @@ class Engine:
         self._minimap_anchor = None
         self._minimap_anchor_known = False
         self._minimap_anchor_track_valid = False
+        self._minimap_self_check_next_at = 0.0
         # atlas/인덱스가 바뀌면 키프레임의 atlas 좌표도 다른 기준이다.
         self.minimap_places.clear("configure")
         self.minimap_places_store = None
@@ -610,6 +618,148 @@ class Engine:
         if not (math.isfinite(x) and math.isfinite(y) and scale > 0):
             return None
         return x, y
+
+    def _maybe_minimap_self_check(self, mm, packet, capture_width):
+        """5초마다 미니맵 지형을 atlas 지도 이미지와 대조해 위치를 보정한다.
+
+        지도창이 열려 있을 때만 켜진다. 미니맵 크롭과 atlas 특징점 인덱스의
+        국소 매칭이 충분히 일치하고 이동량이 한 미니맵 반경 안일 때만 적용해,
+        비슷한 지형으로 튀는 오매칭을 막는다. 성공하면 엔진의 추적 기준을
+        새 절대 위치로 재기준화하고 같은 패킷에 resync를 실어 앱에 알린다.
+        """
+        if not self._minimap_self_check_enabled or self.map_open:
+            return
+        if self._suspended or not mm.get("visible") or mm.get("lost") or mm.get("warmup"):
+            return
+        if self._minimap_place_waiting_ack or self._minimap_close_pending:
+            return
+        anchor = self._minimap_anchor
+        if not anchor or not self._minimap_anchor_track_valid or self.matcher is None:
+            return
+        if anchor.get("source") == "manual":
+            return
+        if anchor.get("floor_id") is not None:
+            # atlas 전체 지도는 지상 기준이다. 층 지도는 큰 지도 보정에 맡긴다.
+            return
+        now = time.monotonic()
+        if now < self._minimap_self_check_next_at:
+            return
+        self._minimap_self_check_next_at = now + max(2.0, float(self._minimap_self_check_interval))
+        message = packet.get("minimap") or {}
+        if message.get("calibration") or message.get("correction") or message.get("close_verify"):
+            return
+        expected = self._minimap_anchor_player()
+        gray = getattr(self.minimap, "last_gray", None)
+        if expected is None or gray is None:
+            return
+        try:
+            anchor_scale = float(anchor["scale"])
+            raw_map_id = anchor.get("map_id") or self._minimap_map_id
+            if not isinstance(raw_map_id, int) or isinstance(raw_map_id, bool) or raw_map_id <= 0:
+                return
+            map_id = int(raw_map_id)
+            floor_id = anchor.get("floor_id")
+            if not math.isfinite(anchor_scale) or anchor_scale <= 0:
+                return
+            size = int(min(gray.shape[:2]))
+            size -= size % 2
+            if size < 80:
+                return
+            crop = gray[:size, :size]
+            radius = size // 2
+            player_center = None
+            center = getattr(self.minimap, "center", None)
+            origin = getattr(self.minimap, "last_crop_origin", None)
+            if center and origin:
+                px, py = float(center[0]) - float(origin[0]), float(center[1]) - float(origin[1])
+                if 0 <= px < size and 0 <= py < size:
+                    player_center = (px, py)
+            search_radius = max(80.0, radius * anchor_scale * 1.2)
+            result = self.matcher.localize_minimap(
+                crop,
+                expected=expected,
+                expected_scale=anchor_scale,
+                mask=tracking_mask(radius, player_center),
+                search_radius=search_radius,
+                min_inliers=10,
+                max_scale_error=0.18,
+            )
+        except Exception as exc:
+            log(f"minimap self check failed error={type(exc).__name__}: {exc}")
+            return
+        if result is None and not self._minimap_place_manual:
+            # atlas 인덱스는 넓은 지도에 비해 성글 수 있다. 최근 경로에서
+            # 저장한 미니맵 키프레임이 있으면 그 절대 위치를 보조로 쓴다.
+            try:
+                place = self.minimap_places.match(
+                    crop,
+                    map_id=map_id,
+                    floor_id=None,
+                    capture_width=float(capture_width),
+                )
+            except Exception:
+                place = None
+            if place is not None:
+                px, py = float(place["x"]), float(place["y"])
+                pscale = float(place["scale"])
+                shift = (px - expected[0], py - expected[1])
+                if (math.hypot(*shift) <= search_radius
+                        and abs(pscale / anchor_scale - 1.0) <= 0.20):
+                    result = {
+                        "x": px, "y": py, "scale": pscale, "shift": shift,
+                        "inliers": int(place.get("inliers") or 0),
+                        "score": float(place.get("score") or 0),
+                        "rotation": float(place.get("rotation") or 0),
+                    }
+        if result is None:
+            return
+        shift = result["shift"]
+        max_shift = max(40.0, radius * anchor_scale * 0.9)
+        shift_length = math.hypot(float(shift[0]), float(shift[1]))
+        if shift_length > max_shift or shift_length < 1.5:
+            # 1.5 atlas px 미만은 지도 중심에서 보이지 않는 흔들림이라
+            # 추적 기준만 불필요하게 재설정하지 않는다.
+            return
+        old_x, old_y = expected
+        self._minimap_anchor.update({
+            "x": float(result["x"]),
+            "y": float(result["y"]),
+            "dx": 0.0,
+            "dy": 0.0,
+            "session": int(self.minimap.session),
+        })
+        self._minimap_anchor_track_valid = True
+        self.minimap.rebase_after_correction(crop)
+        self._minimap_self_check_id += 1
+        resync = {
+            "id": int(self._minimap_self_check_id),
+            "session": int(self.minimap.session),
+            "map_id": int(map_id),
+            "floor_id": floor_id if isinstance(floor_id, int) and floor_id > 0 else None,
+            "x": float(result["x"]),
+            "y": float(result["y"]),
+            "scale": float(result["scale"]),
+            "shift": [float(shift[0]), float(shift[1])],
+            "inliers": int(result["inliers"]),
+            "score": float(result["score"]),
+            "captured_at": packet.get("captured_at"),
+        }
+        if resync["captured_at"] is None:
+            resync.pop("captured_at")
+        message["dx"] = 0.0
+        message["dy"] = 0.0
+        message["reason"] = "지도 이미지 위치 보정"
+        message["resync"] = resync
+        packet["minimap"] = message
+        self._minimap_self_check_last = resync
+        log(
+            "minimap self check applied "
+            f"map={map_id} floor={floor_id or '-'} "
+            f"shift={float(shift[0]):.1f},{float(shift[1]):.1f} "
+            f"inliers={result['inliers']} score={float(result['score']):.2f} "
+            f"anchor={old_x:.1f},{old_y:.1f}->{result['x']:.1f},{result['y']:.1f} "
+            f"scale={result['scale']:.3f}"
+        )
 
     def _arm_minimap_place_after_failure(self, delay: float = MINIMAP_PLACE_AFTER_CLOSE_FAILURE_SECONDS):
         """지도 닫힘/보정 실패로 앵커를 버린 직후 캐시 조회를 예약한다.
@@ -1198,6 +1348,22 @@ class Engine:
             await self.work(self._clear_minimap_places, "manual")
             await self.send(socket, self.status_message(self.status, self.status_detail))
             return
+        if kind == "app.minimap_self_check":
+            enabled = cmd.get("enabled")
+            if not isinstance(enabled, bool):
+                raise ValueError("minimap self check enabled required")
+            interval = cmd.get("interval_s", 5.0)
+            if (not isinstance(interval, (int, float)) or isinstance(interval, bool)
+                    or not math.isfinite(float(interval))):
+                raise ValueError("invalid minimap self check interval")
+            self._minimap_self_check_enabled = enabled
+            self._minimap_self_check_interval = min(60.0, max(2.0, float(interval)))
+            self._minimap_self_check_next_at = 0.0
+            log(
+                f"minimap self check {'enabled' if enabled else 'disabled'} "
+                f"interval={self._minimap_self_check_interval:.1f}s"
+            )
+            return
         if kind == "app.minimap_anchor":
             anchored = cmd.get("anchored")
             if not isinstance(anchored, bool):
@@ -1662,6 +1828,9 @@ class Engine:
                         f"inliers={result.get('inliers', '-')} trigger={trigger}"
                         + (f" reason={result.get('reason')}" if result.get("reason") else "")
                     )
+            # 지도창 모드: 미니맵 지형을 atlas 지도 이미지와 5초마다 대조해
+            # 누적된 절대 위치 오차를 보정한다.
+            self._maybe_minimap_self_check(mm, packet, w)
             # 정상 추적 중에는 방문 경로를 따라 키프레임을 쌓는다. 앵커·배율이
             # 검증된 경우에만 쓰고, lost/보정 직후에는 건너뛴다.
             self._maybe_add_minimap_place_from_tracking(
@@ -1854,6 +2023,8 @@ class Engine:
             key = json.dumps(window, sort_keys=True)
             # 복귀 첫 창 메시지는 키가 최소화 전과 같아도 반드시 보낸다.
             # 앱이 '최소화됨' 상태에 머물다 오버레이를 늦게 다시 켜지 않게 한다.
+            # 좌표가 바뀌면 key가 달라져 다음 프레임(월드 추적 중 20fps)에 바로
+            # 보내고, 변하지 않으면 4Hz keepalive만 보낸다.
             if resume or key != self._last_window or time.monotonic() - self._last_window_at >= .25:
                 self._last_window, self._last_window_at = key, time.monotonic()
                 await self.broadcast(window)
@@ -1997,8 +2168,8 @@ class Engine:
             # 정지 프레임 게이트가 실제 detect/motion 비용을 생략한다.
             return 1 / max(1, float(self.config.get("fps", 10)))
         if self._minimap_live:
-            # 미니맵 이동 추적은 20fps로 올려 following 지연을 줄인다. 특징점
-            # 재사용 + 작은 LK 창으로 프레임당 비용을 낮춘다.
+            # 미니맵 이동 추적은 20fps로 유지한다. 5초 주기 atlas 위치 보정이
+            # 누적 오차를 다시 잡아 주므로 30fps까지 올릴 필요가 없다.
             return .05
         if (self.source == "window" and getattr(self.detector, "has_lock", False)
                 and time.monotonic() - self._active_at >= 2.0):

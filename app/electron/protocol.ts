@@ -29,6 +29,7 @@ export const ENGINE_COMMAND_TYPES = [
   'app.set_layer',
   'app.minimap_anchor',
   'app.minimap_place_clear',
+  'app.minimap_self_check',
   'app.invalidate_view',
   'app.select_window',
   'app.list_windows',
@@ -241,6 +242,30 @@ export interface MinimapMessage {
   correction?: MinimapCorrectionMessage;
   /** 지도 닫힘 직후 옛 앵커가 현재 지형과 맞는지 확인한 결과(1회성). */
   close_verify?: MinimapCloseVerificationMessage;
+  /** 미니맵과 atlas 지도 이미지를 주기적으로 대조해 절대 위치를 보정한 결과(1회성). */
+  resync?: MinimapResyncMessage;
+}
+
+/**
+ * 미니맵 지형을 atlas/지도 이미지와 대조해 구한 절대 위치. 엔진은 이 보정을
+ * 적용한 직후 추적 dx·dy를 0으로 재기준화하므로, 앱도 같은 패킷의 dx·dy(0)와
+ * 함께 anchor를 교체해야 한다.
+ */
+export interface MinimapResyncMessage {
+  id: number;
+  session: number;
+  map_id: number;
+  floor_id: number | null;
+  /** 미니맵 크롭 중심의 atlas 좌표. */
+  x: number;
+  y: number;
+  /** atlas px / 현재 capture px. */
+  scale: number;
+  /** 보정 전 예상 위치에서 이동한 atlas px. */
+  shift: [number, number];
+  inliers: number;
+  score: number;
+  captured_at?: number;
 }
 
 export interface StatusMessage {
@@ -386,10 +411,12 @@ export interface SetMasksCommand { v: typeof PROTOCOL_VERSION; type: 'app.set_ma
 export interface SetMapIconsCommand { v: typeof PROTOCOL_VERSION; type: 'app.set_map_icons'; enabled: boolean }
 export interface SetLayerCommand { v: typeof PROTOCOL_VERSION; type: 'app.set_layer'; mode: 'auto' | 'surface' | 'floor'; map_id?: number | null; floor_id?: number | null }
 export interface MinimapPlaceClearCommand { v: typeof PROTOCOL_VERSION; type: 'app.minimap_place_clear' }
+export interface MinimapSelfCheckCommand { v: typeof PROTOCOL_VERSION; type: 'app.minimap_self_check'; enabled: boolean; interval_s?: number }
 
 export type EngineCommand =
   | {v:typeof PROTOCOL_VERSION;type:'app.invalidate_view'}
   | MinimapPlaceClearCommand
+  | MinimapSelfCheckCommand
   | StartCaptureCommand
   | StopCaptureCommand
   | SetMasksCommand
@@ -498,6 +525,19 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
         if (!Number.isSafeInteger(c.inliers) || Number(c.inliers) < 0) return fail('minimap correction inliers invalid');
         if (!isFiniteNumber(c.rotation) || !isFiniteNumber(c.score)) return fail('minimap correction metrics invalid');
         if (c.captured_at !== undefined && (!isFiniteNumber(c.captured_at) || Number(c.captured_at) <= 0)) return fail('minimap correction timestamp invalid');
+      }
+      if (m.resync !== undefined) {
+        const r = m.resync as Record<string, unknown> | null;
+        if (!r || typeof r !== 'object') return fail('minimap resync invalid');
+        if (!Number.isSafeInteger(r.id) || Number(r.id) <= 0) return fail('minimap resync id invalid');
+        if (!Number.isSafeInteger(r.session) || Number(r.session) < 0) return fail('minimap resync session invalid');
+        if (!Number.isSafeInteger(r.map_id) || Number(r.map_id) <= 0) return fail('minimap resync map invalid');
+        if (r.floor_id !== null && (!Number.isSafeInteger(r.floor_id) || Number(r.floor_id) <= 0)) return fail('minimap resync floor invalid');
+        if (!isFiniteNumber(r.x) || !isFiniteNumber(r.y)) return fail('minimap resync position invalid');
+        if (!isFiniteNumber(r.scale) || Number(r.scale) <= 0) return fail('minimap resync scale invalid');
+        if (!Array.isArray(r.shift) || r.shift.length !== 2 || !r.shift.every(isFiniteNumber)) return fail('minimap resync shift invalid');
+        if (!Number.isSafeInteger(r.inliers) || Number(r.inliers) < 0 || !isFiniteNumber(r.score)) return fail('minimap resync metrics invalid');
+        if (r.captured_at !== undefined && (!isFiniteNumber(r.captured_at) || Number(r.captured_at) <= 0)) return fail('minimap resync timestamp invalid');
       }
       if (m.close_verify !== undefined) {
         const c = m.close_verify as Record<string, unknown> | null;

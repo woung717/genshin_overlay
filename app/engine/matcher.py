@@ -74,6 +74,7 @@ def fit_pairs(src, dst, width, height, *, min_inliers=12, min_spread=.20):
     center = cv2.transform(np.float32([[[width / 2, height / 2]]]), a)[0, 0]
     return {"affine": a.ravel().tolist(), "zoom": 1 / s, "inliers": n,
             "ratio": n / len(src), "center_atlas": center.tolist(),
+            "rotation": math.degrees(math.atan2(float(a[1, 0]), float(a[0, 0]))),
             "spread": spread.tolist(), "error": float(np.median(error)),
             "_src": source, "_dst": target}
 
@@ -227,6 +228,80 @@ class AtlasMatcher:
         self.reanchor_count = 0
         self._epoch = 0
         self.reset()
+
+    def localize_minimap(
+        self,
+        gray,
+        *,
+        expected: tuple[float, float],
+        expected_scale: float,
+        mask=None,
+        search_radius: float = 200.0,
+        min_inliers: int = 18,
+        ratio_test: float = 0.75,
+        max_scale_error: float = 0.18,
+        min_spread: float = 0.08,
+    ):
+        """미니맵 크롭을 atlas 특징점 인덱스와 국소 매칭해 절대 위치를 구한다.
+
+        현재 추적 위치(expected) 주변의 atlas 특징점만 후보로 남겨, 지형이
+        비슷한 먼 장소로 튀는 오매칭을 막는다. 성공하면 미니맵 크롭 중심의
+        atlas 좌표와 측정 배율을 돌려준다.
+        """
+        if gray is None or getattr(gray, "size", 0) == 0 or self.surface_tree is None:
+            return None
+        if not all(math.isfinite(float(v)) for v in (*expected, expected_scale)) or expected_scale <= 0:
+            return None
+        keypoints, descriptors = self.sift.detectAndCompute(gray, mask)
+        if descriptors is None or len(keypoints) < 12:
+            return None
+        try:
+            pairs = self.surface_tree.knnMatch(descriptors, k=2)
+        except cv2.error:
+            return None
+        ex, ey = float(expected[0]), float(expected[1])
+        radius = max(24.0, float(search_radius))
+        src, dst = [], []
+        for pair in pairs:
+            if len(pair) != 2:
+                continue
+            first, second = pair
+            if first.distance >= ratio_test * second.distance:
+                continue
+            train_index = int(first.trainIdx)
+            if train_index < 0 or train_index >= len(self.map_pts):
+                continue
+            ax, ay = self.map_pts[train_index]
+            if math.hypot(float(ax) - ex, float(ay) - ey) > radius:
+                continue
+            query_index = int(first.queryIdx)
+            if query_index < 0 or query_index >= len(keypoints):
+                continue
+            src.append(keypoints[query_index].pt)
+            dst.append((float(ax), float(ay)))
+        if len(src) < max(10, int(min_inliers)):
+            return None
+        result = fit_pairs(
+            np.float32(src), np.float32(dst),
+            int(gray.shape[1]), int(gray.shape[0]),
+            min_inliers=min_inliers, min_spread=min_spread,
+        )
+        if result is None:
+            return None
+        scale = 1.0 / float(result["zoom"])
+        if not math.isfinite(scale) or scale <= 0:
+            return None
+        if abs(scale / float(expected_scale) - 1.0) > float(max_scale_error):
+            return None
+        cx, cy = (float(v) for v in result["center_atlas"])
+        shift = (cx - ex, cy - ey)
+        if math.hypot(*shift) > radius:
+            return None
+        return {
+            "x": cx, "y": cy, "scale": scale, "shift": shift,
+            "inliers": int(result["inliers"]), "score": float(result["ratio"]),
+            "rotation": float(result["rotation"]),
+        }
 
     def ensure_floor_index(self, epoch=None):
         """Load the floor index once, on first use or background warmup.
