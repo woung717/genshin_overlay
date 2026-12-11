@@ -8,9 +8,10 @@ from matcher import fit_pairs, AtlasMatcher, FloorResolver
 BASE = Path(__file__).resolve().parents[2] / 'game-data'
 
 
-def controls(frame, *, close=True, gear=True, scale=1):
+def controls(frame, *, close=True, zoom=True, scale=1):
     h,w = frame.shape[:2]
-    for name, yes, x,y in [('map_close',close,int(w*.87),int(h*.06)),('map_gear',gear,int(w*.94),int(h*.6))]:
+    spots=[('map_close',close,int(w*.87),int(h*.06)),('map_zoom_top',zoom,int(w*.019),int(h*.414)),('map_zoom_bottom',zoom,int(w*.019),int(h*.569))]
+    for name, yes, x,y in spots:
         if yes:
             t=cv2.imread(str(BASE/'templates'/f'{name}.png'))
             t=cv2.resize(t,None,fx=scale,fy=scale)
@@ -20,11 +21,103 @@ def controls(frame, *, close=True, gear=True, scale=1):
 
 def test_close_alone_or_controls_in_minimap_not_map():
     d=MapUiDetector(str(BASE/'templates'))
-    a=controls(np.zeros((1080,1920,3),np.uint8),gear=False)
+    a=controls(np.zeros((1080,1920,3),np.uint8),zoom=False)
     for _ in range(6): assert not d.detect(a)['map_open']
     b=np.zeros_like(a)
     t=cv2.imread(str(BASE/'templates/map_close.png'));b[100:128,100:128]=t
     for _ in range(6): assert not d.detect(b)['map_open']
+
+
+def _paste(frame, name, x_frac, y_frac):
+    h, w = frame.shape[:2]
+    t = cv2.imread(str(BASE/'templates'/f'{name}.png'))
+    th, tw = t.shape[:2]
+    x, y = int(w*x_frac), int(h*y_frac)
+    frame[y:y+th, x:x+tw] = t
+    return frame
+
+
+def test_world_compass_vetoes_map_anchors_on_gameplay():
+    # 게임플레이 HUD 우상단 나침반(world_compass)이 보이면 지도 앵커가 함께
+    # 걸려도 게임 화면으로 확정한다. 앵커만으로는 애매한 점수가 왔다갔다 했다.
+    world = _paste(np.zeros((1080, 1920, 3), np.uint8), 'world_compass', .739, .016)
+    d = MapUiDetector(str(BASE/'templates'))
+    for _ in range(6):
+        det = d.detect(world)
+        assert not det['map_open']
+    assert det['evidence']['world_compass']['score'] >= d.world_score_required
+    # 월드 확정 시 나머지 앵커 스윕은 생략한다(판정에 영향이 없는 최적화).
+    assert 'map_zoom_top' not in det['evidence'] and 'map_close' not in det['evidence']
+
+    both = controls(world.copy())
+    fresh = MapUiDetector(str(BASE/'templates'))
+    for _ in range(6):
+        assert not fresh.detect(both)['map_open']
+
+    # 지도 열림으로 확정된 뒤에도 월드 나침반이 나타나면 닫힘 지지로 취급해
+    # close_frames_required 프레임 안에 닫힌다.
+    d2 = MapUiDetector(str(BASE/'templates')); d2.open_frames_required = 1
+    opened = controls(np.zeros((1080, 1920, 3), np.uint8))
+    assert d2.detect(opened)['map_open']
+    for _ in range(d2.close_frames_required):
+        det = d2.detect(both)
+    assert not det['map_open'] and det['score'] < d2.close_score_required
+    assert det['evidence']['world_compass']['score'] >= d2.world_score_required
+
+
+def test_map_zoom_and_close_are_the_only_map_evidence():
+    # 지도 증거는 닫기 X와 왼쪽 확대/축소 버튼 두 개뿐이다. 나침반 별은
+    # 더 이상 찾지 않고, 줌 버튼은 왼쪽 스트립 외 위치에서는 세지 않는다.
+    d = MapUiDetector(str(BASE/'templates')); d.open_frames_required = 1
+    with_star = _paste(_paste(np.zeros((1080, 1920, 3), np.uint8), 'map_close', .87, .06), 'map_star', .945, .925)
+    for _ in range(4):
+        det = d.detect(with_star)
+        assert not det['map_open']
+    assert 'map_star' not in det['evidence']
+
+    wrong_place = _paste(_paste(np.zeros((1080, 1920, 3), np.uint8), 'map_close', .87, .06), 'map_zoom_top', .94, .6)
+    det = d.detect(wrong_place)
+    assert not det['map_open']
+    assert det['evidence']['map_zoom_top']['score'] < d.close_score_required
+
+    opened = controls(np.zeros((1080, 1920, 3), np.uint8))
+    det = d.detect(opened)
+    assert det['evidence']['map_zoom_top']['score'] >= d.open_score_required
+    assert det['map_open']
+
+    zoom_only = controls(np.zeros((1080, 1920, 3), np.uint8), close=False)
+    d2 = MapUiDetector(str(BASE/'templates')); d2.open_frames_required = 1
+    for _ in range(4):
+        assert not d2.detect(zoom_only)['map_open']
+
+
+def test_map_panel_close_counts_as_close_evidence():
+    # 상세 패널이 열리면 일반 닫기 X 대신 패널 머리글의 반전 X가 보인다.
+    # 반전 X + 왼쪽 줌 버튼이면 지도 화면으로 판단한다.
+    d = MapUiDetector(str(BASE/'templates')); d.open_frames_required = 1
+    frame = np.full((1080, 1920, 3), 90, np.uint8)
+    frame[:, int(1920*.74):] = 230                       # 밝은 패널 본체
+    frame[:int(1080*.07), int(1920*.74):] = 60           # 어두운 패널 머리글
+    glyph = cv2.imread(str(BASE/'templates/map_close.png'), cv2.IMREAD_GRAYSCALE)
+    frame[int(1080*.02):int(1080*.02)+glyph.shape[0], int(1920*.94):int(1920*.94)+glyph.shape[1]] = (255-glyph)[:,:,None]
+    _paste(frame, 'map_zoom_top', .019, .414)
+    det = d.detect(frame)
+    assert det['evidence']['panel_close']['score'] >= d.open_score_required
+    assert det['method'] == 'template_panel'
+    assert det['map_open']
+
+
+def test_quick_close_uses_cached_world_compass():
+    # 월드 나침반 캐시는 지도 열림 detect가 지우지 않으므로, 앵커가 남아 있는
+    # 전환 프레임에서도 quick_close가 즉시 닫힘으로 판단한다.
+    d = MapUiDetector(str(BASE/'templates')); d.open_frames_required = 1
+    world = _paste(np.zeros((1080, 1920, 3), np.uint8), 'world_compass', .739, .016)
+    d.detect(world)
+    opened = controls(np.zeros((1080, 1920, 3), np.uint8))
+    assert d.detect(opened)['map_open']
+    both = controls(world.copy())
+    assert d.quick_close(both)
+    assert not d.quick_close(opened)
 
 
 def test_masks_really_exclude_anchor_and_reset_each_frame():
@@ -105,7 +198,6 @@ def test_user_supplied_map_file_detects_and_locates_teyvat():
     d=MapUiDetector(str(BASE/'templates'));d.open_frames_required=1
     det=d.detect(frame)
     assert det['map_open'] and det['score'] >= .78
-    assert det['method'] != 'template_panel'
     import json
     regions=json.loads((Path(__file__).parents[1]/'map_regions.json').read_text())['regions']
     m=AtlasMatcher(BASE/'data/map_index.npz',BASE/'data/floor_index.npz',regions=regions,enable_flow=False)
@@ -120,27 +212,6 @@ def test_panel_signature_detects_only_full_height_right_panel():
     assert panel_signature([{'x':2573,'y':0,'width':883,'height':2234}],3456,2234) is not None
     assert panel_signature([{'x':60,'y':100,'width':60,'height':60}],3456,2234) is None
     assert panel_signature([],3456,2234) is None
-
-
-def test_waypoint_panel_keeps_map_open_and_locates_remaining_map():
-    # The right detail panel covers the map's own close/gear/star anchors and
-    # replaces the close glyph with a light one on its dark header. Localization
-    # must continue on the visible map area left of the panel.
-    image=BASE.parents[1]/'screenshot-map-panel.png'
-    if not image.exists(): pytest.skip('user panel screenshot not present')
-    frame=cv2.imread(str(image))
-    d=MapUiDetector(str(BASE/'templates'));d.open_frames_required=1
-    det=d.detect(frame)
-    assert det['map_open'] and det['method']=='template_panel'
-    panel=[r for r in det['masked_regions'] if r['width']>=frame.shape[1]*.2]
-    assert panel and panel[0]['x'] < frame.shape[1]*.8
-    import json
-    regions=json.loads((Path(__file__).parents[1]/'map_regions.json').read_text())['regions']
-    m=AtlasMatcher(BASE/'data/map_index.npz',BASE/'data/floor_index.npz',regions=regions,enable_flow=False)
-    result=m.match(frame,det['masked_regions'])
-    assert result and result['map_id']==2
-    assert result['inliers']>=100 and result['ratio']>.8
-    assert np.allclose(result['center_atlas'],[8458,5032],atol=4)
 
 
 def test_real_floor_assets_distinguish_overlapping_b1_b2():

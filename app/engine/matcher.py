@@ -43,8 +43,14 @@ def load_index(path):
     return stamp, pts, des
 
 
-def train(des):
-    flann = cv2.FlannBasedMatcher(dict(algorithm=1, trees=4), dict(checks=64))
+def train(des, checks=16):
+    # checks=64 대비 knnMatch가 지배 비용(전역 매칭 중앙값 133→69ms)인데,
+    # 2026-12-08 녹화 표본 7프레임에서 pose 중심은 동일하고 인라이어는
+    # 10~15%만 줄었다(게이트 12개 대비 수백 개). 같은 위치의 두 번째
+    # 이웃을 더 자주 반환해 비율 테스트가 거르는 구조라 오pose보다
+    # 미매칭 쪽으로 실패한다. FloorResolver 참조 트리만 Ambiguity 판정
+    # 정밀도를 위해 64를 유지한다.
+    flann = cv2.FlannBasedMatcher(dict(algorithm=1, trees=4), dict(checks=checks))
     flann.add([np.ascontiguousarray(des, dtype=np.float32)])
     flann.train()
     return flann
@@ -145,7 +151,7 @@ class FloorResolver:
                 x0, y0, x1, y1 = floor["rect"]
                 pts = np.float32([[x0 + k.pt[0] * (x1 - x0) / img.shape[1],
                                    y0 + k.pt[1] * (y1 - y0) / img.shape[0]] for k in kp])
-                result = (pts, train(des))
+                result = (pts, train(des, checks=64))
                 nbytes = self._estimate_bytes(pts, des)
         self._store(fid, result, nbytes)
         return result

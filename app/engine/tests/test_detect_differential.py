@@ -38,7 +38,7 @@ requires = pytest.mark.skipif(
 
 W, H = 1920, 1080
 CLOSE_POS = (int(W * 0.87), int(H * 0.06))
-GEAR_POS = (int(W * 0.94), int(H * 0.6))
+ZOOM_TOP_POS = (int(W * 0.019), int(H * 0.414))
 
 
 def make_fixture() -> FixtureSource:
@@ -57,12 +57,12 @@ def _atlas_backdrop(fixture: FixtureSource, w: int, h: int, zoom: float, center)
 
 
 def _ui_scale_frame(fixture: FixtureSource, scale: float = 1.5) -> np.ndarray:
-    """게임 UI 배율 변경: close/gear 템플릿을 scale배 확대해 표준 위치에 배치.
+    """게임 UI 배율 변경: close/zoom 템플릿을 scale배 확대해 표준 위치에 배치.
 
     직전 잠금(1.0배)과 크기·위치가 달라 빠른 길이 실패하고 풀스윕으로 회복된다.
     """
     canvas = _atlas_backdrop(fixture, W, H, 3.0, [10400.0, 4780.0])
-    for tpl, pos in ((fixture.template_close, CLOSE_POS), (fixture.template_gear, GEAR_POS)):
+    for tpl, pos in ((fixture.template_close, CLOSE_POS), (fixture.template_zoom_top, ZOOM_TOP_POS)):
         if tpl is None:
             continue
         th, tw = tpl.shape[:2]
@@ -72,15 +72,15 @@ def _ui_scale_frame(fixture: FixtureSource, scale: float = 1.5) -> np.ndarray:
     return canvas
 
 
-def _gear_exclusions(fixture: FixtureSource) -> tuple:
-    """gear 앵커(하단 배치)를 덮는 사각형 1개 — 제외 영역 커버리지 경로 점검용.
+def _zoom_exclusions(fixture: FixtureSource) -> tuple:
+    """zoom 앵커(왼쪽 스트립)를 덮는 사각형 1개 — 제외 영역 커버리지 경로 점검용.
 
     사각형이 잠금 창(±4px)과 겹치므로 빠른 길도 건너뛰고, 커버리지 필터가
-    gear 후보를 무효화한다. exclusion 처리가 깨지면 이 케이스가 잡아낸다.
+    zoom 후보를 무효화한다. exclusion 처리가 깨지면 이 케이스가 잡아낸다.
     """
-    tpl = fixture.template_gear
+    tpl = fixture.template_zoom_top
     gw, gh = (tpl.shape[1], tpl.shape[0]) if tpl is not None else (44, 44)
-    gx, gy = GEAR_POS
+    gx, gy = ZOOM_TOP_POS
     return ({"x": gx - 10, "y": gy - 10, "width": gw + 20, "height": gh + 20},)
 
 
@@ -104,7 +104,7 @@ def build_cases(fixture: FixtureSource) -> list[dict]:
                                    (3.2, [9600.0, 4300.0]))]
     drag = np.roll(open_a, (0, 40), axis=(1, 0))
     uiscale = _ui_scale_frame(fixture, 1.5)
-    excl = _gear_exclusions(fixture)
+    excl = _zoom_exclusions(fixture)
 
     cases: list[dict] = []
 
@@ -134,7 +134,7 @@ def build_cases(fixture: FixtureSource) -> list[dict]:
     for i in range(1, 3):
         add(f"uiscale_{i:02d}", uiscale, note="UI 1.5배 확대 — 풀스윕 회복 경로")
     for i in range(1, 3):
-        add(f"excl_{i:02d}", open_a, excl, note="gear 앵커 제외 사각형 — 커버리지 경로")
+        add(f"excl_{i:02d}", open_a, excl, note="zoom 앵커 제외 사각형 — 커버리지 경로")
     return cases
 
 

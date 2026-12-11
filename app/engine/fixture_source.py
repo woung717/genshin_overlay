@@ -29,6 +29,8 @@ class FixtureSource:
             raise FileNotFoundError(f"fixture atlas 없는 경로: {atlas_path}")
         self.template_close = cv2.imread(f"{template_dir}/map_close.png", cv2.IMREAD_COLOR)
         self.template_gear = cv2.imread(f"{template_dir}/map_gear.png", cv2.IMREAD_COLOR)
+        self.template_zoom_top = cv2.imread(f"{template_dir}/map_zoom_top.png", cv2.IMREAD_COLOR)
+        self.template_zoom_bottom = cv2.imread(f"{template_dir}/map_zoom_bottom.png", cv2.IMREAD_COLOR)
         # 시뮬레이션 정확도 검정을 위한 사전 스냅샷 좌표
         self.snapshot_center = None
 
@@ -78,10 +80,16 @@ class FixtureSource:
             overlay = cv2.warpAffine(img, transform, (out_w, out_h))
             alpha = overlay[:, :, 3:4] / 255.0
             canvas = (overlay[:, :, :3] * alpha + canvas * float(entry.get("surface_dim", .4)) * (1 - alpha)).astype(np.uint8)
-        # 지도 UI 템플릿 배치
+        # 지도 UI 템플릿 배치. 탐지기 지도 증거는 닫기 X와 왼쪽 확대/축소
+        # 버튼이므로 둘 다 붙인다(톱니는 실제 지도에도 있지만 증거로는 쓰지
+        # 않는다).
         self._paste_template(canvas, self.template_close, (int(out_w * 0.87), int(out_h * 0.06)))
         if self.template_gear is not None:
             self._paste_template(canvas, self.template_gear, (int(out_w * 0.94), int(out_h * 0.6)))
+        if self.template_zoom_top is not None:
+            self._paste_template(canvas, self.template_zoom_top, (int(out_w * 0.019), int(out_h * 0.414)))
+        if self.template_zoom_bottom is not None:
+            self._paste_template(canvas, self.template_zoom_bottom, (int(out_w * 0.019), int(out_h * 0.569)))
         return canvas
 
     def _crop(self, x0: int, y0: int, w: int, h: int) -> np.ndarray:

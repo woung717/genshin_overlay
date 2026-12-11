@@ -43,7 +43,11 @@ class MapUiDetector:
     def __init__(self, template_dir):
         self.bases = {}
         self.loaded = {}
-        for name in ("map_close", "map_gear", "map_gear_pad", "map_star"):
+        # 지도 증거는 map_close(우상단 X, 상세 패널의 반전 X 포함)와 왼쪽
+        # 확대/축소 버튼(map_zoom_top/map_zoom_bottom)만 쓴다. world_compass는
+        # 게임플레이 HUD 전용 아이콘(우상단 포켓 나침반)으로, 지도 앵커와
+        # 대칭인 "닫힘 확정" 증거다.
+        for name in ("map_close", "map_zoom_top", "map_zoom_bottom", "world_compass"):
             img = cv2.imread(f"{template_dir}/{name}.png", cv2.IMREAD_GRAYSCALE)
             self.loaded[name] = "ok" if img is not None else "missing"
             if img is not None:
@@ -51,6 +55,11 @@ class MapUiDetector:
         self.scales = (0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0)
         self.open_frames_required, self.close_frames_required = 4, 5
         self.open_score_required, self.close_score_required = 0.78, 0.68
+        # 월드 나침반 전용 확정 문턱. 실측: 게임플레이 화면 0.92~0.99(전 해상도),
+        # 지도 화면(우상단 밴드) 0.64~0.69라 0.85가 양쪽 모두 여유롭게 떨어진다.
+        # 지도 열림 문턱보다 낮아지면 월드 지형 오탐이 지도를 닫아 버리므로
+        # 실제 판정에서는 max(open_score_required, 이 값)을 쓴다.
+        self.world_score_required = 0.85
         self.open_streak = self.close_streak = 0
         # 두 임계 사이(close<=score<open)의 판정은 열림도 닫힘도 아니다. 이 상태가
         # 잠깐이면 상태를 유지하지만, 지속되면 닫힘 지지로 인정한다. 실제 지도
@@ -123,6 +132,16 @@ class MapUiDetector:
         if down < 1:
             gray = cv2.resize(gray, (round(native_w * down), round(native_h * down)), interpolation=cv2.INTER_AREA)
         return gray, down
+
+    @staticmethod
+    def _usable_mask(shape, exclusions, w, h):
+        """(축소 크기 usable 마스크, 제외 없음 여부). 제외 목록이 비어 있으면
+        네이티브 마스크를 만들어 축소할 이유가 없으므로 전부 255로 바로 만든다
+        — 결과가 기존 경로와 동일하다."""
+        if not exclusions:
+            return np.full((h, w), 255, dtype=np.uint8), True
+        usable = cv2.resize(make_mask(shape, exclusions), (w, h), interpolation=cv2.INTER_NEAREST)
+        return usable, bool(usable.all())
 
     def _locked_subset(self, scales, w, h):
         """잠금 스케일 ±1 부분집합(잠금, 잠금-1, 잠금+1 순서). 잠금이 현재 (w,h)에
@@ -224,26 +243,30 @@ class MapUiDetector:
         gray, down = self._prep_gray(frame_bgr)
         native_h, native_w = frame_bgr.shape[:2]
         h, w = gray.shape
-        usable = cv2.resize(make_mask(frame_bgr.shape, exclusions), (w, h), interpolation=cv2.INTER_NEAREST)
         # 제외가 실제로 없으면(기본 경로) 커버리지(boxFilter) 계산을 통째로 건너뛴다.
-        unmasked = usable.all()
+        usable, unmasked = self._usable_mask(frame_bgr.shape, exclusions, w, h)
         content = None if unmasked else _exclusions_key(exclusions)
-        # Large-map close at top right; auxiliary map controls at either bottom
-        # corner/right edge (pad layouts differ). Never search the minimap corner.
+        # 지도 증거는 map_close(우상단 X)와 왼쪽 확대/축소 버튼만 찾는다.
+        # 줌 버튼은 화면 왼쪽 세로 스트립에서만 찾는다(슬라이더 손잡이는 줌
+        # 레벨에 따라 움직이므로 고정 위치의 위/아래 아이콘을 쓴다).
+        # world_compass(게임플레이 HUD 우상단 나침반)는 위쪽 오른쪽 밴드에서만
+        # 찾는다.
         rois = {"map_close": (int(w * .78), 0, w, int(h * .22)),
-                "map_gear": (0, int(h * .40), w, h),
-                "map_gear_pad": (0, int(h * .40), w, h),
-                "map_star": (0, int(h * .60), w, h)}
+                "map_zoom_top": (0, int(h * .34), int(w * .07), int(h * .66)),
+                "map_zoom_bottom": (0, int(h * .34), int(w * .07), int(h * .66)),
+                "world_compass": (int(w * .65), 0, w, int(h * .14))}
         evidence = {}
-        panel_score, panel_rect, panel_checked = 0.0, None, False
-        inv_close, inv_scale = 0.0, None
         lock_score, lock_scale = 0.0, None
-        names = sorted(self.bases, key=lambda n: -2 if n == "map_close" else -self._last_scores.get(n, 0.))
+        # world_compass를 가장 먼저 평가한다. 확정 문턱 이상이면 아래 거부권
+        # 규칙상 지도 점수와 무관하게 이 프레임은 닫힘 지지가 되므로, 나머지
+        # 앵커 스윕(close/star)은 판정에 영향을 주지 않아 생략한다(증거도
+        # 남기지 않는다). 게임 화면이 대부분인 플레이 시간에 탐지 비용이 준다.
+        _prio = {"world_compass": -2., "map_close": -1.5}
+        names = sorted(self.bases, key=lambda n: _prio.get(n, -self._last_scores.get(n, 0.)))
         for name in names:
             base = self.bases[name]
-            close_so_far = evidence.get("map_close", {}).get("score", 0.)
-            gear_so_far = max(evidence.get(n, {}).get("score", 0.) for n in ("map_gear", "map_gear_pad"))
-            if close_so_far >= self.open_score_required and gear_so_far >= self.open_score_required:
+            world_so_far = evidence.get("world_compass", {}).get("score", 0.)
+            if world_so_far >= max(self.open_score_required, self.world_score_required):
                 break
             x0, y0, x1, y1 = rois[name]
             roi = gray[y0:y1, x0:x1]
@@ -261,22 +284,34 @@ class MapUiDetector:
                         # 캐시 히트도 같은 앵커 증거다. 잠금 북키핑을 건너뛰면
                         # 안정된 지도 화면에서 잠금이 영원히 갱신되지 않는다.
                         s_hit = self._hit_scales.get(name)
-                        if s_hit is not None and value > lock_score:
+                        if name != "world_compass" and s_hit is not None and value > lock_score:
                             lock_score, lock_scale = float(value), s_hit
                         continue
+            world_prev_hit = self._hits.get(name) if name == "world_compass" else None
             # Template assets use a 1080p reference. Include 1x as well so
             # user-selected game UI scale and nominal-resolution mac captures work.
             scales = sorted(set(round(s * h / 1080, 3) for s in self.scales) | {1.0})
-            # 스케일 잠금: 직전 확정 스케일 ±1을 먼저 스윕한다. 부분집합 최고점이
-            # 조기 확정 임계(잘못된 크기의 부분 일치는 0.85 안팎, 참 일치는 0.95
-            # 이상)를 넘기면 나머지 스케일은 생략(조기 확정)하고, 못 미치면 나머지도
-            # 전부 스윕해 기존과 같은 전체 최고치로 회복한다. 0.68~0.78 구간에서
-            # 조기 확정하면 안 되는 것은 물론이다(스트릭 상태가 기존과 달라진다).
-            near = self._locked_subset(scales, w, h)
-            if near:
-                groups = [near, [s for s in scales if s not in near]]
+            if name == "world_compass":
+                # 월드 나침반은 거친 스케일을 먼저 스윕하고, 확정 문턱 미만일
+                # 때만 기하 중간 스케일을 덧붙인다. 기본 간격(×1.25)에서는
+                # 1280급 캡처의 참 아이콘이 간격 사이에 끼어 0.83까지 떨어지지만
+                # 중간 스케일까지 스윕하면 전 해상도에서 0.92 이상이다. 거친
+                # 스케일만으로 문턱을 넘으면 중간 스케일은 판정에 영향이 없어
+                # 생략한다(지도 화면 오탐은 0.69 이하라 항상 중간까지 스윕).
+                mids = [round((a * b) ** .5, 3) for a, b in zip(scales, scales[1:])]
+                near = None
+                groups = [scales, mids]
             else:
-                groups = [scales]
+                # 스케일 잠금: 직전 확정 스케일 ±1을 먼저 스윕한다. 부분집합 최고점이
+                # 조기 확정 임계(잘못된 크기의 부분 일치는 0.85 안팎, 참 일치는 0.95
+                # 이상)를 넘기면 나머지 스케일은 생략(조기 확정)하고, 못 미치면 나머지도
+                # 전부 스윕해 기존과 같은 전체 최고치로 회복한다. 0.68~0.78 구간에서
+                # 조기 확정하면 안 되는 것은 물론이다(스트릭 상태가 기존과 달라진다).
+                near = self._locked_subset(scales, w, h)
+                if near:
+                    groups = [near, [s for s in scales if s not in near]]
+                else:
+                    groups = [scales]
             for gi, group in enumerate(groups):
                 for s in group:
                     tw, th = max(8, round(base.shape[1] * s)), max(8, round(base.shape[0] * s))
@@ -297,58 +332,64 @@ class MapUiDetector:
                         self._hit_scales[name] = s
                 if near and gi == 0 and best >= max(self.open_score_required, self._lock_confirm_score):
                     break  # 잠금 부분집합에서 강한 일치 확정: 나머지 스케일 생략
+                if name == "world_compass" and gi == 0 and best >= max(self.open_score_required, self.world_score_required):
+                    break  # 거친 스케일에서 확정: 중간 스케일은 판정에 영향 없음
             evidence[name] = {"score": best, "rect": rect}
+            if name == "world_compass" and best < max(self.open_score_required, self.world_score_required):
+                # 지도 화면 프레임의 약한 최고점을 월드 히트로 캐시하면 마지막
+                # 실게임 위치가 지워져 quick_close의 월드 검사가 무력해진다.
+                # 확정 문턱 미만이면 직전 히트를 그대로 보존한다.
+                if world_prev_hit is None:
+                    self._hits.pop(name, None)
+                    self._hit_scales.pop(name, None)
+                else:
+                    self._hits[name] = world_prev_hit
             # 잠금 후보: rect와 함께 열림 점수 이상으로 확정된 앵커 중 최고점.
-            if best >= self.open_score_required and best > lock_score:
+            # 월드 나침반은 지도 앵커가 아니므로 잠금 재료에서 제외한다(기준
+            # 크기가 달라 섞으면 precheck의 스케일 잠금이 오염된다).
+            if name != "world_compass" and best >= self.open_score_required and best > lock_score:
                 lock_score, lock_scale = best, best_scale
-            if name == "map_close" and best < self.open_score_required:
-                # The panel's inverted close is much cheaper to verify than a
-                # full gear/star sweep, and those anchors are covered by it.
-                panel_checked = True
-                inv_close, inv_rect, inv_scale = self._match_inverted_close(gray, usable, down, unmasked, content)
-                body = self._panel_body_rect(gray)
-                if body is not None:
-                    px = round(body["start"] / down)
-                    panel_rect = {"x": px, "y": 0, "width": max(0, native_w - px), "height": native_h}
-                    panel_score = inv_close
-                    evidence["panel_close"] = {"score": inv_close, "rect": inv_rect}
-                    evidence["panel_body"] = {"score": 1.0, "rect": panel_rect}
-                    if inv_close >= self.close_score_required:
-                        break
         self._last_scores.update({name: ev["score"] for name, ev in evidence.items()})
         close = evidence.get("map_close", {}).get("score", 0.0)
-        gear = max(evidence.get(n, {}).get("score", 0.0) for n in ("map_gear", "map_gear_pad"))
-        star = evidence.get("map_star", {}).get("score", 0.0)
-        # Require two distinct controls; pad/non-pad versions of the same gear
-        # never count as two independent anchors.
-        score = max(min(close, max(gear, star)), min(gear, star))
-        score = max(score, panel_score)
-        # A waypoint/domain detail panel covers the map's gear/star anchors but
-        # is still the same map screen. Its own inverted close glyph sits over
-        # the dark panel header, and the bright panel body masks the right side.
-        if not panel_checked and (score < self.open_score_required or close < self.open_score_required):
+        zoom = max(evidence.get(n, {}).get("score", 0.0) for n in ("map_zoom_top", "map_zoom_bottom"))
+        world = evidence.get("world_compass", {}).get("score", 0.0)
+        # 상세 패널이 열려 있으면 일반 닫기 X가 패널 머리글의 반전 X로 바뀐다.
+        # 반전 X 자체를 닫기 증거로 인정한다(패널 본체 밝기 검사는 드롭표처럼
+        # 색상 타일이 빽빽한 패널에서는 실패한다). 월드 확정 프레임에서는
+        # 어차피 거부권이 적용되므로 패널 검사도 생략한다.
+        panel_score, panel_rect = 0.0, None
+        if close < self.open_score_required and world < max(self.open_score_required, self.world_score_required):
             inv_close, inv_rect, inv_scale = self._match_inverted_close(gray, usable, down, unmasked, content)
+            panel_score = inv_close
+            evidence["panel_close"] = {"score": inv_close, "rect": inv_rect}
             body = self._panel_body_rect(gray)
             if body is not None:
                 px = round(body["start"] / down)
                 panel_rect = {"x": px, "y": 0, "width": max(0, native_w - px), "height": native_h}
-                panel_score = inv_close
-                evidence["panel_close"] = {"score": inv_close, "rect": inv_rect}
                 evidence["panel_body"] = {"score": 1.0, "rect": panel_rect}
-                score = max(score, panel_score)
+            if panel_score >= self.open_score_required and panel_score > lock_score:
+                lock_score, lock_scale = panel_score, inv_scale
+        # 지도 증거는 닫기 X(패널 반전 X 포함)와 왼쪽 확대/축소 버튼만으로
+        # 판단한다 — 둘 중 약한 쪽이 이 프레임의 지도 점수다.
+        score = min(max(close, panel_score), zoom)
+        # 게임플레이 HUD 나침반 확정 시 지도 점수와 무관하게 이 프레임은 닫힘
+        # 지지로 취급한다. 지도 앵커만으로는 "점수가 애매한 게임 화면"과
+        # "지도 화면"이 번갈아 걸려 상태가 왔다갔다 했고, 월드 나침반은
+        # 게임 화면에만 존재하므로 거부권이 정확하다. 원본 점수는 evidence에
+        # 남기고 반환 score는 스트릭 판정에 쓴 유효 점수를 돌려준다.
+        if world >= max(self.open_score_required, self.world_score_required):
+            score = min(score, max(0., self.close_score_required - .01))
         self._update_streaks(score)
         if panel_rect is not None and panel_score >= self.close_score_required:
-            # The panel itself is the only masked region needed; anchors hidden
-            # under it (or false hits on its footer) are already inside it.
+            # 패널 본체 자체가 필요한 마스크다(패널 안 앵커 오탐은 그 안쪽이다).
             rects = [panel_rect]
         else:
-            rects = [v["rect"] for v in evidence.values() if v["rect"] and v["score"] >= self.close_score_required]
+            # 월드 나침반 rect는 지도 UI 마스크가 아니므로 제외한다.
+            rects = [v["rect"] for n, v in evidence.items() if n != "world_compass" and v["rect"] and v["score"] >= self.close_score_required]
         method = "template_panel" if panel_score >= self.open_score_required else ("template_close" if close >= self.open_score_required else "template_anchors")
-        # 잠금 갱신: 이번 프레임에서 확정된 최고 앵커(또는 패널 반전 글리프)의
-        # 스케일. 반전 글리프는 패널 몸체가 함께 확인됐을 때만 잠금 재료로 쓴다 —
-        # 월드 지형의 반전 오탐이 잠금을 오염시키면 닫힘 프레임의 부분집합 스윕이
-        # 참 스케일을 놓치기 때문이다. 잠금은 reset()이 지우지 않는다.
-        self._update_lock(lock_scale, panel_rect, inv_close, inv_scale, w, h)
+        # 잠금 갱신: 이번 프레임에서 확정된 최고 앵커의 스케일. 잠금은
+        # reset()이 지우지 않는다.
+        self._update_lock(lock_scale, w, h)
         return {"map_open": self.is_open, "method": method,
                 "score": float(score), "open_frames": self.open_streak, "close_frames": self.close_streak,
                 "masked_regions": rects, "evidence": evidence}
@@ -359,11 +400,7 @@ class MapUiDetector:
 
         판단 재료가 부족하면(map_close 기본 템플릿 없음·잠금 없음·해상도 변경)
         무조건 True로 실패해 열린다(fail-open). 절전 검사가 참을 놓쳐도 4폴링마다의
-        안전망 전체 detect가 곧바로 상태를 바로잡기 때문이다. 패널 열림은 패널
-        머리글의 반전 글리프를 같은 밴드에서 찾아 잡는다 — detect가 패널을
-        반전 글리프와 함께만 인정하는 것과 같은 근거다. 밝은 지형(눈밭)의 몸체
-        닮음만으로 힌트를 내면 그 지형에서 절전이 통째로 무효화되므로, 몸체
-        단독 힌트는 쓰지 않는다.
+        안전망 전체 detect가 곧바로 상태를 바로잡기 때문이다.
 
         이 검사는 판정 상태(is_open/스트릭/_hits/_last_scores/evidence)를 절대
         갱신하지 않는다. _scaled·커버리지 캐시를 채우는 것은 무방하다.
@@ -377,8 +414,7 @@ class MapUiDetector:
         near = self._locked_subset(scales, w, h)
         if near is None:
             return True
-        usable = cv2.resize(make_mask(frame_bgr.shape, exclusions), (w, h), interpolation=cv2.INTER_NEAREST)
-        unmasked = usable.all()
+        usable, unmasked = self._usable_mask(frame_bgr.shape, exclusions, w, h)
         content = None if unmasked else _exclusions_key(exclusions)
         x0, y0, x1, y1 = int(w * .78), 0, w, int(h * .22)
         roi = gray[y0:y1, x0:x1]
@@ -390,20 +426,18 @@ class MapUiDetector:
             key = ("map_close", tw, th)
             if key not in self._scaled:
                 self._scaled[key] = cv2.resize(base, (tw, th), interpolation=cv2.INTER_AREA)
-            # 정방향 밴드와 반전 밴드(255-밴드)를 각각 매칭한다.
-            for band in (roi, 255 - roi):
-                result = cv2.matchTemplate(band, self._scaled[key], cv2.TM_CCOEFF_NORMED)
-                self._apply_exclusions(result, usable, x0, y0, x1, y1, tw, th, unmasked, content)
-                _, score, _, _ = cv2.minMaxLoc(result)
-                if np.isfinite(score) and score > best:
-                    best = float(score)
+            result = cv2.matchTemplate(roi, self._scaled[key], cv2.TM_CCOEFF_NORMED)
+            self._apply_exclusions(result, usable, x0, y0, x1, y1, tw, th, unmasked, content)
+            _, score, _, _ = cv2.minMaxLoc(result)
+            if np.isfinite(score) and score > best:
+                best = float(score)
         return best >= self._precheck_trigger
 
     def quick_close(self, frame_bgr, exclusions=()) -> bool:
         """지도 열림 상태에서 '닫힘 증거'만 싸게 확인한다.
 
         전체 detect는 닫힘 프레임(월드)에서 수백 ms가 걸린다. 지도가 열려 있는
-        동안 마지막 detect의 앵커 캐시(닫기·톱니·별)를 작은 창에서 다시 확인해,
+        동안 마지막 detect의 앵커 캐시(닫기·줌·월드 나침반)를 작은 창에서 다시 확인해,
         모두 사라졌고 상세 패널도 없으면 True를 돌려 호출부가 즉시 마커를
         숨기게 한다. 닫힘 상태 확정(히스테리시스)은 기존 detect가 계속 담당한다.
 
@@ -413,15 +447,31 @@ class MapUiDetector:
         if frame_bgr is None or frame_bgr.size == 0:
             return False
         cached = [(name, hit) for name, hit in self._hits.items()
-                  if hit[:2] == self._prep_shape(frame_bgr) and name in self.bases]
-        close_hit = self._hits.get("map_close")
-        if not close_hit or close_hit[:2] != self._prep_shape(frame_bgr):
-            return False
+                  if hit[:2] == self._prep_shape(frame_bgr) and name in self.bases and name != "world_compass"]
         gray, down = self._prep_gray(frame_bgr)
         h, w = gray.shape
-        usable = cv2.resize(make_mask(frame_bgr.shape, exclusions), (w, h), interpolation=cv2.INTER_NEAREST)
-        unmasked = usable.all()
+        usable, unmasked = self._usable_mask(frame_bgr.shape, exclusions, w, h)
         content = None if unmasked else _exclusions_key(exclusions)
+        # 게임플레이 HUD 나침반이 캐시 위치에 확정 문턱 이상으로 보이면 지도
+        # 앵커가 아직 잔상처럼 남아 있어도 닫힘으로 본다. 히트 보존 규칙 덕에
+        # 지도 열림 detect들이 이 캐시를 지우지 않는다.
+        world_hit = self._hits.get("world_compass")
+        if world_hit and world_hit[:2] == (w, h):
+            _, _, cx, cy, tw, th = world_hit
+            template = self._scaled.get(("world_compass", tw, th))
+            if template is not None:
+                bx0, by0 = max(0, cx - 5), max(0, cy - 5)
+                bx1, by1 = min(w, cx + tw + 5), min(h, cy + th + 5)
+                if bx1 - bx0 >= tw and by1 - by0 >= th:
+                    response = cv2.matchTemplate(gray[by0:by1, bx0:bx1], template, cv2.TM_CCOEFF_NORMED)
+                    self._apply_exclusions(response, usable, bx0, by0, bx1, by1, tw, th, unmasked, content)
+                    _, wscore, _, _ = cv2.minMaxLoc(response)
+                    if np.isfinite(wscore) and wscore >= max(self.open_score_required, self.world_score_required):
+                        return True
+        # 월드 캐시가 없을 때의 앵커 소실 검사는 닫기 캐시가 있어야 한다.
+        close_hit = self._hits.get("map_close")
+        if not close_hit or close_hit[:2] != (w, h):
+            return False
         found = 0.0
         for name, hit in cached:
             _, _, cx, cy, tw, th = hit
@@ -440,7 +490,7 @@ class MapUiDetector:
                 found = float(score)
         if found >= self.close_score_required:
             return False
-        # 상세 패널의 반전 글리프/본체가 있으면 지도는 여전히 열려 있다.
+        # 상세 패널의 반전 닫기 X/본체가 있으면 지도는 여전히 열려 있다.
         inv_close, _, _ = self._match_inverted_close(gray, usable, down, unmasked, content)
         if inv_close >= self.close_score_required:
             return False
@@ -484,7 +534,7 @@ class MapUiDetector:
         elif self.close_streak >= self.close_frames_required:
             self.is_open = False
 
-    def _update_lock(self, lock_scale, panel_rect, inv_close, inv_scale, w, h):
+    def _update_lock(self, lock_scale, w, h):
         """확정된 지도 열림 프레임에서만 스케일 잠금을 갱신한다.
 
         닫힘(월드) 프레임의 단일 앵커 오탐이 잠금을 다른 스케일로 바꾸면,
@@ -496,5 +546,3 @@ class MapUiDetector:
             return
         if lock_scale is not None:
             self._lock = (w, h, lock_scale)
-        elif panel_rect is not None and inv_close >= self.close_score_required and inv_scale is not None:
-            self._lock = (w, h, inv_scale)

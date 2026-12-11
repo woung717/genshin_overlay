@@ -94,7 +94,7 @@ def test_scale_lock_cuts_matchtemplate_sweep(match_calls):
     det.open_frames_required = 1
     frame = open_frame(make_fixture())
     assert det.detect(frame)["map_open"]
-    full_sweep = match_calls.count  # 잠금 없는 첫 detect: close+gear 전체 스케일 스윕
+    full_sweep = match_calls.count  # 잠금 없는 첫 detect: close+zoom 전체 스케일 스윕
 
     assert det.detect(frame)["map_open"]  # 같은 프레임 재detect: ±4px 빠른 길
     fast_path = match_calls.count - full_sweep
@@ -116,11 +116,11 @@ def test_scale_change_recovers_with_full_sweep_and_relocks():
     assert det.detect(frame)["map_open"]
     assert det._lock[2] == 0.833
 
-    # 세션 중 UI 스케일이 달라지는 상황: close/gear 템플릿을 1.5배로 붙은 수제 프레임.
+    # 세션 중 UI 스케일이 달라지는 상황: close/zoom 템플릿을 1.5배로 붙은 수제 프레임.
     # 잠금 부분집합(0.833±1)에서 열림 점수가 나오지 않으므로 풀스윕으로 회복한다.
     handmade = frame.copy()
     for name, x, y in (("map_close", int(1920 * .87), int(1080 * .06)),
-                       ("map_gear", int(1920 * .94), int(1080 * .6))):
+                       ("map_zoom_top", int(1920 * .019), int(1080 * .414))):
         tpl = cv2.resize(cv2.imread(str(TEMPLATES / f"{name}.png"), cv2.IMREAD_COLOR), None, fx=1.5, fy=1.5)
         th, tw = tpl.shape[:2]
         handmade[y:y + th, x:x + tw] = tpl
@@ -139,7 +139,7 @@ def test_coverage_skip_and_cache(box_calls):
     det.detect(frame)  # exclusions 없음(기본 경로): 커버리지 계산 자체를 건너뛴다
     assert box_calls.count == 0
 
-    exclusion = [{"x": 1750, "y": 600, "width": 170, "height": 150}]  # gear ROI와 겹치는 제외
+    exclusion = [{"x": 20, "y": 430, "width": 60, "height": 60}]  # zoom ROI(왼쪽 스트립)와 겹치는 제외
     det.detect(frame, exclusion)
     first = box_calls.count
     assert first > 0  # 제외가 있으면 첫 detect는 계산한다
@@ -253,14 +253,14 @@ def test_lock_updates_only_when_map_confirmed_open():
     det = MapUiDetector(TEMPLATES)
     assert det._lock is None
     # 월드 프레임 오탐(열림 미확정) → 잠금 생성 금지.
-    det._update_lock(0.463, None, 0.0, None, 1600, 1000)
+    det._update_lock(0.463, 1600, 1000)
     assert det._lock is None
     # 지도 열림 확정 프레임 → 실제 앵커 스케일로 잠금.
     for _ in range(det.open_frames_required):
         det._update_streaks(0.9)
-    det._update_lock(0.926, None, 0.0, None, 1600, 1000)
+    det._update_lock(0.926, 1600, 1000)
     assert det._lock == (1600, 1000, 0.926)
     # 닫힘 전환 중 오탐은 기존 잠금을 바꾸지 않는다.
     det._update_streaks(0.60)
-    det._update_lock(0.463, None, 0.0, None, 1600, 1000)
+    det._update_lock(0.463, 1600, 1000)
     assert det._lock == (1600, 1000, 0.926)
