@@ -32,6 +32,13 @@ MAX_FAILURES = 3
 # 미니맵 화면이 연속으로 사라진 프레임 수. 텔레포트 로딩·컷신처럼 위치가 바뀌었을
 # 수 있는 공백은 앵커를 무효화해 옛 위치에 마커가 다시 나타나지 않게 한다.
 MAX_BLANK_FRAMES = 5
+# HUD 부재 게이트: 플레이어 받침이 연속으로 검출되지 않으면 메뉴·비게임 화면으로
+# 보고 마커를 숨긴다(lost는 아님). 받침은 게임 HUD의 미니맵에만 있고, ESC 메뉴처럼
+# 패널이 미니맵 영역을 덮으면 사라진다. 오탐 숨김을 막으려면 0.5초 이상 연속
+# 실패해야 하며, 2초 이상 실패면 프레임 수와 무관하게 숨긴다(저빈도 폴링).
+HUD_MISS_STEPS = 3
+HUD_MISS_SECONDS = 0.5
+HUD_MISS_LONG_SECONDS = 2.0
 # 큰 지도를 닫은 직후의 전환 유예. 지도 닫힘 애니메이션·검은 프레임·로딩이
 # 이어지는 동안 공백/점프를 확정하지 않아야 앱이 방금 표시한 미니맵 마커를
 # 곧바로 지우지 않는다. 유예가 끝난 뒤에도 공백이 이어지면 평소처럼 lost.
@@ -209,6 +216,10 @@ class MinimapTracker:
         self.center_source = "formula"
         self.center_misses = 0
         self.circle = None
+        # HUD 존재 게이트 상태. _hud_present=False면 visible을 끄되 lost는 건드리지 않는다.
+        self._hud_miss_steps = 0
+        self._hud_last_hit_at: float | None = None
+        self._hud_present = True
         # 플레이어 받침 검출은 진단/앵커 보조용이다. LK 마스크는 공식 원 중심
         # 고정홀이 더 정확하고 빨라(실측 p95 4.70 vs 4.77px) 4프레임마다만 갱신한다.
         self._center_tick = 0
@@ -245,6 +256,9 @@ class MinimapTracker:
         self.failures = 0
         self.blank_frames = 0
         self.warmup = 2
+        self._hud_miss_steps = 0
+        self._hud_last_hit_at = None
+        self._hud_present = True
         # 복귀 직후에는 게임이 GPU 표면을 다시 그리느라 몇 초간 검은 화면/
         # 로딩 화면을 보여 줄 수 있다. 그 동안은 추적 공백이나 큰 점프로
         # 확정하지 않아 마커가 사라지지 않게 한다.
@@ -266,6 +280,9 @@ class MinimapTracker:
         self.failures = 0
         self.blank_frames = 0
         self.warmup = 2
+        self._hud_miss_steps = 0
+        self._hud_last_hit_at = None
+        self._hud_present = True
         self._scale_streak = 0
         self._scale_suspect = False
         self.last_frame_scale = None
@@ -296,6 +313,9 @@ class MinimapTracker:
         self._point_age = 0
         self.failures = 0
         self.blank_frames = 0
+        self._hud_miss_steps = 0
+        self._hud_last_hit_at = time.monotonic()
+        self._hud_present = True
         self.warmup = max(1, int(self.warmup))
         self._scale_streak = 0
         self._scale_suspect = False
@@ -309,7 +329,9 @@ class MinimapTracker:
         원 중심과 일치함을 보여 주므로, 마커 투영 원은 공식 값을 유지하고
         받침 위치는 특징점 마스크(움직이는 화살표 제외)에만 쓴다.
         """
-        detected = detect_player_center(frame_bgr, circle)
+        self._apply_center(detect_player_center(frame_bgr, circle), circle)
+
+    def _apply_center(self, detected, circle: dict) -> None:
         if detected is not None:
             cx, cy = detected
             if self.center is None or math.hypot(cx - self.center[0], cy - self.center[1]) > circle["radius"] * .5:
@@ -343,6 +365,7 @@ class MinimapTracker:
         self.dy = max(-1e6, min(1e6, float(self.dy)))
         return {
             "visible": bool(self.visible),
+            "hud": bool(self._hud_present),
             "lost": bool(self.lost),
             "warmup": max(0, int(self.warmup)),
             "dx": round(self.dx, 3),
@@ -366,6 +389,29 @@ class MinimapTracker:
             return self.state(visible=False, reason="미니맵 화면 공백 · 지도 재개방 필요")
         return self.state(visible=False, reason=reason)
 
+    def _hud_absent(self, detected) -> bool:
+        """받침 검출 결과로 HUD 부재를 판정한다. 검출되면 즉시 present로 복귀한다.
+
+        일정 시간(0.5초) 이상 연속 실패해야 숨기며, 2초 이상 실패하면 프레임 수와
+        무관하게 숨긴다. 복귀 직후 유예(grace) 중에는 판정하지 않는다.
+        """
+        now = time.monotonic()
+        if detected is not None:
+            self._hud_miss_steps = 0
+            self._hud_last_hit_at = now
+            self._hud_present = True
+            return False
+        self._hud_miss_steps += 1
+        if self._resume_grace_active():
+            return False
+        last = self._hud_last_hit_at
+        if last is None:
+            return self._hud_miss_steps >= 10
+        elapsed = now - last
+        return elapsed >= HUD_MISS_LONG_SECONDS or (
+            self._hud_miss_steps >= HUD_MISS_STEPS and elapsed >= HUD_MISS_SECONDS
+        )
+
     def step(self, frame_bgr) -> dict:
         if frame_bgr is None or frame_bgr.size == 0:
             self.prev_gray = None
@@ -374,10 +420,12 @@ class MinimapTracker:
         h, w = frame_bgr.shape[:2]
         circle = minimap_circle(w, h)
         self._center_tick += 1
+        # 받침 검출은 매 스텝(HUD 게이트 판정용), 중심 평활 적용은 기존처럼 4스텝마다.
+        detected = detect_player_center(frame_bgr, circle)
         if self._center_tick % 4 == 1:
-            self._update_center(frame_bgr, circle)
+            self._apply_center(detected, circle)
         else:
-            # 해상도/UI 배율 변경은 매 프레임 반영하고, 비싼 받침 검출만 건너뛴다.
+            # 해상도/UI 배율 변경은 매 프레임 반영한다.
             self.circle = dict(circle)
         x0, y0, size = _crop_bounds(circle, w, h)
         if size < 40:
@@ -392,6 +440,16 @@ class MinimapTracker:
             self.prev_gray = None
             self.last_gray = None
             return self._blank("미니맵 화면 없음")
+        # HUD 게이트: 받침이 계속 검출되지 않으면 메뉴·비게임 화면으로 보고
+        # 추적을 동결한 채 숨긴다. lost로 만들지 않으므로 HUD가 돌아오면
+        # 같은 누적 이동량으로 바로 이어진다.
+        if self._hud_absent(detected):
+            self._hud_present = False
+            self.prev_gray = None
+            self.prev_shape = None
+            self._points = None
+            self._point_age = 0
+            return self.state(visible=False, reason="미니맵 HUD 없음 · 메뉴 화면")
         self.blank_frames = 0
         self.last_gray = gray
         self.last_crop_origin = (x0, y0)

@@ -225,6 +225,8 @@ export interface MinimapMessage {
   seq: number;
   /** 미니맵 HUD가 화면에서 확인됨. 지도가 열려 있으면 false. */
   visible: boolean;
+  /** 게임 HUD(미니맵 받침) 존재 여부. false면 메뉴 등 비게임 화면이라 visible이 꺼진다(lost와 별개). */
+  hud?: boolean;
   /** 이동 추적이 유효하지 않음(재앵커 필요). */
   lost: boolean;
   /** 캡처 px 기준 미니맵 원. */

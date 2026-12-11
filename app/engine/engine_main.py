@@ -1210,10 +1210,10 @@ class Engine:
             "inliers": int(result.get("inliers", 0)),
         }
 
-    def minimap_message(self, *, visible, lost, circle=None, dx=0., dy=0., reason=None, captured_at=None, calibration=None, correction=None, close_verify=None):
+    def minimap_message(self, *, visible, lost, circle=None, dx=0., dy=0., reason=None, captured_at=None, calibration=None, correction=None, close_verify=None, hud=True):
         if circle is None:
             circle = {"x": 0., "y": 0., "radius": 0.}
-        msg = {"type": "engine.minimap", "visible": bool(visible), "lost": bool(lost),
+        msg = {"type": "engine.minimap", "visible": bool(visible), "hud": bool(hud), "lost": bool(lost),
                "circle": circle, "dx": float(dx), "dy": float(dy),
                "session": int(self.minimap.session)}
         if reason:
@@ -1730,7 +1730,7 @@ class Engine:
             close_verify = self._resolve_minimap_close_verify(mm)
             packet["minimap"] = self.minimap_message(
                 visible=mm["visible"], lost=mm["lost"], dx=mm["dx"], dy=mm["dy"],
-                circle=mm_circle, reason=mm.get("reason"),
+                circle=mm_circle, reason=mm.get("reason"), hud=mm.get("hud", True),
                 captured_at=packet.get("captured_at"), close_verify=close_verify,
             )
             # fast guard가 표시한 배율 변화 의심은 매 프레임 소비한다. 큰 지도
@@ -2089,11 +2089,13 @@ class Engine:
                 self._minimap_sig = sig
                 await self.broadcast(self.minimap_message(
                     visible=mm["visible"], lost=mm["lost"], circle=mm["circle"],
-                    dx=mm["dx"], dy=mm["dy"], reason=mm.get("reason"),
+                    dx=mm["dx"], dy=mm["dy"], reason=mm.get("reason"), hud=mm.get("hud", True),
                     captured_at=mm.get("captured_at"), calibration=calibration,
                     correction=correction, close_verify=close_verify,
                 ))
-            self._minimap_live = bool(mm["visible"] and not mm["lost"] and not self.map_open)
+            # HUD 없음(메뉴 화면)은 마커만 숨기고 추적은 동결되므로 폴링 간격은
+            # 라이브로 유지한다(복귀 감지가 안전망 주기만큼 늦어지지 않게).
+            self._minimap_live = bool((mm["visible"] or not mm.get("hud", True)) and not mm["lost"] and not self.map_open)
         else:
             self._minimap_live = False
         if generation != self.generation or not self.capture_enabled:

@@ -32,8 +32,9 @@ def _frame_with_texture(texture: np.ndarray, dx: float, dy: float, w: int = 1920
     moved = cv2.warpAffine(texture, matrix, (r * 2, r * 2), borderMode=cv2.BORDER_REFLECT)
     frame[y0:y0 + r * 2, x0:x0 + r * 2] = moved
     # 고정 HUD(플레이어 화살표·아이콘)는 프레임 사이에 움직이지 않는다.
+    # 받침은 실제 HUD 색(밝은 청록 원판)으로 그려 HUD 게이트 검출을 통과시킨다.
     center = (x0 + r, y0 + r)
-    cv2.circle(frame, center, max(6, int(r * .18)), (230, 230, 230), -1)
+    cv2.circle(frame, center, max(6, int(r * .15)), (240, 242, 148), -1)
     cv2.circle(frame, (x0 + int(r * .28), y0 + int(r * .25)), max(6, int(r * .2)), (120, 90, 60), -1)
     cv2.circle(frame, (x0 + int(r * 1.7), y0 + int(r * .3)), max(6, int(r * .18)), (220, 220, 220), -1)
     return frame
@@ -159,6 +160,53 @@ def test_long_minimap_absence_invalidates_the_old_anchor():
     state = tracker.step(frame)
     assert state["visible"] is True
     assert state["lost"] is True
+
+
+def _frame_without_pedestal(texture: np.ndarray) -> np.ndarray:
+    """미니맵 영역을 패널 색으로 덮은 프레임 — ESC 메뉴처럼 받침 탐색 영역 전체가 가려진 화면."""
+    frame = _frame_with_texture(texture, 0, 0)
+    circle = minimap_circle(1920, 1080)
+    r = int(round(circle["radius"]))
+    span = max(72, int(round(r * 0.85)))  # detect_player_center 탐색 범위와 동일
+    cx, cy = int(round(circle["x"])), int(round(circle["y"]))
+    frame[max(0, cy - span):cy + span, max(0, cx - span):cx + span] = (70, 60, 90)
+    return frame
+
+
+def test_hud_absence_hides_without_lost_and_resumes(monkeypatch):
+    """메뉴 화면(받침 없음)에서는 lost를 만들지 않고 숨기며, 복귀 시 바로 이어진다."""
+    clock = [100.0]
+    monkeypatch.setattr('minimap_tracker.time.monotonic', lambda: clock[0])
+    texture = _texture()
+    tracker = MinimapTracker()
+    for _ in range(4):
+        state = tracker.step(_frame_with_texture(texture, 0, 0))
+    assert state["visible"] is True and state["hud"] is True and state["lost"] is False
+
+    hudless = _frame_without_pedestal(texture)
+    for _ in range(6):
+        clock[0] += 0.2
+        state = tracker.step(hudless)
+    assert state["visible"] is False and state["hud"] is False and state["lost"] is False
+
+    # HUD가 돌아오면 lost 없이 즉시 복귀한다.
+    state = tracker.step(_frame_with_texture(texture, 0, 0))
+    assert state["visible"] is True and state["hud"] is True and state["lost"] is False
+
+
+def test_hud_absence_tolerates_brief_pedestal_miss(monkeypatch):
+    """짧은 받침 검출 실패(0.5초 미만)로는 숨기지 않는다."""
+    clock = [100.0]
+    monkeypatch.setattr('minimap_tracker.time.monotonic', lambda: clock[0])
+    texture = _texture()
+    tracker = MinimapTracker()
+    for _ in range(3):
+        tracker.step(_frame_with_texture(texture, 0, 0))
+    clock[0] += 0.2
+    state = tracker.step(_frame_without_pedestal(texture))
+    assert state["visible"] is True and state["lost"] is False
+    state = tracker.step(_frame_with_texture(texture, 0, 0))
+    assert state["visible"] is True and state["hud"] is True
 
 
 def test_post_close_grace_tolerates_transition_blackout(monkeypatch):
@@ -315,7 +363,7 @@ def _frame_with_scaled_texture(texture: np.ndarray, z: float, w: int = 1920, h: 
     frame = np.zeros((h, w, 3), np.uint8)
     frame[y0:y0 + r * 2, x0:x0 + r * 2] = _scale_roi(texture[:r * 2, :r * 2], z)
     center = (x0 + r, y0 + r)
-    cv2.circle(frame, center, max(6, int(r * .18)), (230, 230, 230), -1)
+    cv2.circle(frame, center, max(6, int(r * .15)), (240, 242, 148), -1)
     cv2.circle(frame, (x0 + int(r * .28), y0 + int(r * .25)), max(6, int(r * .2)), (120, 90, 60), -1)
     return frame
 
