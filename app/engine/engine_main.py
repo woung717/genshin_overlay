@@ -232,8 +232,10 @@ class Engine:
         # 가드 크롭과 현재 크롭의 SIFT 이동량으로 절대 재대조해 되돌린다.
         self._menu_guard: dict | None = None
         self._menu_verify_pending = False
+        self._menu_verify_confident = False
         self._menu_verify_tries = 0
         self._menu_clean_streak = 0
+        self._tracking_abnormal_prev = False
         self._menu_was_open = False
         self._hud_was_present = True
         self._minimap_resume_at = 0.0
@@ -397,8 +399,10 @@ class Engine:
         self._menu_open = False
         self._menu_guard = None
         self._menu_verify_pending = False
+        self._menu_verify_confident = False
         self._menu_verify_tries = 0
         self._menu_clean_streak = 0
+        self._tracking_abnormal_prev = False
         self._menu_was_open = False
         self._hud_was_present = True
         self._minimap_open_hold_logged = False
@@ -1706,8 +1710,10 @@ class Engine:
             self._menu_was_open = False
             self._menu_guard = None
             self._menu_verify_pending = False
+            self._menu_verify_confident = False
             self._menu_verify_tries = 0
             self._menu_clean_streak = 0
+            self._tracking_abnormal_prev = False
             self._hud_was_present = True
         if self.map_open and not detection["map_open"]:
             # 닫힘 애니메이션 프레임은 미니맵 추적·자동 보정 기준으로 쓰지 않는다.
@@ -1761,6 +1767,7 @@ class Engine:
                 # 복귀 후 가드 프레임과의 절대 대조로 되돌린다.
                 if not self._menu_was_open:
                     self._menu_verify_pending = self._menu_guard is not None
+                    self._menu_verify_confident = self._menu_guard is not None
                     self._menu_verify_tries = 0
                     self._menu_clean_streak = 0
                     if self._menu_guard is not None:
@@ -1802,10 +1809,29 @@ class Engine:
                     and self._menu_guard is not None and not self._menu_verify_pending
                     and not mm["lost"]):
                 self._menu_verify_pending = True
+                self._menu_verify_confident = True
                 self._menu_verify_tries = 0
                 self._menu_clean_streak = 0
                 log("hud absent: guard verify armed")
             self._hud_was_present = bool(mm.get("hud", True))
+            # 트래커 이상 신호(큰 이동량·광류 실패) 전이 시에도 재대조를
+            # 예약한다. ESC를 빠르게 두 번 눌러 패널이 안정화되기 전에
+            # 닫히면 menu_open/HUD 부재가 끝까지 성립하지 않지만, 애니메이션
+            # 스텝의 큰 이동량·실패는 남는다. 확정 신호(메뉴/HUD 부재)와 달리
+            # 대조 실패 시 폴백 적용 없이 폐기한다(LK 누적 유지).
+            _delta_mag = math.hypot(_delta[0], _delta[1]) if _delta is not None else 0.0
+            _abnormal = bool(mm["visible"] and not _clean
+                             and (not mm.get("flow_ok")
+                                  or _delta_mag > float(mm_circle["radius"]) * 0.12))
+            if (_abnormal and not self._tracking_abnormal_prev
+                    and self._menu_guard is not None and not self._menu_verify_pending
+                    and int(self.minimap.session) == int(self._menu_guard["session"])):
+                self._menu_verify_pending = True
+                self._menu_verify_confident = False
+                self._menu_verify_tries = 0
+                self._menu_clean_streak = 0
+                log("tracking disruption: guard verify armed")
+            self._tracking_abnormal_prev = _abnormal
             # 가드 갱신: 월드 나침반이 확정된 전체 detect 프레임에서만 한다.
             # (절전 합성 프레임의 evidence는 비어 있어 갱신이 멈추고, 어긋난
             # 패널 프레임이 가드를 덮지 않는다.)
@@ -1830,6 +1856,7 @@ class Engine:
                         or int(self.minimap.session) != int(self._menu_guard["session"])):
                     self._menu_guard = None
                     self._menu_verify_pending = False
+                    self._menu_verify_confident = False
                     self._menu_clean_streak = 0
                     log("menu exit: guard invalidated (session changed)")
                 elif (self._menu_clean_streak >= 2 and self.minimap.last_gray is not None
@@ -1845,16 +1872,30 @@ class Engine:
                             log(f"menu exit: realigned dxdy={_applied[0]:.1f},{_applied[1]:.1f} "
                                 f"shift={_sx:.1f},{_sy:.1f} inliers={_shift['inliers']} method={_shift['method']}")
                     if _applied is None and self._menu_verify_tries >= 30:
-                        _applied = (self._menu_guard["dx"], self._menu_guard["dy"])
-                        log(f"menu exit: fallback to guard dxdy={_applied[0]:.1f},{_applied[1]:.1f} "
-                            f"after {self._menu_verify_tries} tries")
+                        if self._menu_verify_confident:
+                            _applied = (self._menu_guard["dx"], self._menu_guard["dy"])
+                            log(f"menu exit: fallback to guard dxdy={_applied[0]:.1f},{_applied[1]:.1f} "
+                                f"after {self._menu_verify_tries} tries")
+                        else:
+                            # 비확정 예약(트래커 이상 신호)은 대조 실패 시
+                            # LK 누적을 그대로 둔다. 가드 이동량으로 되돌리면
+                            # 정당한 이동까지 지워진다.
+                            log("tracking disruption: guard verify discarded (no match)")
+                            self._menu_verify_pending = False
+                            self._menu_verify_confident = False
+                            self._menu_verify_tries = 0
+                            self._menu_clean_streak = 0
                     if _applied is not None:
                         self.minimap.dx, self.minimap.dy = _applied
                         mm["dx"] = round(_applied[0], 3)
                         mm["dy"] = round(_applied[1], 3)
                         mm["lost"] = False
                         self.minimap.clear_lost()
+                        # 옛 기준 프레임과의 체커 보정이 같은 이동을 이중
+                        # 적용하지 않게 기준을 폐기한다(다음 체크 때 재설정).
+                        self.minimap_checker.clear("guard_realign")
                         self._menu_verify_pending = False
+                        self._menu_verify_confident = False
                         self._menu_verify_tries = 0
                         self._menu_clean_streak = 0
                         # 대조가 끝난 깨끗한 현재 프레임을 즉시 새 가드로 삼는다.
@@ -1874,7 +1915,8 @@ class Engine:
             # fast guard가 표시한 배율 변화 의심은 매 프레임 소비한다. 큰 지도
             # 자동 보정 중에는 체커 기준을 폐기하고 트리거만 버린다.
             scale_suspect = self.minimap.consume_scale_suspect()
-            if mm["visible"] and not mm["lost"] and not mm.get("warmup") and self.minimap_calibrator.has_reference:
+            if (mm["visible"] and not mm["lost"] and not mm.get("warmup")
+                    and self.minimap_calibrator.has_reference and not self._menu_verify_pending):
                 self.minimap_checker.clear("calibration_priority")
                 try:
                     calibration = self.minimap_calibrator.calibrate(
@@ -1925,7 +1967,8 @@ class Engine:
                         packet["minimap"]["reason"] = mm["reason"]
                         log("minimap close verify failed · anchor dropped")
             if (mm["visible"] and not mm["lost"] and not mm.get("warmup")
-                    and not self.minimap_calibrator.has_reference):
+                    and not self.minimap_calibrator.has_reference
+                    and not self._menu_verify_pending):
                 if scale_suspect:
                     trigger = "fast_guard"
                 elif self.minimap.failures >= 2:

@@ -264,6 +264,63 @@ def test_menu_exit_realign_clears_lost():
         e._worker.shutdown(wait=False, cancel_futures=True)
 
 
+def _settle_clean(e):
+    """가드 캡처 + warmup 소진까지 깨끗한 프레임만 흘려보낸다."""
+    e.minimap.dx, e.minimap.dy = 5.0, 7.0
+    for _ in range(4):
+        _process_full(e)
+
+
+def test_tracking_disruption_arms_guard_verify_and_realigns():
+    """ESC 빠른 토글처럼 menu_open이 안 켜져도 큰 이동량 스텝이 대조를 예약한다."""
+    e, _state, holder = _menu_engine()
+    try:
+        clean = holder["frame"]
+        _settle_clean(e)
+        assert e._menu_guard is not None and e._menu_verify_pending is False
+
+        # 패널이 밀려 들어오는 동안처럼 지형이 한 번에 크게 이동한 스텝.
+        holder["frame"] = np.ascontiguousarray(np.roll(clean, 30, axis=1))
+        _process_full(e)
+        assert e._menu_verify_pending is True
+        assert e._menu_verify_confident is False
+        assert e.minimap.dx > 20.0  # 오염이 누적된 상태
+
+        # 복귀 프레임에서는 지형이 실제로 30px 밀린 채 유지된다(정당한 이동).
+        # SIFT 대조가 guard 이동량 + 실제 이동량을 그대로 인정해야 한다.
+        _process_full(e)
+        packet = _process_full(e)
+        assert abs(packet["minimap"]["dx"] - 35.0) < 2.0
+        assert abs(packet["minimap"]["dy"] - 7.0) < 2.0
+        assert e._menu_verify_pending is False
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_disruption_verify_failure_discards_without_applying():
+    """비확정 예약은 대조 실패 시 가드 이동량으로 되돌리지 않고 LK 누적을 유지한다."""
+    e, _state, holder = _menu_engine()
+    try:
+        clean = holder["frame"]
+        _settle_clean(e)
+        holder["frame"] = np.ascontiguousarray(np.roll(clean, 30, axis=1))
+        _process_full(e)
+        assert e._menu_verify_pending is True
+
+        # 대조할 지형이 없는 평탄 프레임(받침만 존재)으로 교체한다.
+        # 받침은 롤된 프레임과 같은 위치(198)에 둬 위상상관 이동이 생기지 않게 한다.
+        flat = np.full((1080, 1920, 3), 128, np.uint8)
+        cv2.circle(flat, (198, 125), 15, (240, 242, 148), -1)
+        holder["frame"] = flat
+        for _ in range(40):
+            _process_full(e)
+        assert e._menu_verify_pending is False
+        # 가드 이동량(5, 7)으로 되돌리지 않았다.
+        assert abs(e.minimap.dx - 35.0) < 3.0
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
 def test_menu_guard_not_poisoned_by_weak_world_frames():
     """월드 증거가 약한 프레임(애니메이션 구간)은 가드를 덮어쓰지 않는다."""
     e, state, _holder = _menu_engine()
