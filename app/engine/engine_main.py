@@ -235,6 +235,7 @@ class Engine:
         self._menu_verify_confident = False
         self._menu_verify_tries = 0
         self._menu_clean_streak = 0
+        self._guard_clean_streak = 0
         self._tracking_abnormal_prev = False
         self._menu_was_open = False
         self._hud_was_present = True
@@ -402,6 +403,7 @@ class Engine:
         self._menu_verify_confident = False
         self._menu_verify_tries = 0
         self._menu_clean_streak = 0
+        self._guard_clean_streak = 0
         self._tracking_abnormal_prev = False
         self._menu_was_open = False
         self._hud_was_present = True
@@ -1713,6 +1715,7 @@ class Engine:
             self._menu_verify_confident = False
             self._menu_verify_tries = 0
             self._menu_clean_streak = 0
+            self._guard_clean_streak = 0
             self._tracking_abnormal_prev = False
             self._hud_was_present = True
         if self.map_open and not detection["map_open"]:
@@ -1832,14 +1835,22 @@ class Engine:
                 self._menu_clean_streak = 0
                 log("tracking disruption: guard verify armed")
             self._tracking_abnormal_prev = _abnormal
-            # 가드 갱신: 월드 나침반이 확정된 전체 detect 프레임에서만 한다.
-            # (절전 합성 프레임의 evidence는 비어 있어 갱신이 멈추고, 어긋난
-            # 패널 프레임이 가드를 덮지 않는다.)
+            # 가드 갱신: 월드 나침반이 확정된 전체 detect 프레임이 기본이다.
+            # 절전 합성 프레임(evidence 없음)에서는 깨끗한 프레임이 2연속
+            # 쌓였을 때만 캡처한다 — 지도 닫기 직후처럼 전체 detect가 드문
+            # 짧은 구간에서도 가드가 비지 않게 한다. evidence가 있는데 월드
+            # 점수가 약하면(메뉴 구간) 캡처하지 않는다.
+            self._guard_clean_streak = self._guard_clean_streak + 1 if _clean else 0
             if _clean and not self._menu_verify_pending and self.minimap.last_gray is not None:
-                _world_ev = (detection.get("evidence", {}) or {}).get("world_compass") or {}
+                _world_ev = (detection.get("evidence", {}) or {}).get("world_compass")
                 _world_thr = max(float(getattr(self.detector, "world_score_required", 0.85)),
                                  float(getattr(self.detector, "open_score_required", 0.78)))
-                if float(_world_ev.get("score", 0.0) or 0.0) >= _world_thr:
+                _world_score = float(_world_ev.get("score", 0.0) or 0.0) if _world_ev else None
+                _capture_ok = (_world_score >= _world_thr if _world_score is not None
+                               else self._guard_clean_streak >= 2)
+                if _capture_ok:
+                    if self._menu_guard is None:
+                        log(f"guard captured world={_world_score if _world_score is not None else -1:.2f}")
                     self._menu_guard = {"gray": self.minimap.last_gray.copy(),
                                         "dx": float(self.minimap.dx), "dy": float(self.minimap.dy),
                                         "session": int(self.minimap.session), "at": now_mono}

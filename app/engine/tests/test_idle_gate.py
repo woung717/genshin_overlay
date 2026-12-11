@@ -378,6 +378,35 @@ def test_hud_absent_arms_guard_verify():
         e._worker.shutdown(wait=False, cancel_futures=True)
 
 
+def test_guard_captured_on_clean_frames_without_world_evidence():
+    """절전 합성 프레임(evidence 없음)에서도 깨끗한 프레임 2연속이면 가드를 캡처한다."""
+    spy = SpyDetector(precheck=False)
+    real_detect = spy.detect
+
+    def detect_no_evidence(frame, exclusions=()):
+        result = real_detect(frame, exclusions)
+        result["evidence"] = {}
+        return result
+
+    spy.detect = detect_no_evidence
+    e = idle_engine(spy)
+    try:
+        holder = {"frame": _gameplay_frame()}
+        e.capture = SimpleNamespace(
+            capture=lambda: (holder["frame"], None),
+            state=SimpleNamespace(message=lambda: {"ok": True}),
+            provider=SimpleNamespace(),
+        )
+        e.minimap.dx, e.minimap.dy = 5.0, 7.0
+        _process_full(e)  # 기준 프레임(streak 1) — 아직 캡처하지 않는다
+        assert e._menu_guard is None
+        _process_full(e)  # 깨끗한 프레임 2연속 — 캡처
+        assert e._menu_guard is not None
+        assert (e._menu_guard["dx"], e._menu_guard["dy"]) == (5.0, 7.0)
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
 def test_deep_idle_precheck_hit_returns_to_active_polling():
     spy = SpyDetector(precheck=True, map_open=False)
     e = idle_engine(spy)
