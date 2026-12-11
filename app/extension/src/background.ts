@@ -10,6 +10,11 @@ import {
   requestId, type HoyolabRequest, type RequestType, type ResponseType,
 } from './shared';
 
+/** 설치된 확장 버전. 앱이 번들 버전과 비교해 일치 여부를 표시하는 데 쓴다. */
+const EXT_VERSION: string | null = (() => {
+  try { return chrome.runtime.getManifest().version || null; } catch { return null; }
+})();
+
 const KEEPALIVE_ALARM = 'genshin-overlay-native-keepalive';
 const RECONNECT_ALARM = 'genshin-overlay-native-reconnect';
 const SESSION_COOKIE_URL = 'https://act.hoyolab.com/ys/app/interactive-map/';
@@ -138,6 +143,7 @@ function postPong(seq: unknown): void {
       type: BRIDGE_PONG,
       seq: typeof seq === 'number' && Number.isSafeInteger(seq) ? seq : null,
       at: Date.now(),
+      ...(EXT_VERSION ? { ext_version: EXT_VERSION } : {}),
     });
   } catch {
     // onDisconnect/다음 요청 실패 경로에서 정리된다.

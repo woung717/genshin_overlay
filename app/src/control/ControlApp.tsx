@@ -11,6 +11,7 @@ import { bridge } from '../bridge';
 import { useApp } from '../store';
 import { ko } from '../i18n.ko';
 import CaptureControls from './CaptureControls';
+import UpdateSection from './UpdateSection';
 import { useReleaseMode } from './release';
 import { wireStoreElectron } from '../overlay/storeSync';
 import { childrenOf, parentChecked, type LabelRowLike } from '../overlay/panelFilter';
@@ -41,7 +42,13 @@ function HelpTip({ text }: { text: string }): React.ReactElement {
 
 export default function ControlApp(): React.ReactElement {
   const [state, setState] = useState<Record<string, unknown> | null>(null);
+  const [appVersion, setAppVersion] = useState<string | null>(null);
   const release = useReleaseMode();
+  useEffect(() => {
+    void bridge.invoke<{ version?: unknown }>('app:info')
+      .then((info) => { if (typeof info?.version === 'string') setAppVersion(info.version); })
+      .catch(() => undefined);
+  }, []);
   const gameWindows = useApp((s) => s.gameWindows);
   const engine = useApp((s) => s.engine);
   const setEngine = useApp((s) => s.setEngine);
@@ -76,7 +83,7 @@ export default function ControlApp(): React.ReactElement {
       <style>{`.help-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:6px;border-radius:50%;border:1px solid #b9c6c0;background:#eef5f1;color:#0b7a55;font-size:11px;font-weight:700;cursor:help;vertical-align:middle;flex-shrink:0}.help-tip::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);width:max-content;max-width:280px;padding:8px 10px;border-radius:8px;background:#182420;color:#f2f7f4;font-size:12px;font-weight:400;line-height:1.5;white-space:normal;opacity:0;pointer-events:none;transition:opacity .15s ease;z-index:60;box-shadow:0 8px 24px rgba(24,36,32,.18)}.help-tip:hover::after,.help-tip:focus-visible::after{opacity:1}.help-tip:focus-visible{outline:2px solid #0b7a55;outline-offset:2px}`}</style>
       <aside style={{ width: 198, flexShrink: 0, background: '#ffffff', borderRight: '1px solid #dde3df', padding: '22px 14px', position: 'sticky', top: 0, height: '100vh', boxSizing: 'border-box' }}>
         <h1 style={{ fontSize: 17, margin: '0 0 2px' }}>Genshin Overlay</h1>
-        <p style={{ fontSize: 12, color: '#5b6b63', margin: '0 0 18px' }}>게임 위 수집 마커 설정</p>
+        <p style={{ fontSize: 12, color: '#5b6b63', margin: '0 0 18px' }}>게임 위 수집 마커 설정{appVersion ? ` · v${appVersion}` : ''}</p>
         <nav aria-label="설정 메뉴" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           {NAV_ITEMS.map((item) => {
             const active = page === item.id;
@@ -108,6 +115,7 @@ export default function ControlApp(): React.ReactElement {
           <h2 style={pageTitleStyle}>시작하기<HelpTip text="처음이라면: 1) 게임 창을 선택하고 캡처 시작 2) 게임으로 돌아가 큰 지도를 열어요. 키 입력이 필요한 설정은 이 창에서 하고, 게임에서는 누를 키를 누른 채 마커를 클릭해요." /></h2>
           <p style={pageHintStyle}>게임 창을 고르고 <b>캡처 시작</b>을 눌러요. 게임으로 돌아간 뒤에는 {clickChord} 키를 누른 채 마커를 클릭하면 수집·즐겨찾기가 바뀌어요.</p>
           <CaptureControls release={release} />
+          <UpdateSection />
         </div>
 
         <div style={{ display: page === 'markers' ? 'block' : 'none' }}>
@@ -752,6 +760,21 @@ function SyncSection(): React.ReactElement {
     void bridge.invoke<{ browserFollow?: boolean }>('state:get').then((state) => setFollow(Boolean(state?.browserFollow))).catch(() => undefined);
   }, []);
 
+  // 확장 버전 일치 표시: 앱이 제공하는 확장과 브라우저에 설치된 확장의 pong 보고 버전을 비교한다.
+  // 확장은 자동 업데이트가 안 되므로, 다르면 수동으로 다시 로드하라고 안내만 한다.
+  const [extStatus, setExtStatus] = useState<{ bundledVersion?: string | null; installedVersion?: string | null; match?: boolean | null } | null>(null);
+  useEffect(() => {
+    let disposed = false;
+    const loadExt = (): void => {
+      void bridge.invoke<{ bundledVersion?: string | null; installedVersion?: string | null; match?: boolean | null }>('extension:status')
+        .then((s) => { if (!disposed) setExtStatus(s); })
+        .catch(() => undefined);
+    };
+    loadExt();
+    const t = setInterval(loadExt, 5000);
+    return () => { disposed = true; clearInterval(t); };
+  }, []);
+
   // 대기 중에는 경과 시간을 세서 보여준다 — 통신이 진행 중인지 사용자가 알 수 있게.
   useEffect(() => {
     if (!busy) return;
@@ -951,6 +974,25 @@ function SyncSection(): React.ReactElement {
       <p style={{ color: '#5b6b63', marginBottom: 0 }}>
         자동으로 설치되지는 않아요. <b>연결 준비하고 폴더 열기</b>를 누른 뒤, Chrome은 chrome://extensions, Edge는 edge://extensions에서
         개발자 모드를 켜고 그 폴더를 <b>압축해제된 확장 프로그램 로드</b>로 선택하세요. 브라우저를 완전히 껐다 켜야 적용돼요.
+      </p>
+      <p style={{
+        marginTop: 6, marginBottom: 0, fontWeight: 600,
+        color: extStatus?.match === true ? '#0b7a55' : extStatus?.match === false ? '#b54708' : '#5b6b63',
+      }}>
+        확장 버전 확인:{' '}
+        {extStatus?.installedVersion
+          ? `설치됨 v${extStatus.installedVersion}`
+          : sync.state === 'disconnected'
+            ? '브라우저 확장 미연결'
+            : '설치 버전 확인 불가 (구버전 확장일 수 있어요)'}
+        {extStatus?.bundledVersion ? ` · 앱 포함 v${extStatus.bundledVersion}` : ''}
+        {extStatus?.match === true
+          ? ' — 버전 일치 ✓'
+          : extStatus?.match === false
+            ? ' — 버전이 달라요. 위 폴더의 확장을 새로 로드해 주세요.'
+            : extStatus?.installedVersion
+              ? ' — 앱 포함 버전과 비교할 수 없어요.'
+              : ''}
       </p>
     </details>
     <details style={{ marginTop: 8, color: '#5b6b63' }}>

@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { WebSocketServer, WebSocket } from 'ws';
 import { spawnEngineProcess, stopEngine, findVenvPython } from './engine-launcher';
 import { shouldReceiveMouse, shouldHideForGamePress } from './input-policy';
@@ -44,6 +44,7 @@ import {overlayWindowOptions,protectOverlayActivation,setWindowActivationProtect
 import {installNativeHost} from './portable-extension';
 import { PROTOCOL_VERSION, BRIDGE_PONG, type EngineMessage, type EngineCommand, type GameWindowMessage, type LocationMessage, type DetectionMessage, type MinimapMessage, type MinimapCorrectionMessage, type MinimapCloseVerificationMessage, type MinimapResyncMessage, type MinimapPlaceMessage, type MinimapAnchorCommand, type MinimapPlaceStats, type HoyolabFocusResponse } from './protocol';
 import { startBridgeHeartbeat } from './bridge-heartbeat';
+import { RELEASES_PAGE_URL, buildMacApplyScript, buildWindowsApplyScript, downloadReleaseAsset, fetchLatestRelease, isUpdateAvailable, macAppBundlePath, parseVersion, type ReleaseInfo } from './updater';
 import { DETAIL_CACHE_MAX, DETAIL_CACHE_TTL_MS, normalizeDetailContent, normalizeDetailImageUrl, type MarkerDetail, type MarkerDetailResult } from './marker-detail';
 import { planHoverMove, type HoverMoveState } from './hover-move';
 
@@ -73,6 +74,15 @@ let wsPort = 0;      // 파이썬 엔진 루프백 포트
 let nmhPort = 0;     // NMH 브리지 포트
 let nmhToken = '';
 let nmhSocket: WebSocket | null = null;
+/** 마지막 pong이 보고한 설치 확장 버전. 연결이 끊기거나 구버전 pong이면 null. */
+let bridgeExtensionVersion: string | null = null;
+// ── GitHub Release 기반 업데이트 상태 ──
+interface UpdateDownloadState { phase: 'idle' | 'downloading' | 'downloaded' | 'error'; receivedBytes: number; totalBytes: number; path: string; error: string }
+let updateCache: { at: number; info: ReleaseInfo } | null = null;
+let updateDownload: UpdateDownloadState = { phase: 'idle', receivedBytes: 0, totalBytes: 0, path: '', error: '' };
+let updateAbort: AbortController | null = null;
+let downloadedUpdate: { info: ReleaseInfo; path: string } | null = null;
+const UPDATE_CHECK_TTL_MS = 60 * 60 * 1000;
 let wsToken = '';
 let overlay: BrowserWindow | undefined;
 let mainWin: BrowserWindow | undefined;
@@ -898,7 +908,7 @@ function extBridge(socket: WebSocket): void {
     heartbeat.stop();
     log(db, 'info', 'sync', 'NMH 연결 종료');
     failHoyolabSessionRequests('브라우저 확장 연결이 종료되었습니다.');
-    if (nmhSocket === socket) { nmhSocket = null; sync.clearBridge(); hoyolabFilterSyncState.resetSource('browser'); }
+    if (nmhSocket === socket) { nmhSocket = null; bridgeExtensionVersion = null; sync.clearBridge(); hoyolabFilterSyncState.resetSource('browser'); }
   });
   socket.on('message', (raw) => {
     let msg: unknown;
@@ -907,6 +917,8 @@ function extBridge(socket: WebSocket): void {
     const m = msg as Record<string, unknown>;
     if (m.type === BRIDGE_PONG) {
       heartbeat.notePong();
+      const ev = m.ext_version;
+      if (typeof ev === 'string' && ev.length <= 32 && parseVersion(ev)) bridgeExtensionVersion = ev;
       return;
     }
     if (m.type === 'hoyolab.session_response') {
@@ -933,7 +945,7 @@ function extBridge(socket: WebSocket): void {
       }, 1500);
     } else if (m.type === 'host.status') {
       log(db, 'warn', 'sync', `host.status: ${String(m.error ?? '')}`);
-      if (nmhSocket === socket) { nmhSocket = null; sync.clearBridge(); hoyolabFilterSyncState.resetSource('browser'); }
+      if (nmhSocket === socket) { nmhSocket = null; bridgeExtensionVersion = null; sync.clearBridge(); hoyolabFilterSyncState.resetSource('browser'); }
     }
   });
 }
@@ -943,6 +955,140 @@ function browserExtensionDir(): string {
   return app.isPackaged && process.platform === 'win32'
     ? path.join(path.dirname(process.execPath), 'extension')
     : path.join(APP_ROOT, 'dist-extension');
+}
+
+/** 앱이 번들로 제공하는 확장 버전(manifest 기준). 찾지 못하면 null. */
+function bundledExtensionVersion(): string | null {
+  const candidates = [
+    path.join(browserExtensionDir(), 'manifest.json'),
+    path.join(process.resourcesPath, 'extension', 'manifest.json'),
+    path.join(APP_ROOT, 'extension', 'manifest.json'),
+  ];
+  for (const p of candidates) {
+    try {
+      const v = (JSON.parse(fs.readFileSync(p, 'utf8')) as { version?: unknown }).version;
+      if (typeof v === 'string' && parseVersion(v)) return v;
+    } catch { /* 다음 후보를 시도한다 */ }
+  }
+  return null;
+}
+
+function updateCheckPayload(current: string, info: ReleaseInfo | null, error: string | null) {
+  return {
+    ok: !error,
+    current,
+    latest: info ? {
+      tag: info.tag,
+      version: info.version,
+      name: info.name,
+      notes: info.notes,
+      url: info.url,
+      publishedAt: info.publishedAt,
+      asset: info.asset ? { name: info.asset.name, size: info.asset.size, hasDigest: info.asset.sha256 !== null } : null,
+    } : null,
+    updateAvailable: info ? isUpdateAvailable(current, info.version) : false,
+    downloaded: !!info && downloadedUpdate?.info.tag === info.tag,
+    error: error ?? undefined,
+  };
+}
+
+async function checkForUpdate(force: boolean) {
+  const current = app.getVersion();
+  if (!force && updateCache && Date.now() - updateCache.at < UPDATE_CHECK_TTL_MS) {
+    return updateCheckPayload(current, updateCache.info, null);
+  }
+  try {
+    const info = await fetchLatestRelease();
+    updateCache = { at: Date.now(), info };
+    if (downloadedUpdate && downloadedUpdate.info.tag !== info.tag) {
+      downloadedUpdate = null;
+      updateDownload = { phase: 'idle', receivedBytes: 0, totalBytes: 0, path: '', error: '' };
+    }
+    log(db, 'info', 'update', `최신 릴리즈 확인: ${info.tag} (현재 ${current})`);
+    return updateCheckPayload(current, info, null);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log(db, 'warn', 'update', `업데이트 확인 실패: ${message}`);
+    return updateCheckPayload(current, updateCache?.info ?? null, message);
+  }
+}
+
+function startUpdateDownload(): { ok: boolean; error?: string } {
+  if (updateDownload.phase === 'downloading') return { ok: true };
+  const info = updateCache?.info;
+  const asset = info?.asset;
+  if (!info || !asset) return { ok: false, error: '다운로드할 업데이트 자산이 없습니다. 먼저 최신 버전을 확인해 주세요.' };
+  const dest = path.join(app.getPath('downloads'), path.basename(asset.name));
+  updateAbort = new AbortController();
+  updateDownload = { phase: 'downloading', receivedBytes: 0, totalBytes: asset.size, path: dest, error: '' };
+  downloadedUpdate = null;
+  log(db, 'info', 'update', `업데이트 다운로드 시작: ${asset.name}`);
+  void downloadReleaseAsset({
+    asset,
+    destPath: dest,
+    signal: updateAbort.signal,
+    onProgress: (p) => {
+      updateDownload.receivedBytes = p.receivedBytes;
+      if (p.totalBytes > 0) updateDownload.totalBytes = p.totalBytes;
+    },
+  }).then((r) => {
+    downloadedUpdate = { info, path: r.path };
+    updateDownload = { phase: 'downloaded', receivedBytes: r.bytes, totalBytes: r.bytes, path: r.path, error: '' };
+    log(db, 'info', 'update', `업데이트 다운로드 완료·검증 통과: ${r.path}`);
+  }).catch((error) => {
+    const aborted = (error as { name?: string })?.name === 'AbortError';
+    updateDownload = { phase: aborted ? 'idle' : 'error', receivedBytes: 0, totalBytes: asset.size, path: '', error: aborted ? '' : (error instanceof Error ? error.message : String(error)) };
+    log(db, aborted ? 'info' : 'warn', 'update', aborted ? '업데이트 다운로드 취소' : `업데이트 다운로드 실패: ${String(error)}`);
+  }).finally(() => { updateAbort = null; });
+  return { ok: true };
+}
+
+function applyDownloadedUpdate(): { ok: boolean; error?: string } {
+  const dl = downloadedUpdate;
+  if (!dl) return { ok: false, error: '먼저 업데이트를 다운로드해 주세요.' };
+  const updatesDir = path.join(userDataDir, 'updates');
+  try {
+    fs.mkdirSync(updatesDir, { recursive: true });
+    if (process.platform === 'win32') {
+      const scriptPath = path.join(updatesDir, 'apply-update.ps1');
+      fs.writeFileSync(scriptPath, buildWindowsApplyScript({
+        pid: process.pid,
+        zipPath: dl.path,
+        appDir: path.dirname(process.execPath),
+        exeName: path.basename(process.execPath),
+        stagingDir: path.join(updatesDir, 'staging'),
+      }), 'utf8');
+      const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath], { detached: true, stdio: 'ignore', windowsHide: true });
+      child.unref();
+    } else if (process.platform === 'darwin') {
+      if (!dl.path.toLowerCase().endsWith('.zip')) return { ok: false, error: '자동 적용은 zip 자산만 지원합니다. 다운로드 폴더의 파일을 이용해 직접 교체해 주세요.' };
+      if (process.execPath.includes('/AppTranslocation/')) return { ok: false, error: 'macOS가 앱을 임시 위치에서 실행 중이라 자동 적용할 수 없습니다. 다운로드 폴더의 파일을 이용해 직접 교체해 주세요.' };
+      const bundle = macAppBundlePath(process.execPath);
+      if (!bundle) return { ok: false, error: '실행 파일 위치에서 앱 번들을 찾지 못했습니다.' };
+      const scriptPath = path.join(updatesDir, 'apply-update.sh');
+      fs.writeFileSync(scriptPath, buildMacApplyScript({
+        pid: process.pid,
+        zipPath: dl.path,
+        appBundlePath: bundle,
+        stagingDir: path.join(updatesDir, 'staging'),
+      }), 'utf8');
+      fs.chmodSync(scriptPath, 0o755);
+      const child = spawn('/bin/sh', [scriptPath], { detached: true, stdio: 'ignore' });
+      child.unref();
+    } else {
+      return { ok: false, error: '이 플랫폼에서는 자동 적용을 지원하지 않습니다.' };
+    }
+  } catch (error) {
+    return { ok: false, error: `적용 준비 실패: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  log(db, 'info', 'update', `업데이트 적용 시작 (${dl.info.tag}) — 앱을 종료합니다.`);
+  // 스크립트가 프로세스 종료를 기다리므로, IPC 응답이 나간 뒤 종료한다.
+  setTimeout(() => exitApp(0), 300);
+  return { ok: true };
+}
+
+function updateSenderDenied(sender: unknown): boolean {
+  return !!sender && !!mainWin && sender !== mainWin.webContents;
 }
 
 /** 메뉴에서 명시적으로 호출할 때만 Native Host를 등록한다(시작 시 자동 등록 금지). */
@@ -4823,7 +4969,13 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
   },
   'extension:status': () => {
     const dir = browserExtensionDir();
-    return {ok: fs.existsSync(dir), path: dir, packaged: app.isPackaged, platform: process.platform};
+    const bundledVersion = bundledExtensionVersion();
+    const installedVersion = bridgeExtensionVersion;
+    return {
+      ok: fs.existsSync(dir), path: dir, packaged: app.isPackaged, platform: process.platform,
+      bundledVersion, installedVersion,
+      match: bundledVersion && installedVersion ? bundledVersion === installedVersion : null,
+    };
   },
   'app:info': () => ({
     // release = electron-builder로 패키징된 실행 파일. 개발 실행(npm start)은 false.
@@ -4831,6 +4983,38 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     version: app.getVersion(),
     platform: process.platform,
   }),
+  'update:check': async (payload, sender) => {
+    if (updateSenderDenied(sender)) return { ok: false, current: app.getVersion(), latest: null, updateAvailable: false, error: '설정 창에서만 사용할 수 있습니다.' };
+    const force = !!(payload as { force?: unknown } | undefined)?.force;
+    return checkForUpdate(force);
+  },
+  'update:download': (_payload, sender) => {
+    if (updateSenderDenied(sender)) return { ok: false, error: '설정 창에서만 사용할 수 있습니다.' };
+    return startUpdateDownload();
+  },
+  'update:status': (_payload, sender) => {
+    if (updateSenderDenied(sender)) return { current: app.getVersion(), phase: 'idle', receivedBytes: 0, totalBytes: 0, path: '', error: '', downloadedTag: null, updateAvailable: false };
+    return {
+      current: app.getVersion(),
+      ...updateDownload,
+      downloadedTag: downloadedUpdate?.info.tag ?? null,
+      updateAvailable: updateCache ? isUpdateAvailable(app.getVersion(), updateCache.info.version) : false,
+    };
+  },
+  'update:cancel': (_payload, sender) => {
+    if (updateSenderDenied(sender)) return { ok: false, error: '설정 창에서만 사용할 수 있습니다.' };
+    updateAbort?.abort();
+    return { ok: true };
+  },
+  'update:apply': (_payload, sender) => {
+    if (updateSenderDenied(sender)) return { ok: false, error: '설정 창에서만 사용할 수 있습니다.' };
+    return applyDownloadedUpdate();
+  },
+  'update:open_release': async (_payload, sender) => {
+    if (updateSenderDenied(sender)) return { ok: false, error: '설정 창에서만 사용할 수 있습니다.' };
+    await shell.openExternal(updateCache?.info.url ?? RELEASES_PAGE_URL);
+    return { ok: true };
+  },
   'debug:capture_overlay': (payload) => {
     const requested = parseCaptureOverlayPayload(payload);
     if (requested === null) return { ok: true, enabled: captureOverlayEnabled() };

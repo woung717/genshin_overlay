@@ -630,6 +630,8 @@ export interface BridgePong {
   type: typeof BRIDGE_PONG;
   seq: number;
   at: number;
+  /** 설치된 확장 버전(manifest 기준). 구버전 확장은 넣지 않으므로 선택 필드다. */
+  ext_version?: string;
 }
 
 /** 앱 → 브라우저: 화면에서 인식한 map/bbox로 Hoyolab 상태·좌표 쿼리 */
