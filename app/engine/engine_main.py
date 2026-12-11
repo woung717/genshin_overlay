@@ -224,6 +224,9 @@ class Engine:
         self._marker_retries = 0
         self._minimap_sig = None
         self._minimap_live = False
+        # 마지막 실측 메뉴 화면 여부. 절전 합성 프레임도 이 값을 물려받아
+        # 안전망 전체 detect 사이에도 메뉴 숨김이 풀리지 않게 한다.
+        self._menu_open = False
         self._minimap_resume_at = 0.0
         # 지도창 모드에서 5초마다 미니맵 지형을 atlas 지도 이미지와 대조해
         # 누적 위치 오차를 절대 위치로 보정한다.
@@ -382,6 +385,7 @@ class Engine:
         self._marker_retry_at = 0.0
         self._marker_retries = 0
         self._minimap_resume_at = 0.0
+        self._menu_open = False
         self._minimap_open_hold_logged = False
         self._minimap_close_guard = None
         self._minimap_close_verify = False
@@ -1626,6 +1630,7 @@ class Engine:
         elif full_reason is not None:
             self._last_full_at = now_mono
             detection = self.detector.detect(frame, exclusions_detect)
+            self._menu_open = bool(detection.get("menu_open", False))
             if self.map_open:
                 self._last_map_full_at = now_mono
             self._last_detection = detection
@@ -1662,7 +1667,9 @@ class Engine:
                 self._active_at = now_mono
         else:
             # 스트릭/상태를 건드리지 않는 합성 닫힘 결과 — 이 프레임은 detect를 돌리지 않았다.
+            # 메뉴 상태는 마지막 실측값을 물려받는다(합성 프레임에서 메뉴 숨김이 풀리면 깜빡인다).
             detection = {"map_open": False, "method": "template_anchors", "score": 0.0,
+                         "menu_open": self._menu_open,
                          "open_frames": getattr(self.detector, "open_streak", 0),
                          "close_frames": getattr(self.detector, "close_streak", 0),
                          "masked_regions": [], "evidence": {}}

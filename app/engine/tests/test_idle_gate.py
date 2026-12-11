@@ -127,6 +127,37 @@ def test_deep_idle_precheck_closed_skips_detect_and_returns_synthetic_closed():
         e._worker.shutdown(wait=False, cancel_futures=True)
 
 
+def test_deep_idle_synthetic_frames_keep_last_menu_state():
+    """안전망 전체 detect로 메뉴를 확인한 뒤, 합성 프레임에서도 숨김이 유지돼야 한다.
+
+    합성 닫힘 detection에 menu_open이 없으면 트래커 step이 다시 돌아 마커가
+    안전망 주기(2초)마다 깜빡인다.
+    """
+    spy = SpyDetector(precheck=False)
+    real_detect = spy.detect
+
+    def detect_with_menu(frame, exclusions=()):
+        result = real_detect(frame, exclusions)
+        result["menu_open"] = True
+        return result
+
+    spy.detect = detect_with_menu
+    e = idle_engine(spy)
+    try:
+        e._last_full_at = 0.0  # 안전망 전체 detect가 즉시 도는 상태
+        packet = e._process([], None, False)
+        assert packet["detection"]["menu_open"] is True
+        assert packet["minimap"]["visible"] is False
+        detects_after_first = len(spy.detects)
+
+        packet2 = e._process([], None, False)  # 절전 합성 프레임(detect 미호출)
+        assert len(spy.detects) == detects_after_first
+        assert packet2["detection"]["menu_open"] is True
+        assert packet2["minimap"]["visible"] is False
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
 def test_deep_idle_precheck_hit_returns_to_active_polling():
     spy = SpyDetector(precheck=True, map_open=False)
     e = idle_engine(spy)
