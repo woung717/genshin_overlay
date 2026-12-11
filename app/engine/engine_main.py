@@ -227,6 +227,12 @@ class Engine:
         # 마지막 실측 메뉴 화면 여부. 절전 합성 프레임도 이 값을 물려받아
         # 안전망 전체 detect 사이에도 메뉴 숨김이 풀리지 않게 한다.
         self._menu_open = False
+        # 메뉴 진입 직전의 마지막 깨끗한(월드 나침반 확정) 누적 이동량 스냅샷.
+        # 패널이 열리는 애니메이션 동안 LK가 패널 이동을 밟아 오염된 dx/dy를
+        # 메뉴 진입 시 이 값으로 되돌린다.
+        self._pre_menu_dxdy: tuple[float, float] | None = None
+        self._pre_menu_at = 0.0
+        self._menu_was_open = False
         self._minimap_resume_at = 0.0
         # 지도창 모드에서 5초마다 미니맵 지형을 atlas 지도 이미지와 대조해
         # 누적 위치 오차를 절대 위치로 보정한다.
@@ -386,6 +392,9 @@ class Engine:
         self._marker_retries = 0
         self._minimap_resume_at = 0.0
         self._menu_open = False
+        self._pre_menu_dxdy = None
+        self._pre_menu_at = 0.0
+        self._menu_was_open = False
         self._minimap_open_hold_logged = False
         self._minimap_close_guard = None
         self._minimap_close_verify = False
@@ -1688,6 +1697,7 @@ class Engine:
             self._marker_retry_at = 0.0
             self._marker_retries = 0
             self._map_icon_last_at = -1e9
+            self._menu_was_open = False
         if self.map_open and not detection["map_open"]:
             # 닫힘 애니메이션 프레임은 미니맵 추적·자동 보정 기준으로 쓰지 않는다.
             # step()이 강제 세션 리셋과 0.35초 유예를 시작한다.
@@ -1735,6 +1745,12 @@ class Engine:
             if detection.get("menu_open"):
                 # ESC·메뉴 화면: 게임도 지도도 아닌 화면이므로 마커를 숨기고
                 # 추적 기준만 동결한다(복귀 시 같은 앵커로 이어지게 hold()).
+                # 메뉴 진입 첫 프레임이면, 열리는 애니메이션 동안 패널 이동을
+                # 밟아 오염된 dx/dy를 진입 직전 스냅샷으로 되돌린다.
+                if (not self._menu_was_open and self._pre_menu_dxdy is not None
+                        and now_mono - self._pre_menu_at <= 2.0):
+                    self.minimap.dx, self.minimap.dy = self._pre_menu_dxdy
+                self._menu_was_open = True
                 self.minimap.hold(reason="메뉴 화면")
                 packet["minimap"] = self.minimap_message(
                     visible=False, lost=self.minimap.lost, hud=False,
@@ -1743,7 +1759,17 @@ class Engine:
                     reason="메뉴 화면", captured_at=packet.get("captured_at"),
                 )
                 return packet
+            self._menu_was_open = False
             mm = self.minimap.step(frame)
+            # 월드 나침반이 확정된 깨끗한 게임플레이 프레임에서만 스냅샷을 갱신한다.
+            # 메뉴 열리는 애니메이션 구간의 오염된 이동량은 스냅샷에 들어가지 않는다.
+            if mm["visible"] and not mm["lost"] and mm.get("hud", True):
+                _world_ev = detection.get("evidence", {}).get("world_compass", {})
+                _world_thr = max(float(getattr(self.detector, "world_score_required", 0.85)),
+                                 float(getattr(self.detector, "open_score_required", 0.78)))
+                if float(_world_ev.get("score", 0.0)) >= _world_thr:
+                    self._pre_menu_dxdy = (self.minimap.dx, self.minimap.dy)
+                    self._pre_menu_at = now_mono
             mm_circle = mm.get("circle") or minimap_circle(w, h)
             close_verify = self._resolve_minimap_close_verify(mm)
             packet["minimap"] = self.minimap_message(

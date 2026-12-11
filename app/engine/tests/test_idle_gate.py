@@ -158,6 +158,55 @@ def test_deep_idle_synthetic_frames_keep_last_menu_state():
         e._worker.shutdown(wait=False, cancel_futures=True)
 
 
+def _gameplay_frame() -> np.ndarray:
+    rng = np.random.default_rng(3)
+    noise = rng.integers(0, 256, (540, 960, 3), dtype=np.uint8)
+    frame = cv2.resize(noise, (1920, 1080), interpolation=cv2.INTER_CUBIC)
+    cv2.circle(frame, (168, 125), 15, (240, 242, 148), -1)  # 미니맵 받침(공식 중심)
+    return frame
+
+
+def test_menu_entry_restores_pre_menu_dxdy():
+    """패널이 열리는 애니메이션 동안 오염된 dx/dy를 메뉴 진입 시 스냅샷으로 되돌린다."""
+    spy = SpyDetector(precheck=False)
+    spy.world_score_required = 0.85
+    spy.open_score_required = 0.78
+    menu = {"open": False}
+    real_detect = spy.detect
+
+    def detect_dyn(frame, exclusions=()):
+        result = real_detect(frame, exclusions)
+        result["menu_open"] = menu["open"]
+        result["evidence"] = {"world_compass": {"score": 0.5 if menu["open"] else 0.95, "rect": None}}
+        return result
+
+    spy.detect = detect_dyn
+    e = idle_engine(spy)
+    try:
+        frame = _gameplay_frame()
+        e.capture = SimpleNamespace(
+            capture=lambda: (frame, None),
+            state=SimpleNamespace(message=lambda: {"ok": True}),
+            provider=SimpleNamespace(),
+        )
+        e.minimap.dx, e.minimap.dy = 5.0, 7.0
+        e._last_full_at = 0.0
+        packet = e._process([], None, False)
+        assert packet["minimap"]["visible"] is True
+        snapshot = e._pre_menu_dxdy
+        assert snapshot is not None
+
+        # 열리는 애니메이션 동안 패널 이동을 밟아 오염된 상태로 만든다.
+        e.minimap.dx, e.minimap.dy = 105.0, -40.0
+        menu["open"] = True
+        e._last_full_at = 0.0
+        packet2 = e._process([], None, False)
+        assert packet2["minimap"]["visible"] is False
+        assert (e.minimap.dx, e.minimap.dy) == snapshot
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
 def test_deep_idle_precheck_hit_returns_to_active_polling():
     spy = SpyDetector(precheck=True, map_open=False)
     e = idle_engine(spy)
