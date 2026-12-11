@@ -23,7 +23,7 @@ from map_icons import MapIconDetector
 from matcher import AtlasMatcher
 from motion_gate import MotionGate, same_map_view
 from frame_gate import FrameGate
-from minimap_tracker import POST_CLOSE_GRACE_SECONDS, MinimapScaleChecker, MinimapTracker, match_close_terrain, minimap_circle, terrain_shift, tracking_mask
+from minimap_tracker import POST_CLOSE_GRACE_SECONDS, MinimapScaleChecker, MinimapTracker, detect_player_center, match_close_terrain, minimap_circle, terrain_shift, tracking_mask
 from minimap_calibrator import MinimapCalibrator
 from minimap_place_cache import (
     TRACK_MIN_ATLAS_PX,
@@ -1777,6 +1777,17 @@ class Engine:
                 )
                 return packet
             self._menu_was_open = False
+            if self._menu_verify_pending and detect_player_center(frame, minimap_circle(w, h)) is None:
+                # 복귀 대조 대기 중 받침이 없는 프레임(닫힘 페이드/블러)은
+                # step()에 넣지 않고 동결한다. 밟으면 failures/blank가 쌓여
+                # lost가 확정되고 대조가 무효화된다.
+                self.minimap.hold(reason="메뉴 복귀 확인 중")
+                packet["minimap"] = self.minimap_message(
+                    visible=False, lost=False, hud=False, circle=minimap_circle(w, h),
+                    dx=self.minimap.dx, dy=self.minimap.dy,
+                    reason="메뉴 복귀 확인 중", captured_at=packet.get("captured_at"),
+                )
+                return packet
             mm = self.minimap.step(frame)
             mm_circle = mm.get("circle") or minimap_circle(w, h)
             # 깨끗한 프레임: 받침 검출 + 광류 성공 + (기준 프레임이거나 적용
@@ -1806,16 +1817,21 @@ class Engine:
                     self._menu_guard = {"gray": self.minimap.last_gray.copy(),
                                         "dx": float(self.minimap.dx), "dy": float(self.minimap.dy),
                                         "session": int(self.minimap.session), "at": now_mono}
-            # 메뉴 복귀 재대조: 깨끗한 프레임이 2연속 쌓이면 가드와 현재
-            # 지형의 절대 이동량으로 dx/dy를 되돌린다.
+            # 메뉴 복귀 재대조: 받침이 잡히는 프레임이 2연속 쌓이면 가드와
+            # 현재 지형의 절대 이동량으로 dx/dy를 되돌린다. 애니메이션 구간에
+            # lost가 확정됐어도 대조 자체는 가능하므로 무효화하지 않고,
+            # 적용 시점에 clear_lost()로 끊김 상태를 해제한다.
             if self._menu_verify_pending:
-                self._menu_clean_streak = self._menu_clean_streak + 1 if _clean else 0
-                if (self._menu_guard is None or int(self.minimap.session) != int(self._menu_guard["session"])
-                        or mm["lost"]):
+                if mm.get("hud", True) and mm.get("pedestal"):
+                    self._menu_clean_streak += 1
+                else:
+                    self._menu_clean_streak = 0
+                if (self._menu_guard is None
+                        or int(self.minimap.session) != int(self._menu_guard["session"])):
                     self._menu_guard = None
                     self._menu_verify_pending = False
                     self._menu_clean_streak = 0
-                    log("menu exit: guard invalidated (session/lost)")
+                    log("menu exit: guard invalidated (session changed)")
                 elif (self._menu_clean_streak >= 2 and self.minimap.last_gray is not None
                         and self.minimap.last_gray.shape == self._menu_guard["gray"].shape):
                     self._menu_verify_tries += 1
@@ -1836,13 +1852,22 @@ class Engine:
                         self.minimap.dx, self.minimap.dy = _applied
                         mm["dx"] = round(_applied[0], 3)
                         mm["dy"] = round(_applied[1], 3)
+                        mm["lost"] = False
+                        self.minimap.clear_lost()
                         self._menu_verify_pending = False
                         self._menu_verify_tries = 0
                         self._menu_clean_streak = 0
-                        self._menu_guard = None
+                        # 대조가 끝난 깨끗한 현재 프레임을 즉시 새 가드로 삼는다.
+                        # 안전망 전역 detect를 기다리지 않으므로, 메뉴를 곧바로
+                        # 다시 열어도 가드가 없어 대조가 비는 일이 없다.
+                        self._menu_guard = {"gray": self.minimap.last_gray.copy(),
+                                            "dx": float(_applied[0]), "dy": float(_applied[1]),
+                                            "session": int(self.minimap.session), "at": now_mono}
             close_verify = self._resolve_minimap_close_verify(mm)
             packet["minimap"] = self.minimap_message(
-                visible=mm["visible"], lost=mm["lost"], dx=mm["dx"], dy=mm["dy"],
+                # 대조 대기 중의 lost는 앱 앵커를 버리게 하지 않는다(적용 시 해제).
+                visible=mm["visible"], lost=mm["lost"] and not self._menu_verify_pending,
+                dx=mm["dx"], dy=mm["dy"],
                 circle=mm_circle, reason=mm.get("reason"), hud=mm.get("hud", True),
                 captured_at=packet.get("captured_at"), close_verify=close_verify,
             )

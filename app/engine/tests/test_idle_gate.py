@@ -224,7 +224,42 @@ def test_menu_exit_realigns_dxdy_to_guard():
         # 두 번째 깨끗한 프레임에서 가드와 대조해 원래 위치로 되돌린다.
         packet4 = _process_full(e)
         assert packet4["minimap"]["dx"] == 5.0 and packet4["minimap"]["dy"] == 7.0
-        assert e._menu_verify_pending is False and e._menu_guard is None
+        assert e._menu_verify_pending is False
+        # 대조 직후 현재 프레임이 새 가드로 즉시 캡처된다(재진입 시 가드 없음 방지).
+        assert e._menu_guard is not None
+        assert (e._menu_guard["dx"], e._menu_guard["dy"]) == (5.0, 7.0)
+
+        # 곧바로 메뉴를 다시 열어도 재대조가 예약된다.
+        state["menu"] = True
+        _process_full(e)
+        assert e._menu_verify_pending is True
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_menu_exit_realign_clears_lost():
+    """애니메이션 구간에 lost가 확정돼도 대조가 무효화되지 않고 적용 시 해제된다."""
+    e, state, _holder = _menu_engine()
+    try:
+        e.minimap.dx, e.minimap.dy = 5.0, 7.0
+        _process_full(e)  # 가드 캡처
+        state["menu"] = True
+        _process_full(e)  # 메뉴 진입: 재대조 예약 + hold
+
+        # 열림/닫힘 애니메이션 스텝에서 failures가 쌓여 lost가 확정된 상태.
+        e.minimap.dx, e.minimap.dy = 105.0, -40.0
+        e.minimap.lost = True
+        state["menu"] = False
+
+        # 대조 대기 중 lost 패킷이 앱 앵커를 버리게 하지 않는다.
+        packet3 = _process_full(e)
+        assert packet3["minimap"]["lost"] is False
+
+        # 두 번째 프레임에서 대조가 적용되고 lost가 해제된다.
+        packet4 = _process_full(e)
+        assert packet4["minimap"]["dx"] == 5.0 and packet4["minimap"]["dy"] == 7.0
+        assert packet4["minimap"]["lost"] is False
+        assert e.minimap.lost is False
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)
 

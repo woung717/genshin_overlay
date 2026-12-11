@@ -299,6 +299,20 @@ class MinimapTracker:
         self._last_delta = None
         self._last_flow_ok = False
 
+    def clear_lost(self) -> None:
+        """절대 위치 재대조(SIFT)로 dx/dy를 되돌린 뒤 추적을 재개한다.
+
+        메뉴 애니메이션 구간에서 쌓인 failures/blank가 lost를 확정해도,
+        가드 대조 성공으로 위치가 확정되면 끊김 상태를 해제하고 다음
+        프레임부터 새 기준(prev_gray)으로 이동량을 다시 누적한다.
+        """
+        self.lost = False
+        self.failures = 0
+        self.blank_frames = 0
+        self._points = None
+        self._point_age = 0
+        self.warmup = max(1, int(self.warmup))
+
     def _resume_grace_active(self) -> bool:
         return time.monotonic() < self.resume_grace_until
 
