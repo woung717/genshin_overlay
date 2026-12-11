@@ -68,7 +68,7 @@
     filteredMarkerTypesData?: FilterLayerNode[];
     toggleLayer?: (node: FilterLayerNode, visible?: boolean) => unknown;
     toggleLayerById?: (id: number, visible?: boolean) => unknown;
-    $watch?: (expression: string, callback: () => void, options?: { deep?: boolean }) => unknown;
+    toggleLayerWithoutChangingQuery?: (node: FilterLayerNode, visible?: boolean, flag?: unknown) => unknown;
     $el?: Element;
   }
   interface PointCache { points: PointEntry[]; labels: Map<number, string>; complete: boolean; at: number }
@@ -500,21 +500,27 @@
   }
 
   // ---- 표시 선택 변경 이벤트 훅 ----
-  // 패널의 Vue 반응성($watch deep)을 구독해 변경이 있을 때만 앱에 알린다.
-  // $watch가 없는 컴포넌트에서는 toggleLayer/toggleLayerById를 감싸 같은 효과를 낸다.
-  // 훅 설치 직후에는 베이스라인 스냅샷(baseline=true)을 한 번 보내고, 이후에는
-  // 실제 변경이 있을 때만(서명 변화) 보낸다. 앱이 적용한 값의 되돌림 이벤트는
-  // 앱 쪽 기준 병합에서 변경 없음으로 걸러진다.
+  // 패널의 토글 메서드(toggleLayer/toggleLayerById/toggleLayerWithoutChangingQuery)를
+  // 감싸 변경이 있을 때만 앱에 알린다. $watch deep은 쓰지 않는다: leaf 노드에는
+  // Leaflet 마커 배열(group2)과 레이어 그룹이 붙어 있어 deep traverse가 그 그래프를
+  // 타고 들어가 Vue 스케줄러를 멈출 수 있고(팝업 렌더링 중단), 실제로 팝업이
+  // 비는 증상이 관찰됐다. 훅 설치 직후에는 베이스라인 스냅샷(baseline=true)을
+  // 한 번 보내고, 이후에는 실제 변경이 있을 때만(서명 변화) 보낸다. 앱이 적용한
+  // 값의 되돌림 이벤트는 앱 쪽 기준 병합에서 변경 없음으로 걸러진다.
   let hookedFilterPanel: VueLike | null = null;
   let lastEmittedFilterSignature: string | null = null;
   let lastFilterEnsureAt = 0;
   let filterEmitTimer: ReturnType<typeof setTimeout> | undefined;
 
   function emitFilterLabelsChanged(): boolean {
-    const component = findFilterPanelComponent(findVueRoot());
-    if (!component) return false;
-    const snapshot = readFilterPanelLabels(component);
-    if (!snapshot) return false;
+    // 훅은 보조 기능이다. 예외가 어댑터 본체(준비 완료/요청 처리)로 번지지 않게 격리한다.
+    let component: VueLike | null = null;
+    let snapshot: FilterLabelSnapshot | null = null;
+    try {
+      component = findFilterPanelComponent(findVueRoot());
+      snapshot = component ? readFilterPanelLabels(component) : null;
+    } catch { return false; }
+    if (!component || !snapshot) return false;
     const signature = snapshot.labels.map((row) => `${row.label_id}:${row.visible ? 1 : 0}`).join(',');
     if (signature === lastEmittedFilterSignature) return true;
     const baseline = lastEmittedFilterSignature === null;
@@ -538,7 +544,7 @@
   }
 
   function wrapFilterToggleMethods(panel: VueLike): void {
-    const wrap = (name: 'toggleLayer' | 'toggleLayerById'): void => {
+    const wrap = (name: 'toggleLayer' | 'toggleLayerById' | 'toggleLayerWithoutChangingQuery'): void => {
       const original = panel[name] as ((...args: unknown[]) => unknown) | undefined;
       if (typeof original !== 'function') return;
       const wrapped = async (...args: unknown[]): Promise<unknown> => {
@@ -550,31 +556,28 @@
     };
     wrap('toggleLayer');
     wrap('toggleLayerById');
+    wrap('toggleLayerWithoutChangingQuery');
   }
 
   function ensureFilterPanelHook(): boolean {
-    if (hookedFilterPanel) {
-      try {
-        const el = document.querySelector('.filter-panel') as (Element & { __vue__?: VueLike }) | null;
-        if (el?.__vue__ === hookedFilterPanel) return true;
-      } catch { /* 조회 불가 시 아래 탐색으로 확인한다 */ }
-    }
-    const component = findFilterPanelComponent(findVueRoot());
-    if (!component) return false;
-    if (hookedFilterPanel === component) return true;
-    hookedFilterPanel = component;
-    lastEmittedFilterSignature = null;
-    lastFilterEnsureAt = Date.now();
-    let watched = false;
-    if (typeof component.$watch === 'function') {
-      try {
-        component.$watch('filteredMarkerTypesData', () => scheduleEmitFilterLabelsChanged(), { deep: true });
-        watched = true;
-      } catch { watched = false; }
-    }
-    if (!watched) wrapFilterToggleMethods(component);
-    emitFilterLabelsChanged();
-    return true;
+    // 설치/이벤트 경로에서 호출되므로 어떤 예외도 밖으로 내보내지 않는다.
+    try {
+      if (hookedFilterPanel) {
+        try {
+          const el = document.querySelector('.filter-panel') as (Element & { __vue__?: VueLike }) | null;
+          if (el?.__vue__ === hookedFilterPanel) return true;
+        } catch { /* 조회 불가 시 아래 탐색으로 확인한다 */ }
+      }
+      const component = findFilterPanelComponent(findVueRoot());
+      if (!component) return false;
+      if (hookedFilterPanel === component) return true;
+      hookedFilterPanel = component;
+      lastEmittedFilterSignature = null;
+      lastFilterEnsureAt = Date.now();
+      wrapFilterToggleMethods(component);
+      emitFilterLabelsChanged();
+      return true;
+    } catch { return false; }
   }
 
   /** 지도 탭이 현재 보고 있는 지도의 마커 종류 표시 상태(체크)를 그대로 돌려준다. */

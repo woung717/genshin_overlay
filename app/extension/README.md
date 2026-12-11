@@ -40,12 +40,13 @@ HoYoLAB 지도 탭
     함께 갱신한다. 사이트를 새로고침하지 않아도 Pin/Unpin 아이콘이 즉시 바뀐다.
     사이트가 뒤늦게 서버 목록을 다시 읽어 덮어쓰는 경우에는 잠시 뒤 한 번 더 맞춘다.
     다른 지도를 보고 있는 탭이면 아이콘 상태는 건드리지 않는다.
-- 마커 표시 선택 변경 훅: 필터 패널(`filteredMarkerTypesData`)에 Vue
-  `$watch('filteredMarkerTypesData', …, { deep: true })`를 걸고(안 되면
-  `toggleLayer`/`toggleLayerById` 래핑), 변경이 있을 때만
-  `hoyolab.labels_changed` 이벤트를 보낸다. 훅 설치 직후에는 베이스라인
-  스냅샷(`baseline: true`)을 한 번 보낸다. 앱은 이 이벤트를 받아 앱 지도
-  창의 같은 패널에 전달한다.
+- 마커 표시 선택 변경 훅: 필터 패널의 토글 메서드
+  (`toggleLayer`/`toggleLayerById`/`toggleLayerWithoutChangingQuery`)를
+  감싸고, 변경이 있을 때만 `hoyolab.labels_changed` 이벤트를 보낸다.
+  `$watch` deep은 leaf 노드의 `group2`(Leaflet 마커 배열)까지 traverse해
+  Vue 스케줄러를 멈추고 사이트 팝업 렌더링을 끊으므로 쓰지 않는다.
+  훅 설치 직후에는 베이스라인 스냅샷(`baseline: true`)을 한 번 보낸다.
+  앱은 이 이벤트를 받아 앱 지도 창의 같은 패널에 전달한다.
 - `content_bridge.js`: origin·발신 window·bridge token·메시지 스키마를 검증한다.
   어댑터가 준비되기 전 요청은 잠시 보관한다.
 - `background.js`: 서비스 워커 시작 시 Native Host에 연결한다. 지도 탭을 찾아

@@ -140,46 +140,17 @@ export function parseHoyolabAreas(value: unknown): HoyolabArea[] {
   return areas;
 }
 
-/** 지역 사각형의 넓이. 여러 지역이 겹칠 때 더 구체적인(작은) 지역을 고른다. */
-function areaRectSize(area: HoyolabArea): number {
-  return (area.r_x - area.l_x) * (area.r_y - area.l_y);
-}
-
 /**
- * 현재 게임 위치(HoYoLAB 원격 좌표)에 맞는 지역을 고른다.
- * - 게임 지도 페이지가 이미 같은 지역을 보고 있으면 그 지역을 유지한다.
- * - 현재 지역이 범위를 벗어나고 다른 지역 안으로 들어가면 그 지역으로 바꾼다.
- * - 어느 지역에도 들어가지 않으면(바다/경계 틈) 현재 지역을 유지하고,
- *   처음 맞추는 경우에만 티바트(0)로 떨어진다.
+ * 지도 전체를 뜻하는 지역(id 0, 예: 티바트 전체)을 찾는다.
+ * 지도 창의 지역 선택은 좌표로 자동 전환하지 않고 이 전체 지역으로 고정한다.
+ * 전체 지역이 없는 지도(지역이 하나뿐인 지도 등)는 null을 돌려 페이지 기본 선택을 둔다.
  */
-export function selectHoyolabArea(
+export function findWholeMapArea(
   areas: readonly HoyolabArea[],
   mapId: number,
-  x: number,
-  y: number,
-  currentAreaId: number | null,
 ): HoyolabArea | null {
-  if (!Number.isSafeInteger(mapId) || mapId <= 0 || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-  const forMap = areas.filter((area) => area.map_id === mapId);
-  if (!forMap.length) return null;
-  const specific = forMap.filter((area) => area.id > 0);
-  // 연하궁/층암거연처럼 한 지도에 지역이 하나뿐이면 좌표와 무관하게 그 지역이다.
-  if (specific.length === 1) return specific[0]!;
-  const contains = (area: HoyolabArea, margin = 0): boolean =>
-    x >= area.l_x - margin && x <= area.r_x + margin
-    && y >= area.l_y - margin && y <= area.r_y + margin;
-  // 경계에서 1px 떨림으로 지역이 빠르게 왕복하지 않게, 현재 지역은 경계 밖
-  // 조금까지 유지한다. 새 지역 안으로 확실히 들어가면 그때 바꾼다.
-  const current = specific.find((area) => area.id === currentAreaId);
-  if (current && contains(current, 24)) return current;
-  const inside = specific.filter((area) => contains(area));
-  if (inside.length) {
-    const same = inside.find((area) => area.id === currentAreaId);
-    if (same) return same;
-    return inside.slice().sort((a, b) => areaRectSize(a) - areaRectSize(b))[0]!;
-  }
-  if (current) return current;
-  return forMap.find((area) => area.id === 0) ?? null;
+  if (!Number.isSafeInteger(mapId) || mapId <= 0) return null;
+  return areas.find((area) => area.map_id === mapId && area.id === 0) ?? null;
 }
 
 /** 너무 잦은 setView를 막고, 실제로 움직였거나 keepalive 시간이 지났을 때만 보낸다. */
@@ -476,7 +447,7 @@ export function buildHoyolabPageBridgeScript(): string {
   return String.raw`(() => {
   const KEY = '__genshinOverlayHoyolab';
   if (window[KEY]) {
-    if (window[KEY].version === 7) return true;
+    if (window[KEY].version === 8) return true;
     // 구버전 브리지는 이벤트 리스너를 깔끔히 제거할 수 없다. 페이지를 다시
     // 읽어 새 브리지만 설치되게 한다(앱은 로드 후 다시 주입한다).
     try { location.reload(); } catch (e) {}
@@ -602,17 +573,22 @@ export function buildHoyolabPageBridgeScript(): string {
     }
     return labels.length ? { labels, groups } : null;
   };
-  // 표시 선택 변경 이벤트 훅: 패널의 Vue 반응성을 구독해 변경이 있을 때만 메인에 알린다.
+  // 표시 선택 변경 이벤트 훅: 패널의 토글 메서드를 감싸 변경이 있을 때만 메인에 알린다.
+  // $watch deep은 쓰지 않는다. leaf 노드의 group2(Leaflet 마커 배열)까지 traverse하면
+  // Vue 스케줄러가 멈춰 팝업 렌더링이 끊길 수 있다(브라우저 팝업에서 실제로 관찰됨).
   // 훅 설치 직후 베이스라인을 한 번 보내고 이후에는 실제 변경(서명 변화)만 보낸다.
   let hookedFilterPanel = null;
   let lastEmittedFilterSignature = null;
   let lastFilterEnsureAt = 0;
   let filterEmitTimer = null;
   const emitFilterLabelsChanged = () => {
-    const root = findRoot();
-    if (!root) return false;
-    const snapshot = readFilterLabels(findFilterPanelComponent(root));
-    if (!snapshot) return false;
+    let root = null;
+    let snapshot = null;
+    try {
+      root = findRoot();
+      snapshot = root ? readFilterLabels(findFilterPanelComponent(root)) : null;
+    } catch (e) { return false; }
+    if (!root || !snapshot) return false;
     const signature = snapshot.labels.map((row) => row.label_id + ':' + (row.visible ? 1 : 0)).join(',');
     if (signature === lastEmittedFilterSignature) return true;
     const payload = { type: 'labels_changed', labels: snapshot.labels, groups: snapshot.groups, page_map_id: routeMapId(root) };
@@ -637,32 +613,29 @@ export function buildHoyolabPageBridgeScript(): string {
     };
     wrap('toggleLayer');
     wrap('toggleLayerById');
+    wrap('toggleLayerWithoutChangingQuery');
   };
   const ensureFilterPanelHook = () => {
-    if (hookedFilterPanel) {
-      try {
-        const el = document.querySelector('.filter-panel');
-        if (el && el.__vue__ === hookedFilterPanel) return true;
-      } catch (e) {}
-    }
-    const root = findRoot();
-    if (!root) return false;
-    const component = findFilterPanelComponent(root);
-    if (!component) return false;
-    if (hookedFilterPanel === component) return true;
-    hookedFilterPanel = component;
-    lastEmittedFilterSignature = null;
-    lastFilterEnsureAt = Date.now();
-    let watched = false;
-    if (typeof component.$watch === 'function') {
-      try {
-        component.$watch('filteredMarkerTypesData', () => scheduleEmitFilterLabelsChanged(), { deep: true });
-        watched = true;
-      } catch (e) { watched = false; }
-    }
-    if (!watched) wrapFilterToggleMethods(component);
-    emitFilterLabelsChanged();
-    return true;
+    // 설치/이벤트 경로에서 호출되므로 예외를 밖으로 내보내지 않는다(브리지 설치 중단 방지).
+    try {
+      if (hookedFilterPanel) {
+        try {
+          const el = document.querySelector('.filter-panel');
+          if (el && el.__vue__ === hookedFilterPanel) return true;
+        } catch (e) {}
+      }
+      const root = findRoot();
+      if (!root) return false;
+      const component = findFilterPanelComponent(root);
+      if (!component) return false;
+      if (hookedFilterPanel === component) return true;
+      hookedFilterPanel = component;
+      lastEmittedFilterSignature = null;
+      lastFilterEnsureAt = Date.now();
+      wrapFilterToggleMethods(component);
+      emitFilterLabelsChanged();
+      return true;
+    } catch (e) { return false; }
   };
   const findAreaComponent = (root) => {
     if (!root) return null;
@@ -1123,7 +1096,7 @@ export function buildHoyolabPageBridgeScript(): string {
     }
   } catch (e) {}
   window[KEY] = {
-    version: 7,
+    version: 8,
     areas() {
       const root = findRoot();
       if (!root) return { ok: false, reason: 'no-root' };

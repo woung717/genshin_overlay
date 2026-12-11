@@ -909,8 +909,9 @@ describe('MAIN world page adapter', () => {
     expect(changedPosts()).toHaveLength(2);
   });
 
-  it('표시 선택 변경 훅: $watch가 있으면 반응성 변경을 구독하고 toggle은 감싸지 않는다', async () => {
-    const watchCallbacks: Array<() => void> = [];
+  it('표시 선택 변경 훅: $watch deep은 쓰지 않고 토글 메서드 래핑으로 감지한다', async () => {
+    // leaf 노드의 group2(Leaflet 마커 배열)까지 deep traverse하면 Vue 스케줄러가
+    // 멈춰 사이트 팝업 렌더링이 끊기므로, 감지 경로는 토글 래핑만 쓴다.
     const panel = {
       filteredMarkerTypesData: [
         { id: 3, name: '전사', children: [
@@ -918,7 +919,8 @@ describe('MAIN world page adapter', () => {
         ] },
       ],
       toggleLayer: vi.fn(async (node: { layerVisible?: boolean }, visible: boolean) => { node.layerVisible = visible; }),
-      $watch: vi.fn((_expression: string, callback: () => void) => { watchCallbacks.push(callback); }),
+      toggleLayerWithoutChangingQuery: vi.fn((node: { layerVisible?: boolean }, visible: boolean) => { node.layerVisible = visible; }),
+      $watch: vi.fn(),
     };
     const originalToggle = panel.toggleLayer;
     const ctx = pageContext({ vueRoot: { __vue__: {
@@ -926,15 +928,33 @@ describe('MAIN world page adapter', () => {
       $children: [panel],
     } } });
     run(bundle('page_adapter'), ctx.context);
-    expect(panel.$watch).toHaveBeenCalledWith('filteredMarkerTypesData', expect.any(Function), { deep: true });
-    expect(panel.toggleLayer).toBe(originalToggle);
+    expect(panel.$watch).not.toHaveBeenCalled();
+    expect(panel.toggleLayer).not.toBe(originalToggle);
 
-    panel.filteredMarkerTypesData[0]!.children[0]!.layerVisible = false;
-    for (const cb of watchCallbacks) cb();
+    const changedPosts = () => ctx.posted.filter((m) => m.type === 'hoyolab.labels_changed');
+    await panel.toggleLayerWithoutChangingQuery(panel.filteredMarkerTypesData[0]!.children[0]!, false);
     await new Promise((resolve) => setTimeout(resolve, 160));
-    const changedPosts = ctx.posted.filter((m) => m.type === 'hoyolab.labels_changed');
-    expect(changedPosts).toHaveLength(2);
-    expect(changedPosts[1]).toMatchObject({ labels: [{ label_id: 31, visible: false, name: '상자' }] });
+    expect(changedPosts()).toHaveLength(2);
+    expect(changedPosts()[1]).toMatchObject({ labels: [{ label_id: 31, visible: false, name: '상자' }] });
+  });
+
+  it('표시 선택 훅 탐색이 예외를 던져도 어댑터 준비 완료 신호는 나간다', async () => {
+    const thrower: Record<string, unknown> = {};
+    Object.defineProperty(thrower, '$children', { get() { throw new Error('사이클 getter 오류'); } });
+    const panel = {
+      filteredMarkerTypesData: [
+        { id: 3, name: '전사', children: [{ id: 31, name: '상자', parent_id: 3, layerVisible: true }] },
+      ],
+      toggleLayer: vi.fn(async () => undefined),
+    };
+    const ctx = pageContext({ vueRoot: { __vue__: {
+      $router: { currentRoute: { params: { mapId: '2' }, query: {} }, replace: vi.fn() },
+      $children: [thrower, panel],
+    } } });
+    run(bundle('page_adapter'), ctx.context);
+    // 훅 설치 중 탐색이 던져도 준비 완료는 게시돼야 브리지가 요청을 전달한다.
+    expect(ctx.posted.some((m) => m.type === 'genshinoverlay.adapter_ready')).toBe(true);
+    expect(ctx.posted.some((m) => m.type === 'hoyolab.labels_changed')).toBe(false);
   });
 
   it('표시 항목 패널을 찾지 못하면 이유를 담은 오류 응답을 즉시 돌려준다', async () => {

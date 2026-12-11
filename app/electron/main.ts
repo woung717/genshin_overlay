@@ -29,7 +29,7 @@ import { HoYoSync, parseReusableSnapshot, type RemoteSnapshotReuse } from './hoy
 import { withDeadline } from './deadline';
 import { DEFAULT_EXTENSION_ID } from './extension-id';
 import { HOYOLAB_ATLAS_OFFSETS as HOYOLAB_OFFSET, focusPointFromPose, shouldFocus, pickStaleFocus, type FocusPoint, type LastFocusPoint } from './browser-focus';
-import { HOYOLAB_MAP_SETTING, HOYOLAB_MAP_FOLLOW_SETTING, HOYOLAB_MAP_EXTENSION_ACCOUNT_SETTING, HOYOLAB_MAP_BOUNDS_SETTING, HOYOLAB_MAP_OPACITY_SETTING, HOYOLAB_MAP_DEFAULT_OPACITY, HOYOLAB_MAP_DEFAULT_WIDTH, HOYOLAB_MAP_DEFAULT_HEIGHT, HOYOLAB_MAP_MAX_WIDTH, HOYOLAB_MAP_URL, HOYOLAB_MAP_PARTITION, HOYOLAB_MAP_TICK_MS, buildHoyolabPageBridgeScript, defaultHoyolabMapBounds, hoyolabCookieUrl, hoyolabMapSizeForWidth, hoyolabMapTarget, isAllowedHoyolabAuthUrl, isAllowedHoyolabUrl, isHoyolabAuthCookieName, nextMinimapHeading, parseHoyolabAreas, placeHoyolabMapWindow, sanitizeHoyolabMapBounds, sanitizeHoyolabMapOpacity, sanitizeHoyolabSessionCookies, selectHoyolabArea, shouldCenterHoyolabMap, shrinkLegacyHoyolabMapBounds, type HoyolabArea, type HoyolabMapFocusPoint, type ImportedHoyolabCookie, type WindowBounds } from './hoyolab-map';
+import { HOYOLAB_MAP_SETTING, HOYOLAB_MAP_FOLLOW_SETTING, HOYOLAB_MAP_EXTENSION_ACCOUNT_SETTING, HOYOLAB_MAP_BOUNDS_SETTING, HOYOLAB_MAP_OPACITY_SETTING, HOYOLAB_MAP_DEFAULT_OPACITY, HOYOLAB_MAP_DEFAULT_WIDTH, HOYOLAB_MAP_DEFAULT_HEIGHT, HOYOLAB_MAP_MAX_WIDTH, HOYOLAB_MAP_URL, HOYOLAB_MAP_PARTITION, HOYOLAB_MAP_TICK_MS, buildHoyolabPageBridgeScript, defaultHoyolabMapBounds, hoyolabCookieUrl, hoyolabMapSizeForWidth, hoyolabMapTarget, isAllowedHoyolabAuthUrl, isAllowedHoyolabUrl, isHoyolabAuthCookieName, nextMinimapHeading, parseHoyolabAreas, findWholeMapArea, placeHoyolabMapWindow, sanitizeHoyolabMapBounds, sanitizeHoyolabMapOpacity, sanitizeHoyolabSessionCookies, shouldCenterHoyolabMap, shrinkLegacyHoyolabMapBounds, type HoyolabArea, type HoyolabMapFocusPoint, type ImportedHoyolabCookie, type WindowBounds } from './hoyolab-map';
 import { HoyolabFilterSyncState, HOYOLAB_FILTER_SYNC_RETRY_MS, sanitizeHoyolabLabelVisibilityRows, type HoyolabFilterSource, type HoyolabLabelVisibility } from './hoyolab-filter-sync';
 import { GameWindowService, isTransientWindowLoss } from './game-window';
 import { affineScale, projectMarkerDip, viewBBox } from './projection';
@@ -3903,7 +3903,7 @@ async function ensureHoyolabPageBridge(): Promise<boolean> {
   if (wc.isDestroyed() || wc.isLoading()) return false;
   if (hoyolabMapBridgeReady) return true;
   const installed = await wc.executeJavaScript(
-    `Boolean(window.__genshinOverlayHoyolab && window.__genshinOverlayHoyolab.version === 7)`,
+    `Boolean(window.__genshinOverlayHoyolab && window.__genshinOverlayHoyolab.version === 8)`,
     true,
   );
   if (!installed) await wc.executeJavaScript(buildHoyolabPageBridgeScript(), true);
@@ -4128,39 +4128,43 @@ async function setHoyolabPageArea(areaId: number): Promise<{
   }
 }
 
-/** 추적 중인 좌표에 맞춰 HoYoLAB 지도 페이지의 지역 선택을 바꾼다. */
-async function syncHoyolabMapArea(target: FocusPoint): Promise<void> {
+/**
+ * HoYoLAB 지도 페이지의 지역 선택을 지도 전체(티바트)로 고정한다.
+ * 좌표 기반 자동 전환은 하지 않는다. 조작 모드 중에는 건드리지 않고,
+ * 끝나면 invalidate된 상태를 다시 읽어 전체로 고정한다.
+ */
+async function syncHoyolabMapWholeArea(mapId: number): Promise<void> {
   if (hoyolabMapAreaBusy || shuttingDown || fixtureMode) return;
-  if (!hoyolabMapFollowGame() || hoyolabMapInteraction) return;
+  if (hoyolabMapInteraction) return;
   const win = hoyolabMapWin;
   if (!win || win.isDestroyed()) return;
   const wc = win.webContents;
   if (wc.isDestroyed() || wc.isLoading()) return;
   hoyolabMapAreaBusy = true;
   try {
-    const mapChanged = hoyolabMapLastAreaMapId !== target.mapId;
+    const mapChanged = hoyolabMapLastAreaMapId !== mapId;
     if (mapChanged) {
       // 지도가 바뀌면 이전 지도의 지역 id를 비교 기준으로 쓰지 않는다.
       hoyolabMapLastAreaId = null;
       hoyolabMapLastAreaName = null;
-      hoyolabMapLastAreaMapId = target.mapId;
+      hoyolabMapLastAreaMapId = mapId;
     }
     const forceRefresh = mapChanged || hoyolabMapLastAreaId === null;
     const areas = await refreshHoyolabAreaList(forceRefresh);
     if (!areas.length) return;
-    if (forceRefresh && hoyolabMapPageAreaId !== null && hoyolabMapPageAreaMapId === target.mapId) {
-      const pageArea = areas.find((area) => area.id === hoyolabMapPageAreaId);
-      // 페이지가 마지막으로 보던 지역이 현재 좌표와 맞을 때만 비교 기준으로 삼는다.
-      // 다른 지역을 보던 중이거나 경계 밖이면 새 좌표로 다시 고른다.
-      if (pageArea
-        && target.x >= pageArea.l_x && target.x <= pageArea.r_x
-        && target.y >= pageArea.l_y && target.y <= pageArea.r_y) {
-        hoyolabMapLastAreaId = pageArea.id;
-        hoyolabMapLastAreaName = pageArea.name;
+    const area = findWholeMapArea(areas, mapId);
+    if (!area) {
+      // 전체 지역이 없는 지도: 페이지가 고른 지역을 표시 상태에만 반영한다.
+      if (hoyolabMapPageAreaMapId === mapId && hoyolabMapPageAreaId !== null) {
+        const current = areas.find((a) => a.map_id === mapId && a.id === hoyolabMapPageAreaId);
+        if (current && (current.id !== hoyolabMapLastAreaId || current.name !== hoyolabMapLastAreaName)) {
+          hoyolabMapLastAreaId = current.id;
+          hoyolabMapLastAreaName = current.name;
+          broadcastHoyolabMapState();
+        }
       }
+      return;
     }
-    const area = selectHoyolabArea(areas, target.mapId, target.x, target.y, hoyolabMapLastAreaId);
-    if (!area) return;
     if (area.id === hoyolabMapLastAreaId) {
       if (hoyolabMapLastAreaName !== area.name) {
         hoyolabMapLastAreaName = area.name;
@@ -4173,22 +4177,22 @@ async function syncHoyolabMapArea(target: FocusPoint): Promise<void> {
       // 지도 경로 전환 중이면 다음 tick에 다시 시도한다.
       if (result.reason !== 'map-mismatch' && result.reason !== 'loading' && Date.now() - hoyolabMapAreaErrorAt > 10_000) {
         hoyolabMapAreaErrorAt = Date.now();
-        log(db, 'warn', 'hoyolab-map', `지역 전환 실패 map=${target.mapId} area=${area.id}(${area.name}) reason=${result.reason ?? 'unknown'}`);
+        log(db, 'warn', 'hoyolab-map', `지역 전체 고정 실패 map=${mapId} area=${area.id}(${area.name}) reason=${result.reason ?? 'unknown'}`);
       }
       return;
     }
     if (result.paused) return;
     hoyolabMapLastAreaId = area.id;
     hoyolabMapLastAreaName = area.name;
-    hoyolabMapLastAreaMapId = target.mapId;
+    hoyolabMapLastAreaMapId = mapId;
     if (result.changed) {
-      log(db, 'info', 'hoyolab-map', `지역 전환 map=${target.mapId} area=${area.id}(${area.name}) at=${Math.round(target.x)},${Math.round(target.y)}`);
+      log(db, 'info', 'hoyolab-map', `지역 선택을 전체로 고정 map=${mapId} area=${area.id}(${area.name})`);
     }
     broadcastHoyolabMapState();
   } catch (error) {
     if (Date.now() - hoyolabMapAreaErrorAt > 10_000) {
       hoyolabMapAreaErrorAt = Date.now();
-      log(db, 'warn', 'hoyolab-map', `지역 동기화 실패: ${String(error).slice(0, 180)}`);
+      log(db, 'warn', 'hoyolab-map', `지역 전체 고정 실패: ${String(error).slice(0, 180)}`);
     }
   } finally {
     hoyolabMapAreaBusy = false;
@@ -4259,9 +4263,9 @@ async function centerHoyolabMap(force = false): Promise<{ ok: boolean; skipped?:
   hoyolabMapLastTargetAt = now;
   hoyolabMapLastMapId = target.mapId;
   hoyolabMapLastFloor = pose?.floor ?? null;
-  // 지역 선택은 중심 이동과 독립적이다. 지도/좌표가 바뀌면 먼저 페이지의
-  // 지역을 맞춰 두고(사이트의 fitBounds는 브리지에서 잠시 막는다), 중심을 보낸다.
-  await syncHoyolabMapArea(target);
+  // 지역 선택은 좌표로 자동 전환하지 않고 전체(티바트)로 고정한다(브리지에서
+  // fitBounds는 잠시 막아 추적 중심/배율이 튀지 않게 한다). 그 뒤 중심을 보낸다.
+  await syncHoyolabMapWholeArea(target.mapId);
   if (!force && !shouldCenterHoyolabMap(hoyolabMapLastSent, target, now)) {
     return { ok: true, skipped: true };
   }

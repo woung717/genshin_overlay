@@ -4,6 +4,7 @@ import {
   HOYOLAB_MAP_URL,
   buildHoyolabPageBridgeScript,
   defaultHoyolabMapBounds,
+  findWholeMapArea,
   hoyolabMapTarget,
   isAllowedHoyolabAuthUrl,
   isAllowedHoyolabUrl,
@@ -17,6 +18,28 @@ import {
   shouldCenterHoyolabMap,
   shrinkLegacyHoyolabMapBounds,
 } from '../electron/hoyolab-map';
+
+describe('지도 전체 지역 고정', () => {
+  const areas = [
+    { id: 0, name: '티바트', map_id: 2, l_x: 0, l_y: 0, r_x: 100, r_y: 100 },
+    { id: 16, name: '스네즈나야', map_id: 2, l_x: 10, l_y: 10, r_x: 40, r_y: 40 },
+    { id: 1, name: '연하궁 외곽', map_id: 7, l_x: 0, l_y: 0, r_x: 50, r_y: 50 },
+  ];
+  it('해당 지도의 id=0(전체) 지역만 고른다', () => {
+    expect(findWholeMapArea(areas, 2)?.name).toBe('티바트');
+    expect(findWholeMapArea(areas, 2)?.id).toBe(0);
+  });
+  it('전체 지역이 없는 지도에서는 null을 돌려 페이지 기본 선택을 둔다', () => {
+    expect(findWholeMapArea(areas, 7)).toBeNull();
+    expect(findWholeMapArea(areas, 34)).toBeNull();
+    expect(findWholeMapArea([], 2)).toBeNull();
+  });
+  it('잘못된 지도 id는 null이다', () => {
+    expect(findWholeMapArea(areas, 0)).toBeNull();
+    expect(findWholeMapArea(areas, -1)).toBeNull();
+    expect(findWholeMapArea(areas, Number.NaN)).toBeNull();
+  });
+});
 
 describe('HoYoLAB 지도 창 좌표/스로틀', () => {
   it('미니맵 플레이어 atlas 좌표를 HoYoLAB 원격 좌표로 바꾼다', () => {
@@ -168,7 +191,7 @@ describe('HoYoLAB 지도 창 좌표/스로틀', () => {
 
 interface FakeListener { type: string; fn: (event: Record<string, unknown>) => void }
 
-function installFakePage(options: { mapId?: number; paused?: boolean; withFilterPanel?: boolean; withWatch?: boolean } = {}) {
+function installFakePage(options: { mapId?: number; paused?: boolean; withFilterPanel?: boolean; withWatch?: boolean; throwingChild?: boolean } = {}) {
   const listeners: FakeListener[] = [];
   const posts: unknown[] = [];
   const setView = vi.fn();
@@ -210,7 +233,19 @@ function installFakePage(options: { mapId?: number; paused?: boolean; withFilter
     },
     markerList: [{ id: 101, marker }],
   };
-  const root = { $router: router, $children: options.withFilterPanel ? [component, panel] : [component], $store: {} };
+  const throwingChild: Record<string, unknown> = {};
+  if (options.throwingChild) {
+    Object.defineProperty(throwingChild, '$children', { get() { throw new Error('사이클 getter 오류'); } });
+  }
+  const root = {
+    $router: router,
+    $children: [
+      component,
+      ...(options.throwingChild ? [throwingChild] : []),
+      ...(options.withFilterPanel ? [panel] : []),
+    ],
+    $store: {},
+  };
   const fakeDocument = {
     querySelector: (selector: string) => selector === '#root' ? { __vue__: root } : null,
     addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => { listeners.push({ type, fn }); },
@@ -327,13 +362,11 @@ describe('HoYoLAB 페이지 브리지 스크립트', () => {
     expect(changed()).toHaveLength(2);
   });
 
-  it('표시 선택 변경 훅: $watch가 있으면 구독하고 toggle은 감싸지 않는다', async () => {
-    const { panel, posts, toggleLayer, watchCallbacks } = installFakePage({ mapId: 2, withFilterPanel: true, withWatch: true });
-    expect(panel.toggleLayer).toBe(toggleLayer);
-    expect(watchCallbacks).toHaveLength(1);
+  it('표시 선택 변경 훅: $watch deep은 쓰지 않고 토글 래핑으로 감지한다', async () => {
+    const { panel, posts, watchCallbacks } = installFakePage({ mapId: 2, withFilterPanel: true, withWatch: true });
+    expect(watchCallbacks).toHaveLength(0);
 
-    panel.filteredMarkerTypesData[0]!.children[1]!.layerVisible = true;
-    for (const cb of watchCallbacks) cb();
+    await panel.toggleLayer(panel.filteredMarkerTypesData[0]!.children[1]!, true);
     await new Promise((resolve) => setTimeout(resolve, 160));
     const changed = posts.filter((p) => (p as { type?: string }).type === 'labels_changed') as Array<Record<string, unknown>>;
     expect(changed).toHaveLength(2);
@@ -344,6 +377,12 @@ describe('HoYoLAB 페이지 브리지 스크립트', () => {
         { label_id: 81, visible: true, name: '월드 퀘스트' },
       ],
     });
+  });
+
+  it('표시 선택 훅 탐색이 예외를 던져도 브리지는 설치된다', () => {
+    const { bridge, setView } = installFakePage({ mapId: 2, withFilterPanel: true, throwingChild: true });
+    expect(bridge.setCenter(2, 100, 200)).toEqual({ ok: true, via: 'map' });
+    expect(setView).toHaveBeenCalledWith([200, 100], -3, { animate: false });
   });
 
   it('필터 패널이 없으면 읽기/적용 모두 실패를 돌려준다', async () => {
