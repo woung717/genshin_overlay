@@ -43,33 +43,35 @@ export default function CaptureControls({release=true}:{release?:boolean}):React
     if(d.selection==='failed'){setMessage(d.detail||'창 선택 실패');setError(true);}
   },[d.selection]);
   const feedback=captureFeedback(d,now);
-  const color=feedback.tone==='ok'?'#7deec0':feedback.tone==='error'?'#ff9d9d':'#ffda91';
+  const color=feedback.tone==='ok'?'#0b7a55':feedback.tone==='error'?'#b42318':'#b54708';
+  const primaryBtn:React.CSSProperties={background:'#0e7a5f',color:'#ffffff',border:'1px solid #0b7a55',padding:'7px 14px',borderRadius:8,cursor:'pointer',fontSize:13};
+  const secondaryBtn:React.CSSProperties={background:'#ffffff',color:'#182420',border:'1px solid #c4cfc9',padding:'7px 14px',borderRadius:8,cursor:'pointer',fontSize:13};
   const age=d.lastFrameAt?Math.max(0,Math.floor((now-d.lastFrameAt)/1000)):null;
-  return <section aria-label="캡처 상태" data-capture-status="1" style={{padding:16,border:'1px solid '+color,borderRadius:10,background:'#171e27',marginBottom:20}}>
+  return <section aria-label="캡처 상태" data-capture-status="1" style={{padding:16,border:'1px solid #dde3df',borderRadius:10,background:'#ffffff',marginBottom:20}}>
     <h2 style={{fontSize:15,margin:'0 0 10px'}}>캡처 상태</h2>
     <strong data-capture-summary="1" style={{display:'block',color,fontSize:18}}>{feedback.title}</strong>
     <p data-capture-hint="1" style={{fontSize:13,lineHeight:1.6,margin:'6px 0 14px'}}>{feedback.hint}</p>
     <dl style={{fontSize:13,lineHeight:1.8,margin:0}}>
-      <dt>선택된 창</dt><dd data-selected-window="1" style={{marginLeft:12,color:'#fff'}}>{d.selected ? <>{d.selected.title || '(제목 없음)'} · PID {d.selected.pid} · 창 ID {d.selected.window_id??'없음'}<b> — {d.selection==='confirmed'?'선택 완료':d.selection==='pending'?'확인 중':d.selection==='failed'?'선택 실패':'미선택'}</b></>:'아직 선택하지 않았습니다'}</dd>
+      <dt>선택된 창</dt><dd data-selected-window="1" style={{marginLeft:12,color:'#182420'}}>{d.selected ? <>{d.selected.title || '(제목 없음)'} · PID {d.selected.pid} · 창 ID {d.selected.window_id??'없음'}<b> — {d.selection==='confirmed'?'선택 완료':d.selection==='pending'?'확인 중':d.selection==='failed'?'선택 실패':'미선택'}</b></>:'아직 선택하지 않았습니다'}</dd>
       <dt>캡처</dt><dd data-capture-running="1" style={{marginLeft:12}}>{d.requested?'시작 요청됨':'캡처 중지'} · {d.frames}프레임 확인{d.width>0?` · ${d.width} × ${d.height}`:''}{age!==null?` · 최근 프레임 ${age}초 전`:' · 수신 기록 없음'}</dd>
       <dt>인식 / 표시</dt><dd style={{marginLeft:12}}>지도 UI {d.mapOpen?'감지됨':'대기'} · 위치 {d.located?'확인됨':'미확인'} · 오버레이 {d.overlayVisible?'표시 중':'숨김'} · 마커 {d.markers}개{d.mapId!==null?` · 지도 ${d.mapId} / ${d.floorId===null?'지상':'층 '+d.floorId}`:''}</dd>
     </dl>
     <div style={{display:'flex',gap:8,flexWrap:'wrap',margin:'14px 0 8px'}}>
-      <button data-capture-action="start" disabled={!!pending || !d.engineReady || d.selection!=='confirmed' || d.requested} onClick={()=>void act('capture:start','캡처 시작')}>▶ 캡처 시작</button>
-      <button data-capture-action="stop" disabled={!!pending || !d.requested} onClick={()=>void act('capture:stop','캡처 중지')}>■ 캡처 중지</button>
-      <button data-capture-action="test" disabled={!!pending} onClick={()=>void act('overlay:test','오버레이 표시 테스트')}>오버레이 표시 테스트 (5초)</button>
-      <button data-capture-action="refresh" disabled={!!pending || !d.engineReady} onClick={()=>void act('game:window_list','창 목록 새로 고침')}>창 목록 새로 고침</button>
+      <button data-capture-action="start" style={primaryBtn} disabled={!!pending || !d.engineReady || d.selection!=='confirmed' || d.requested} onClick={()=>void act('capture:start','캡처 시작')}>캡처 시작</button>
+      <button data-capture-action="stop" style={secondaryBtn} disabled={!!pending || !d.requested} onClick={()=>void act('capture:stop','캡처 중지')}>캡처 중지</button>
+      <button data-capture-action="test" style={secondaryBtn} disabled={!!pending} onClick={()=>void act('overlay:test','오버레이 표시 테스트')}>오버레이 표시 테스트 (5초)</button>
+      <button data-capture-action="refresh" style={secondaryBtn} disabled={!!pending || !d.engineReady} onClick={()=>void act('game:window_list','창 목록 새로 고침')}>창 목록 새로 고침</button>
     </div>
-    <div role={error?'alert':'status'} aria-live="polite" data-capture-action-result="1" style={{fontSize:13,minHeight:20,color:error?'#ff9d9d':'#b7edda'}}>{message}</div>
+    <div role={error?'alert':'status'} aria-live="polite" data-capture-action-result="1" style={{fontSize:13,minHeight:20,color:error?'#b42318':'#0b7a55'}}>{message}</div>
     <h3 style={{fontSize:13}}>캡처할 게임 창 선택</h3>
     <label style={{display:'block',fontSize:12,marginBottom:6}}><input type="checkbox" checked={previewsEnabled} onChange={e=>setPreviewsEnabled(e.target.checked)}/> 창 미리보기 (5초마다)</label>
-    <div data-thumbnail-notice="1" style={{fontSize:11,color:'#b4c6be',marginBottom:8}}>{previews.notice}</div>
-    {!windows.length && <p style={{fontSize:12,color:'#ffda91'}}>게임 창 목록이 비어 있습니다. 게임 실행 후 새로 고침을 누르세요. 화면 기록 권한이 없으면 제목이 비어 있을 수 있습니다.</p>}
+    <div data-thumbnail-notice="1" style={{fontSize:11,color:'#5b6b63',marginBottom:8}}>{previews.notice}</div>
+    {!windows.length && <p style={{fontSize:12,color:'#92580a'}}>게임 창 목록이 비어 있습니다. 게임 실행 후 새로 고침을 누르세요. 화면 기록 권한이 없으면 제목이 비어 있을 수 있습니다.</p>}
     <div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:6}}>{windows.map(w=>{
       const selected=d.selected?.pid===w.pid && d.selected?.window_id===w.window_id;
-      return <button key={w.window_id??w.pid} data-capture-window={w.window_id??w.pid} aria-pressed={selected} disabled={!!pending || !d.engineReady || d.selection==='pending'} onClick={()=>void act('game:window_select','창 선택',{pid:w.pid,title:w.title,window_id:w.window_id})} style={{display:'flex',gap:12,alignItems:'center',textAlign:'left',padding:10,width:'100%',minWidth:0,boxSizing:'border-box',borderRadius:6,border:selected?'2px solid #7deec0':'1px solid #53616e',background:selected?'#194638':'#222d39',color:'#fff'}}>
+      return <button key={w.window_id??w.pid} data-capture-window={w.window_id??w.pid} aria-pressed={selected} disabled={!!pending || !d.engineReady || d.selection==='pending'} onClick={()=>void act('game:window_select','창 선택',{pid:w.pid,title:w.title,window_id:w.window_id})} style={{display:'flex',gap:12,alignItems:'center',textAlign:'left',padding:10,width:'100%',minWidth:0,boxSizing:'border-box',borderRadius:6,border:selected?'2px solid #0b7a55':'1px solid #c4cfc9',background:selected?'#e8f3ee':'#ffffff',color:'#182420'}}>
         <WindowPreview preview={previews.images[thumbnailKey(w.pid,w.window_id)]} enabled={previewsEnabled} now={now}/>
-        <span style={{minWidth:0,overflowWrap:'anywhere'}}>{selected?'✓ 선택된 창 · ':''}{w.title||'(제목 없음)'} — {w.process_name}<small style={{display:'block',marginTop:4,color:'#c2d2ce'}}>PID {w.pid} · 창 ID {w.window_id??'없음'}{w.minimized?' · 최소화':!w.visible?' · OS 표시 상태: 화면 밖':w.active===false?' · 비활성':''}</small></span>
+        <span style={{minWidth:0,overflowWrap:'anywhere'}}>{selected?'✓ 선택된 창 · ':''}{w.title||'(제목 없음)'} — {w.process_name}<small style={{display:'block',marginTop:4,color:'#5b6b63'}}>PID {w.pid} · 창 ID {w.window_id??'없음'}{w.minimized?' · 최소화':!w.visible?' · OS 표시 상태: 화면 밖':w.active===false?' · 비활성':''}</small></span>
       </button>;
     })}</div>
     {Object.values(previews.images).some(p=>p.reason && p.detail) && <details style={{fontSize:12,marginTop:10}}><summary>미리보기 오류 상세</summary>{Object.values(previews.images).filter(p=>p.reason && p.detail).map(p=><pre key={thumbnailKey(p.pid,p.window_id)} style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>창 {p.window_id} (PID {p.pid}){'\n'}{p.detail}</pre>)}</details>}
