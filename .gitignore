@@ -20,3 +20,7 @@ __pycache__/
 research/
 *.mov
 *.MOV
+
+# Impeccable 로컬 설치 산출물 (프로젝트 설정 config.json과 PRODUCT.md만 커밋한다)
+.opencode/
+.impeccable/config.local.json
