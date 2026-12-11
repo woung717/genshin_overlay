@@ -46,9 +46,10 @@ class MapUiDetector:
         # 지도 증거는 map_close(우상단 X, 상세 패널의 반전 X 포함)와 왼쪽
         # 확대/축소 버튼(map_zoom_top/map_zoom_bottom)만 쓴다. world_compass는
         # 게임플레이 HUD 전용 아이콘(우상단 포켓 나침반)으로, 지도 앵커와
-        # 대칭인 "닫힘 확정" 증거다. menu_back(좌상단 뒤로가기 버튼)은
-        # ESC·인벤토리 같은 전체화면 메뉴 증거로, 지도/게임 판정에는 쓰지 않고
-        # 엔진이 그 구간만 미니맵 마커를 숨기는 데 쓴다.
+        # 대칭인 "닫힘 확정" 증거다. menu_back(좌상단 뒤로가기 버튼)과
+        # map_close 자체(캐릭터·인벤토리 화면의 우상단 X와 같은 글리프)는
+        # 전체화면 메뉴 증거로, 지도/게임 판정에는 쓰지 않고 엔진이 그
+        # 구간만 미니맵 마커를 숨기는 데 쓴다.
         for name in ("map_close", "map_zoom_top", "map_zoom_bottom", "world_compass", "menu_back"):
             img = cv2.imread(f"{template_dir}/{name}.png", cv2.IMREAD_GRAYSCALE)
             self.loaded[name] = "ok" if img is not None else "missing"
@@ -62,8 +63,8 @@ class MapUiDetector:
         # 지도 열림 문턱보다 낮아지면 월드 지형 오탐이 지도를 닫아 버리므로
         # 실제 판정에서는 max(open_score_required, 이 값)을 쓴다.
         self.world_score_required = 0.85
-        # 메뉴 뒤로가기 확정 문턱. 실측: ESC 화면 0.98(전 해상도),
-        # 게임플레이/지도 화면 좌상단 밴드 오탐 0.64 이하.
+        # 메뉴 확정 문턱. 실측: ESC 뒤로가기 0.98(전 해상도), 캐릭터·인벤토리
+        # 우상단 X 0.90, 게임플레이 오탐은 뒤로가기 0.64·X 0.61 이하.
         self.menu_score_required = 0.80
         self.open_streak = self.close_streak = 0
         # 두 임계 사이(close<=score<open)의 판정은 열림도 닫힘도 아니다. 이 상태가
@@ -397,9 +398,16 @@ class MapUiDetector:
         # reset()이 지우지 않는다.
         self._update_lock(lock_scale, w, h)
         menu_score = evidence.get("menu_back", {}).get("score", 0.0) if "menu_back" in self.bases else 0.0
+        # 우상단 X(map_close)는 지도뿐 아니라 캐릭터·인벤토리 같은 전체화면
+        # 메뉴의 닫기 버튼과 같은 글리프다(실측 0.90). 줌 버튼이 없어 지도
+        # 판정이 서지 않는 프레임에서 이 증거만 강하면 메뉴 화면으로 본다.
+        # 실제 지도 프레임에서는 엔진이 map_open 분기를 먼저 타므로 영향이 없고,
+        # 게임플레이에서는 월드 거부권으로 스윕이 멈춰 이 증거가 남지 않는다.
+        close_menu_score = evidence.get("map_close", {}).get("score", 0.0)
         return {"map_open": self.is_open, "method": method,
                 "score": float(score), "open_frames": self.open_streak, "close_frames": self.close_streak,
-                "menu_open": bool(menu_score >= self.menu_score_required),
+                "menu_open": bool(menu_score >= self.menu_score_required
+                                  or close_menu_score >= self.menu_score_required),
                 "masked_regions": rects, "evidence": evidence}
 
     def precheck(self, frame_bgr, exclusions=()):

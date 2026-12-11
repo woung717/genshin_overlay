@@ -84,6 +84,18 @@ def test_menu_back_button_detects_menu_screen():
     assert det2['menu_open'] is False
 
 
+def test_close_button_alone_detects_fullscreen_menu():
+    # 캐릭터·인벤토리 화면의 우상단 X(map_close)만 있고 줌 버튼이 없으면
+    # 지도가 아닌 전체화면 메뉴다. 엔진이 마커를 숨기고 복귀 시 가드
+    # 대조로 위치를 복원한다.
+    frame = _paste(np.zeros((1080, 1920, 3), np.uint8), 'map_close', .87, .06)
+    d = MapUiDetector(str(BASE/'templates'))
+    det = d.detect(frame)
+    assert det['menu_open'] is True
+    assert not det['map_open']
+    assert det['evidence']['map_close']['score'] >= d.menu_score_required
+
+
 def test_map_zoom_and_close_are_the_only_map_evidence():
     # 지도 증거는 닫기 X와 왼쪽 확대/축소 버튼 두 개뿐이다. 나침반 별은
     # 더 이상 찾지 않고, 줌 버튼은 왼쪽 스트립 외 위치에서는 세지 않는다.
