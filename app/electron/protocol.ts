@@ -62,6 +62,8 @@ export interface DetectionMessage {
   score: number;
   open_frames: number;
   close_frames: number;
+  /** ESC·전체화면 메뉴 화면(좌상단 뒤로가기 버튼 검출). 이 구간에서는 마커를 숨긴다. */
+  menu_open?: boolean;
   masked_regions: RectF[];
   /** 캡처 일시정지(최소화·비활성) 복귀 첫 프레임에서 강제로 다시 보낸 상태. */
   resumed?: boolean;

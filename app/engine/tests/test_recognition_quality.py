@@ -65,6 +65,25 @@ def test_world_compass_vetoes_map_anchors_on_gameplay():
     assert det['evidence']['world_compass']['score'] >= d2.world_score_required
 
 
+def test_menu_back_button_detects_menu_screen():
+    # ESC·전체화면 메뉴의 좌상단 뒤로가기 버튼(menu_back)이 보이면 메뉴 화면이다.
+    # 게임/지도 어느 쪽도 아닌 화면이라 엔진이 미니맵 마커를 숨기는 데 쓴다.
+    frame = np.zeros((2234, 3456, 3), np.uint8)
+    t = cv2.imread(str(BASE/'templates/menu_back.png'))
+    t = cv2.resize(t, (112, 112), interpolation=cv2.INTER_CUBIC)
+    frame[28:140, 28:140] = t
+    d = MapUiDetector(str(BASE/'templates'))
+    det = d.detect(frame)
+    assert det['menu_open'] is True
+    assert det['evidence']['menu_back']['score'] >= d.menu_score_required
+    assert not det['map_open']
+
+    wrong = np.zeros_like(frame)
+    wrong[1800:1912, 2900:3012] = t
+    det2 = MapUiDetector(str(BASE/'templates')).detect(wrong)
+    assert det2['menu_open'] is False
+
+
 def test_map_zoom_and_close_are_the_only_map_evidence():
     # 지도 증거는 닫기 X와 왼쪽 확대/축소 버튼 두 개뿐이다. 나침반 별은
     # 더 이상 찾지 않고, 줌 버튼은 왼쪽 스트립 외 위치에서는 세지 않는다.

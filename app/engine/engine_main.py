@@ -1725,6 +1725,17 @@ class Engine:
                 )
                 return packet
             self._minimap_open_hold_logged = False
+            if detection.get("menu_open"):
+                # ESC·메뉴 화면: 게임도 지도도 아닌 화면이므로 마커를 숨기고
+                # 추적 기준만 동결한다(복귀 시 같은 앵커로 이어지게 hold()).
+                self.minimap.hold(reason="메뉴 화면")
+                packet["minimap"] = self.minimap_message(
+                    visible=False, lost=self.minimap.lost, hud=False,
+                    circle=minimap_circle(w, h),
+                    dx=self.minimap.dx, dy=self.minimap.dy,
+                    reason="메뉴 화면", captured_at=packet.get("captured_at"),
+                )
+                return packet
             mm = self.minimap.step(frame)
             mm_circle = mm.get("circle") or minimap_circle(w, h)
             close_verify = self._resolve_minimap_close_verify(mm)

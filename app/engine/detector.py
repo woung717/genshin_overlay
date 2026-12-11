@@ -46,8 +46,10 @@ class MapUiDetector:
         # 지도 증거는 map_close(우상단 X, 상세 패널의 반전 X 포함)와 왼쪽
         # 확대/축소 버튼(map_zoom_top/map_zoom_bottom)만 쓴다. world_compass는
         # 게임플레이 HUD 전용 아이콘(우상단 포켓 나침반)으로, 지도 앵커와
-        # 대칭인 "닫힘 확정" 증거다.
-        for name in ("map_close", "map_zoom_top", "map_zoom_bottom", "world_compass"):
+        # 대칭인 "닫힘 확정" 증거다. menu_back(좌상단 뒤로가기 버튼)은
+        # ESC·인벤토리 같은 전체화면 메뉴 증거로, 지도/게임 판정에는 쓰지 않고
+        # 엔진이 그 구간만 미니맵 마커를 숨기는 데 쓴다.
+        for name in ("map_close", "map_zoom_top", "map_zoom_bottom", "world_compass", "menu_back"):
             img = cv2.imread(f"{template_dir}/{name}.png", cv2.IMREAD_GRAYSCALE)
             self.loaded[name] = "ok" if img is not None else "missing"
             if img is not None:
@@ -60,6 +62,9 @@ class MapUiDetector:
         # 지도 열림 문턱보다 낮아지면 월드 지형 오탐이 지도를 닫아 버리므로
         # 실제 판정에서는 max(open_score_required, 이 값)을 쓴다.
         self.world_score_required = 0.85
+        # 메뉴 뒤로가기 확정 문턱. 실측: ESC 화면 0.98(전 해상도),
+        # 게임플레이/지도 화면 좌상단 밴드 오탐 0.64 이하.
+        self.menu_score_required = 0.80
         self.open_streak = self.close_streak = 0
         # 두 임계 사이(close<=score<open)의 판정은 열림도 닫힘도 아니다. 이 상태가
         # 잠깐이면 상태를 유지하지만, 지속되면 닫힘 지지로 인정한다. 실제 지도
@@ -254,7 +259,8 @@ class MapUiDetector:
         rois = {"map_close": (int(w * .78), 0, w, int(h * .22)),
                 "map_zoom_top": (0, int(h * .34), int(w * .07), int(h * .66)),
                 "map_zoom_bottom": (0, int(h * .34), int(w * .07), int(h * .66)),
-                "world_compass": (int(w * .65), 0, w, int(h * .14))}
+                "world_compass": (int(w * .65), 0, w, int(h * .14)),
+                "menu_back": (0, 0, int(w * .12), int(h * .12))}
         evidence = {}
         lock_score, lock_scale = 0.0, None
         # world_compass를 가장 먼저 평가한다. 확정 문턱 이상이면 아래 거부권
@@ -284,7 +290,7 @@ class MapUiDetector:
                         # 캐시 히트도 같은 앵커 증거다. 잠금 북키핑을 건너뛰면
                         # 안정된 지도 화면에서 잠금이 영원히 갱신되지 않는다.
                         s_hit = self._hit_scales.get(name)
-                        if name != "world_compass" and s_hit is not None and value > lock_score:
+                        if name not in ("world_compass", "menu_back") and s_hit is not None and value > lock_score:
                             lock_score, lock_scale = float(value), s_hit
                         continue
             world_prev_hit = self._hits.get(name) if name == "world_compass" else None
@@ -347,7 +353,7 @@ class MapUiDetector:
             # 잠금 후보: rect와 함께 열림 점수 이상으로 확정된 앵커 중 최고점.
             # 월드 나침반은 지도 앵커가 아니므로 잠금 재료에서 제외한다(기준
             # 크기가 달라 섞으면 precheck의 스케일 잠금이 오염된다).
-            if name != "world_compass" and best >= self.open_score_required and best > lock_score:
+            if name not in ("world_compass", "menu_back") and best >= self.open_score_required and best > lock_score:
                 lock_score, lock_scale = best, best_scale
         self._last_scores.update({name: ev["score"] for name, ev in evidence.items()})
         close = evidence.get("map_close", {}).get("score", 0.0)
@@ -384,14 +390,16 @@ class MapUiDetector:
             # 패널 본체 자체가 필요한 마스크다(패널 안 앵커 오탐은 그 안쪽이다).
             rects = [panel_rect]
         else:
-            # 월드 나침반 rect는 지도 UI 마스크가 아니므로 제외한다.
-            rects = [v["rect"] for n, v in evidence.items() if n != "world_compass" and v["rect"] and v["score"] >= self.close_score_required]
+            # 월드 나침반 rect와 메뉴 뒤로가기 rect는 지도 UI 마스크가 아니므로 제외한다.
+            rects = [v["rect"] for n, v in evidence.items() if n not in ("world_compass", "menu_back") and v["rect"] and v["score"] >= self.close_score_required]
         method = "template_panel" if panel_score >= self.open_score_required else ("template_close" if close >= self.open_score_required else "template_anchors")
         # 잠금 갱신: 이번 프레임에서 확정된 최고 앵커의 스케일. 잠금은
         # reset()이 지우지 않는다.
         self._update_lock(lock_scale, w, h)
+        menu_score = evidence.get("menu_back", {}).get("score", 0.0) if "menu_back" in self.bases else 0.0
         return {"map_open": self.is_open, "method": method,
                 "score": float(score), "open_frames": self.open_streak, "close_frames": self.close_streak,
+                "menu_open": bool(menu_score >= self.menu_score_required),
                 "masked_regions": rects, "evidence": evidence}
 
     def precheck(self, frame_bgr, exclusions=()):
@@ -447,7 +455,7 @@ class MapUiDetector:
         if frame_bgr is None or frame_bgr.size == 0:
             return False
         cached = [(name, hit) for name, hit in self._hits.items()
-                  if hit[:2] == self._prep_shape(frame_bgr) and name in self.bases and name != "world_compass"]
+                  if hit[:2] == self._prep_shape(frame_bgr) and name in self.bases and name not in ("world_compass", "menu_back")]
         gray, down = self._prep_gray(frame_bgr)
         h, w = gray.shape
         usable, unmasked = self._usable_mask(frame_bgr.shape, exclusions, w, h)

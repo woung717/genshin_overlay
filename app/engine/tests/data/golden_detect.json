@@ -1,11 +1,11 @@
 {
   "meta": {
-    "description": "지도 증거 close+zoom(패널 반전 X 포함) + world_compass 거부권 기준선 골든. test_detect_differential.py가 작업 디렉터리 detector로 같은 코퍼스를 돌려 이 골든과 비교한다.",
-    "head_commit": "close+zoom/panel-close baseline (2026-12-11)",
+    "description": "git HEAD detector의 detect 출력 골든. test_detect_differential.py가 작업 디렉터리 detector로 같은 코퍼스를 돌려 이 골든과 비교한다.",
+    "head_commit": "(--detector 파일 지정)",
     "detector_source": "app/engine/detector.py",
-    "detector_sha256": "4e38dc75f56f0a92934359b7526590d495f0e18246538f9ef163be5822d3f3c5",
+    "detector_sha256": "b49ba7f4672d9e3041c0715eb0d6ba635d9e771f373d3f72482158bbc3c6a297",
     "case_count": 31,
-    "generated_at": "2026-12-11T20:17:24",
+    "generated_at": "2026-12-11T22:43:06",
     "rounding": "score/좌표는 소수 3자리 반올림(플랫폼 부동소수 노이즈 방지)"
   },
   "cases": [
@@ -29,6 +29,9 @@
           "score": 0.0
         },
         "map_zoom_bottom": {
+          "score": 0.0
+        },
+        "menu_back": {
           "score": 0.0
         },
         "panel_close": {
@@ -58,6 +61,9 @@
         "map_zoom_bottom": {
           "score": 0.0
         },
+        "menu_back": {
+          "score": 0.0
+        },
         "panel_close": {
           "score": 0.0
         }
@@ -83,6 +89,9 @@
           "score": 0.0
         },
         "map_zoom_bottom": {
+          "score": 0.0
+        },
+        "menu_back": {
           "score": 0.0
         },
         "panel_close": {
@@ -112,6 +121,9 @@
         "map_zoom_bottom": {
           "score": 0.0
         },
+        "menu_back": {
+          "score": 0.0
+        },
         "panel_close": {
           "score": 0.0
         }
@@ -139,6 +151,9 @@
         "map_zoom_bottom": {
           "score": 0.0
         },
+        "menu_back": {
+          "score": 0.0
+        },
         "panel_close": {
           "score": 0.0
         }
@@ -164,6 +179,9 @@
           "score": 0.0
         },
         "map_zoom_bottom": {
+          "score": 0.0
+        },
+        "menu_back": {
           "score": 0.0
         },
         "panel_close": {
@@ -211,6 +229,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.856
+        },
+        "menu_back": {
+          "score": 0.533
         }
       }
     },
@@ -254,6 +275,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.856
+        },
+        "menu_back": {
+          "score": 0.533
         }
       }
     },
@@ -297,6 +321,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.856
+        },
+        "menu_back": {
+          "score": 0.533
         }
       }
     },
@@ -340,6 +367,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.856
+        },
+        "menu_back": {
+          "score": 0.533
         }
       }
     },
@@ -383,6 +413,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.856
+        },
+        "menu_back": {
+          "score": 0.533
         }
       }
     },
@@ -426,6 +459,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.856
+        },
+        "menu_back": {
+          "score": 0.533
         }
       }
     },
@@ -469,6 +505,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.831
+        },
+        "menu_back": {
+          "score": 0.578
         }
       }
     },
@@ -512,6 +551,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.831
+        },
+        "menu_back": {
+          "score": 0.578
         }
       }
     },
@@ -555,6 +597,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.822
+        },
+        "menu_back": {
+          "score": 0.634
         }
       }
     },
@@ -598,6 +643,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.822
+        },
+        "menu_back": {
+          "score": 0.634
         }
       }
     },
@@ -641,6 +689,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.869
+        },
+        "menu_back": {
+          "score": 0.254
         }
       }
     },
@@ -684,6 +735,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.869
+        },
+        "menu_back": {
+          "score": 0.254
         }
       }
     },
@@ -727,6 +781,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.914
+        },
+        "menu_back": {
+          "score": 0.564
         }
       }
     },
@@ -770,6 +827,9 @@
         },
         "map_zoom_top": {
           "score": 0.883
+        },
+        "menu_back": {
+          "score": 0.564
         }
       }
     },
@@ -813,6 +873,9 @@
         },
         "map_zoom_top": {
           "score": 1.0
+        },
+        "menu_back": {
+          "score": 0.584
         }
       }
     },
@@ -856,6 +919,9 @@
         },
         "map_zoom_bottom": {
           "score": 1.0
+        },
+        "menu_back": {
+          "score": 0.584
         }
       }
     },
@@ -881,6 +947,9 @@
         "map_zoom_bottom": {
           "score": 0.501
         },
+        "menu_back": {
+          "score": 0.643
+        },
         "panel_close": {
           "score": 0.584
         }
@@ -901,6 +970,9 @@
         },
         "map_close": {
           "score": 0.596
+        },
+        "menu_back": {
+          "score": 0.618
         },
         "map_zoom_top": {
           "score": 0.583
@@ -928,6 +1000,9 @@
         },
         "map_close": {
           "score": 0.66
+        },
+        "menu_back": {
+          "score": 0.558
         },
         "map_zoom_top": {
           "score": 0.595
@@ -978,6 +1053,9 @@
         "map_zoom_top": {
           "score": 0.903
         },
+        "menu_back": {
+          "score": 0.689
+        },
         "map_zoom_bottom": {
           "score": 0.931
         }
@@ -1023,6 +1101,9 @@
         },
         "map_zoom_top": {
           "score": 0.903
+        },
+        "menu_back": {
+          "score": 0.689
         }
       }
     },
@@ -1066,6 +1147,9 @@
         },
         "map_zoom_top": {
           "score": 0.916
+        },
+        "menu_back": {
+          "score": 0.578
         }
       }
     },
@@ -1109,6 +1193,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.874
+        },
+        "menu_back": {
+          "score": 0.578
         }
       }
     },
@@ -1152,6 +1239,9 @@
         },
         "map_zoom_bottom": {
           "score": 0.856
+        },
+        "menu_back": {
+          "score": 0.533
         }
       }
     },
@@ -1195,6 +1285,9 @@
         },
         "map_zoom_top": {
           "score": 0.841
+        },
+        "menu_back": {
+          "score": 0.533
         }
       }
     }
