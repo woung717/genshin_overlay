@@ -7,7 +7,7 @@
 import type { Persist } from './persist';
 import type { Db } from './db';
 import { log } from './db';
-import type { BridgeToApp, HoyolabQueryResponse, HoyolabWriteResponse, HoyolabAccountResponse, HoyolabFocusResponse, HoyolabLabelsResponse, HoyolabLabelsWriteResponse, HoyolabDetailResponse, AppToBridge } from './protocol';
+import type { BridgeToApp, HoyolabQueryResponse, HoyolabWriteResponse, HoyolabAccountResponse, HoyolabFocusResponse, HoyolabLabelsResponse, HoyolabLabelsWriteResponse, HoyolabLabelsChangedMessage, HoyolabDetailResponse, AppToBridge } from './protocol';
 
 export type SyncState = 'disconnected' | 'reading' | 'ready' | 'writing' | 'error' | 'account_unknown';
 
@@ -53,6 +53,8 @@ export class HoYoSync {
   private labelsWriteSeq = 0;
   private detailSeq = 0;
   onStatusChange: ((status: SyncStatus) => void) | null = null;
+  /** 브라우저 탭 필터 패널의 표시 선택 변경 이벤트(비요청). 앱 지도 창으로 전달하는 통로. */
+  onLabelsChanged: ((msg: HoyolabLabelsChangedMessage) => void) | null = null;
 
   constructor(private persist: Persist, private db: Db) {}
 
@@ -183,6 +185,11 @@ export class HoYoSync {
           this._lastError = msg.error ?? 'HoYoLAB 지도 중심 이동 실패';
           log(this.db, 'warn', 'sync', `HoYoLAB 지도 중심 이동 실패: ${this._lastError}`);
         }
+        return;
+      }
+      case 'hoyolab.labels_changed': {
+        if (Number.isSafeInteger(msg.page_map_id) && Number(msg.page_map_id) > 0) this._pageMapId = Number(msg.page_map_id);
+        try { this.onLabelsChanged?.(msg); } catch { /* 전달 실패가 수신을 막지 않는다 */ }
         return;
       }
       case 'hoyolab.labels_response': {
@@ -383,7 +390,7 @@ export class HoYoSync {
   }
 
   /** 지도 탭의 마커 종류 표시 상태를 읽는다. 계정·로그인 불필요(페이지 UI 상태). */
-  async readLabelFilters(): Promise<HoyolabLabelsResponse | null> {
+  async readLabelFilters(timeoutMs = 20000): Promise<HoyolabLabelsResponse | null> {
     if (!this.bridgeMessage) return null;
     const query_id = `l${++this.labelsSeq}`;
     const msg: AppToBridge = { v: 1, type: 'hoyolab.labels', query_id, nonce: randomNonce() };
@@ -393,14 +400,14 @@ export class HoYoSync {
         // settle 최우선: 아래 기록이 실패해도 호출자가 영원히 기다리지 않는다.
         resolve(null);
         this.safeLog('warn', 'sync', `지도 표시 항목 읽기 응답 시간 초과 (${query_id})`);
-      }, 20000);
+      }, timeoutMs);
       this.inflightLabels.set(query_id, { resolve, timer });
       this.bridgeMessage?.(msg);
     });
   }
 
   /** 앱의 종류 필터를 지도 탭의 표시 항목에 적용한다. 페이지 UI 상태 쓰기(서버 쓰기 아님). */
-  async writeLabelFilters(filters: Array<{ label_id: number; visible: boolean }>): Promise<HoyolabLabelsWriteResponse | null> {
+  async writeLabelFilters(filters: Array<{ label_id: number; visible: boolean }>, timeoutMs = 60000): Promise<HoyolabLabelsWriteResponse | null> {
     if (!this.bridgeMessage) return null;
     const request_id = `lw${++this.labelsWriteSeq}`;
     const msg: AppToBridge = { v: 1, type: 'hoyolab.labels_write', request_id, filters, nonce: randomNonce() };
@@ -410,7 +417,7 @@ export class HoYoSync {
         // settle 최우선: 아래 기록이 실패해도 호출자가 영원히 기다리지 않는다.
         resolve(null);
         this.safeLog('warn', 'sync', `지도 표시 항목 적용 응답 시간 초과 (${request_id})`);
-      }, 60000);
+      }, timeoutMs);
       this.inflightLabelsWrites.set(request_id, { resolve, timer });
       this.bridgeMessage?.(msg);
     });

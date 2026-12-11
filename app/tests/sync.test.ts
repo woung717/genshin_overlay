@@ -378,6 +378,18 @@ describe('sync: 지도 표시 항목(마커 종류 필터) 읽기·적용', () =
     } finally { vi.useRealTimers(); }
   });
 
+  it('표시 선택 변경 이벤트(labels_changed)는 콜백으로 전달하고 page_map_id를 갱신한다', async () => {
+    const seen: unknown[] = [];
+    h.sync.onLabelsChanged = (msg) => { seen.push(msg); };
+    h.sync.onBridgeMessage({
+      v: 1, type: 'hoyolab.labels_changed', baseline: true,
+      labels: [{ label_id: 46, visible: false }], page_map_id: 7,
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ type: 'hoyolab.labels_changed', baseline: true, page_map_id: 7 });
+    expect(h.sync.pageMapId).toBe(7);
+  });
+
   it('알 수 없는 응답 ID는 조용히 무시한다', async () => {
     expect(() => {
       h.sync.onBridgeMessage({ v: 1, type: 'hoyolab.labels_response', query_id: 'l-unknown', ok: true, labels: [] });

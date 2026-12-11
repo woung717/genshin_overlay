@@ -67,6 +67,9 @@
     /** 마커 종류 패널(filterPanel): 현재 지도의 라벨 트리와 표시 토글. */
     filteredMarkerTypesData?: FilterLayerNode[];
     toggleLayer?: (node: FilterLayerNode, visible?: boolean) => unknown;
+    toggleLayerById?: (id: number, visible?: boolean) => unknown;
+    $watch?: (expression: string, callback: () => void, options?: { deep?: boolean }) => unknown;
+    $el?: Element;
   }
   interface PointCache { points: PointEntry[]; labels: Map<number, string>; complete: boolean; at: number }
   interface MarkedCache { records: MarkedRecord[]; at: number }
@@ -454,12 +457,124 @@
       if (!node || typeof node !== 'object' || seen.has(node)) continue;
       seen.add(node);
       if (Array.isArray(node.filteredMarkerTypesData) && typeof node.toggleLayer === 'function') {
-        const score = node.filteredMarkerTypesData.length > 0 ? 1 : 0;
+        let score = node.filteredMarkerTypesData.length > 0 ? 1 : 0;
+        // 지도 전환 중 남은 옛 패널 컴포넌트는 DOM에서 분리돼 있다.
+        if (node.$el && node.$el.isConnected === false) score -= 10;
         if (score > bestScore) { best = node; bestScore = score; }
       }
       for (const child of node.$children ?? []) queue.push(child);
     }
     return best;
+  }
+
+  type FilterLabelSnapshot = {
+    labels: Array<{ label_id: number; visible: boolean; name: string | null }>;
+    groups: Array<{ label_id: number; visible: boolean; name: string | null }>;
+  };
+
+  /** 패널 컴포넌트에서 현재 leaf/그룹 표시 상태를 읽는다. 항목이 없으면 null. */
+  function readFilterPanelLabels(component: VueLike): FilterLabelSnapshot | null {
+    if (!Array.isArray(component.filteredMarkerTypesData)) return null;
+    const labels: FilterLabelSnapshot['labels'] = [];
+    const groups: FilterLabelSnapshot['groups'] = [];
+    for (const group of component.filteredMarkerTypesData) {
+      if (!isRecord(group)) continue;
+      let groupVisible: boolean | null = null;
+      let leafCount = 0;
+      for (const child of Array.isArray(group.children) ? group.children : []) {
+        if (!isRecord(child)) continue;
+        const id = Number(child.id);
+        if (!Number.isSafeInteger(id) || id <= 0) continue;
+        if (typeof child.layerVisible !== 'boolean') continue;
+        if (labels.length >= 4000) break;
+        labels.push({ label_id: id, visible: child.layerVisible, name: typeof child.name === 'string' ? child.name.slice(0, 80) : null });
+        groupVisible = groupVisible === null ? child.layerVisible : groupVisible && child.layerVisible;
+        leafCount += 1;
+      }
+      const groupId = Number(group.id);
+      if (leafCount > 0 && groupVisible !== null && Number.isSafeInteger(groupId) && groupId > 0) {
+        groups.push({ label_id: groupId, visible: groupVisible, name: typeof group.name === 'string' ? group.name.slice(0, 80) : null });
+      }
+    }
+    return labels.length ? { labels, groups } : null;
+  }
+
+  // ---- 표시 선택 변경 이벤트 훅 ----
+  // 패널의 Vue 반응성($watch deep)을 구독해 변경이 있을 때만 앱에 알린다.
+  // $watch가 없는 컴포넌트에서는 toggleLayer/toggleLayerById를 감싸 같은 효과를 낸다.
+  // 훅 설치 직후에는 베이스라인 스냅샷(baseline=true)을 한 번 보내고, 이후에는
+  // 실제 변경이 있을 때만(서명 변화) 보낸다. 앱이 적용한 값의 되돌림 이벤트는
+  // 앱 쪽 기준 병합에서 변경 없음으로 걸러진다.
+  let hookedFilterPanel: VueLike | null = null;
+  let lastEmittedFilterSignature: string | null = null;
+  let lastFilterEnsureAt = 0;
+  let filterEmitTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function emitFilterLabelsChanged(): boolean {
+    const component = findFilterPanelComponent(findVueRoot());
+    if (!component) return false;
+    const snapshot = readFilterPanelLabels(component);
+    if (!snapshot) return false;
+    const signature = snapshot.labels.map((row) => `${row.label_id}:${row.visible ? 1 : 0}`).join(',');
+    if (signature === lastEmittedFilterSignature) return true;
+    const baseline = lastEmittedFilterSignature === null;
+    lastEmittedFilterSignature = signature;
+    post({
+      type: 'hoyolab.labels_changed',
+      labels: snapshot.labels,
+      groups: snapshot.groups,
+      page_map_id: currentPageMapId(),
+      ...(baseline ? { baseline: true } : {}),
+    });
+    return true;
+  }
+
+  function scheduleEmitFilterLabelsChanged(): void {
+    if (filterEmitTimer !== undefined) clearTimeout(filterEmitTimer);
+    filterEmitTimer = setTimeout(() => {
+      filterEmitTimer = undefined;
+      emitFilterLabelsChanged();
+    }, 80);
+  }
+
+  function wrapFilterToggleMethods(panel: VueLike): void {
+    const wrap = (name: 'toggleLayer' | 'toggleLayerById'): void => {
+      const original = panel[name] as ((...args: unknown[]) => unknown) | undefined;
+      if (typeof original !== 'function') return;
+      const wrapped = async (...args: unknown[]): Promise<unknown> => {
+        const result = await original.apply(panel, args);
+        scheduleEmitFilterLabelsChanged();
+        return result;
+      };
+      (panel as Record<string, unknown>)[name] = wrapped;
+    };
+    wrap('toggleLayer');
+    wrap('toggleLayerById');
+  }
+
+  function ensureFilterPanelHook(): boolean {
+    if (hookedFilterPanel) {
+      try {
+        const el = document.querySelector('.filter-panel') as (Element & { __vue__?: VueLike }) | null;
+        if (el?.__vue__ === hookedFilterPanel) return true;
+      } catch { /* 조회 불가 시 아래 탐색으로 확인한다 */ }
+    }
+    const component = findFilterPanelComponent(findVueRoot());
+    if (!component) return false;
+    if (hookedFilterPanel === component) return true;
+    hookedFilterPanel = component;
+    lastEmittedFilterSignature = null;
+    lastFilterEnsureAt = Date.now();
+    let watched = false;
+    if (typeof component.$watch === 'function') {
+      try {
+        component.$watch('filteredMarkerTypesData', () => scheduleEmitFilterLabelsChanged(), { deep: true });
+        watched = true;
+      } catch { watched = false; }
+    }
+    if (!watched) wrapFilterToggleMethods(component);
+    emitFilterLabelsChanged();
+    return true;
   }
 
   /** 지도 탭이 현재 보고 있는 지도의 마커 종류 표시 상태(체크)를 그대로 돌려준다. */
@@ -469,29 +584,10 @@
       if (!component || !Array.isArray(component.filteredMarkerTypesData)) {
         throw new Error('마커 종류 패널을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.');
       }
-      const labels: Array<{ label_id: number; visible: boolean; name: string | null }> = [];
-      const groups: Array<{ label_id: number; visible: boolean; name: string | null }> = [];
-      for (const group of component.filteredMarkerTypesData) {
-        if (!isRecord(group)) continue;
-        let groupVisible: boolean | null = null;
-        let leafCount = 0;
-        for (const child of Array.isArray(group.children) ? group.children : []) {
-          if (!isRecord(child)) continue;
-          const id = Number(child.id);
-          if (!Number.isSafeInteger(id) || id <= 0) continue;
-          if (typeof child.layerVisible !== 'boolean') continue;
-          if (labels.length >= 4000) break;
-          labels.push({ label_id: id, visible: child.layerVisible, name: typeof child.name === 'string' ? child.name.slice(0, 80) : null });
-          groupVisible = groupVisible === null ? child.layerVisible : groupVisible && child.layerVisible;
-          leafCount += 1;
-        }
-        const groupId = Number(group.id);
-        if (leafCount > 0 && groupVisible !== null && Number.isSafeInteger(groupId) && groupId > 0) {
-          groups.push({ label_id: groupId, visible: groupVisible, name: typeof group.name === 'string' ? group.name.slice(0, 80) : null });
-        }
-      }
-      if (!labels.length) throw new Error('지도 페이지에서 표시 항목을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.');
-      post({ type: 'hoyolab.labels_response', query_id: queryId, ok: true, labels, groups, page_map_id: currentPageMapId() });
+      ensureFilterPanelHook();
+      const snapshot = readFilterPanelLabels(component);
+      if (!snapshot) throw new Error('지도 페이지에서 표시 항목을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.');
+      post({ type: 'hoyolab.labels_response', query_id: queryId, ok: true, labels: snapshot.labels, groups: snapshot.groups, page_map_id: currentPageMapId() });
     } catch (error) {
       post({ type: 'hoyolab.labels_response', query_id: queryId, ok: false, error: String(error), labels: [], groups: [], page_map_id: currentPageMapId() });
     }
@@ -515,6 +611,8 @@
       if (!component || !Array.isArray(component.filteredMarkerTypesData) || typeof component.toggleLayer !== 'function') {
         throw new Error('마커 종류 패널을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.');
       }
+      // 적용 전에 훅을 걸어 베이스라인을 먼저 보내고, 적용분은 변경 이벤트로 이어지게 한다.
+      ensureFilterPanelHook();
       let considered = 0;
       let changed = 0;
       for (const group of component.filteredMarkerTypesData) {
@@ -901,6 +999,28 @@
     }
     if (typeof msg.request_id === 'string') void handleWrite(msg);
   });
+
+  // 표시 선택 변경 훅 설치: 설치 시점에 바로 찾고, 이후에는 지도 전환
+  // (hashchange)과 사용자 조작(pointerdown/click) 때만 다시 확인한다.
+  // 패널이 아직 없을 때를 대비한 주기적 탐색은 두지 않는다.
+  ensureFilterPanelHook();
+  try {
+    window.addEventListener('hashchange', () => {
+      hookedFilterPanel = null;
+      lastEmittedFilterSignature = null;
+      lastFilterEnsureAt = 0;
+      ensureFilterPanelHook();
+    });
+  } catch { /* 해시 리스너가 없어도 클릭으로 발견한다 */ }
+  if (typeof document.addEventListener === 'function') {
+    const ensureOnInteraction = (): void => {
+      if (Date.now() - lastFilterEnsureAt < 300) return;
+      lastFilterEnsureAt = Date.now();
+      ensureFilterPanelHook();
+    };
+    document.addEventListener('pointerdown', ensureOnInteraction, true);
+    document.addEventListener('click', ensureOnInteraction, true);
+  }
 
   post({ type: 'genshinoverlay.adapter_ready' });
 })();

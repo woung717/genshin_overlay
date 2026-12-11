@@ -207,6 +207,43 @@ export function validateResponse(value: unknown, expected: ResponseType, id: str
   return true;
 }
 
+/** 페이지 훅이 보낸 비요청 표시 선택 변경 이벤트를 검증한다(요청 ID 없음). */
+export function validateLabelsChanged(value: unknown): {
+  labels: Array<{ label_id: number; visible: boolean; name?: string | null }>;
+  groups?: Array<{ label_id: number; visible: boolean; name?: string | null }>;
+  page_map_id: number | null;
+  baseline?: boolean;
+} | null {
+  if (!isRecord(value) || value.v !== V || value.type !== 'hoyolab.labels_changed') return null;
+  if (!validLabelRows(value.labels, 4000)) return null;
+  const cleanRows = (rows: Array<{ label_id: number; visible: boolean }>) => rows.map((row) => {
+    const raw = row as { label_id: number; visible: boolean; name?: unknown };
+    if (raw.name !== undefined && raw.name !== null && typeof raw.name !== 'string') return null;
+    return {
+      label_id: row.label_id,
+      visible: row.visible,
+      ...(typeof raw.name === 'string' ? { name: raw.name.slice(0, 80) } : raw.name === null ? { name: null } : {}),
+    };
+  });
+  const labels = cleanRows(value.labels as Array<{ label_id: number; visible: boolean }>);
+  if (labels.some((row) => row === null)) return null;
+  let groups: Array<{ label_id: number; visible: boolean; name?: string | null }> | undefined;
+  if (value.groups !== undefined) {
+    if (!validLabelRows(value.groups, 2000)) return null;
+    const cleaned = cleanRows(value.groups as Array<{ label_id: number; visible: boolean }>);
+    if (cleaned.some((row) => row === null)) return null;
+    groups = cleaned as Array<{ label_id: number; visible: boolean; name?: string | null }>;
+  }
+  const pageMapId = value.page_map_id;
+  if (pageMapId !== undefined && pageMapId !== null && (!Number.isSafeInteger(pageMapId) || Number(pageMapId) <= 0)) return null;
+  return {
+    labels: labels as Array<{ label_id: number; visible: boolean; name?: string | null }>,
+    ...(groups ? { groups } : {}),
+    page_map_id: pageMapId === null || pageMapId === undefined ? null : Number(pageMapId),
+    ...(value.baseline === true ? { baseline: true } : {}),
+  };
+}
+
 export function responseTypeFor(type: RequestType): ResponseType {
   if (type === 'hoyolab.query') return 'hoyolab.query_response';
   if (type === 'hoyolab.write') return 'hoyolab.write_response';

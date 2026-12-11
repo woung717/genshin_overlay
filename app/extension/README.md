@@ -40,12 +40,19 @@ HoYoLAB 지도 탭
     함께 갱신한다. 사이트를 새로고침하지 않아도 Pin/Unpin 아이콘이 즉시 바뀐다.
     사이트가 뒤늦게 서버 목록을 다시 읽어 덮어쓰는 경우에는 잠시 뒤 한 번 더 맞춘다.
     다른 지도를 보고 있는 탭이면 아이콘 상태는 건드리지 않는다.
+- 마커 표시 선택 변경 훅: 필터 패널(`filteredMarkerTypesData`)에 Vue
+  `$watch('filteredMarkerTypesData', …, { deep: true })`를 걸고(안 되면
+  `toggleLayer`/`toggleLayerById` 래핑), 변경이 있을 때만
+  `hoyolab.labels_changed` 이벤트를 보낸다. 훅 설치 직후에는 베이스라인
+  스냅샷(`baseline: true`)을 한 번 보낸다. 앱은 이 이벤트를 받아 앱 지도
+  창의 같은 패널에 전달한다.
 - `content_bridge.js`: origin·발신 window·bridge token·메시지 스키마를 검증한다.
   어댑터가 준비되기 전 요청은 잠시 보관한다.
 - `background.js`: 서비스 워커 시작 시 Native Host에 연결한다. 지도 탭을 찾아
   요청을 전달하고, `query_id`/`request_id`별 응답을 한 번만 앱에 돌려준다.
   연결이 끊기면 지수 백오프와 1분 alarm으로 재연결한다. 지도 탭이 열리면
   앱에 `tab_ready`를 알려 현재 게임 위치를 한 번 반영할 수 있게 한다.
+  표시 선택 변경 이벤트는 요청 상관이 없으므로 검증 후 그대로 앱에 전달한다.
 - 연결 감시: 앱은 연결 직후부터 5초마다 `bridge.ping`을 보내고 확장은 즉시
   `bridge.pong`으로 답한다. 15초 넘게 핑이 없으면 Service Worker가 Native Host
   포트를 스스로 끊고 재연결한다. 앱 재시작·절전 복귀 후 지도 탭을 새로고침하지

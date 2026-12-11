@@ -189,6 +189,14 @@ export default function MarkerCanvas() {
     const layer = hitLayerRef.current;
     if (layer) layer.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     updateMarkerVisibility();
+    renderNow();
+  }
+
+  // Pixi 티커는 초기화에 멈춘다(상시 렌더링 방지). 화면이 실제로 바뀐
+  // 지점(마커 재조정·시프트·리사이즈)에서만 한 프레임 그린다.
+  function renderNow(): void {
+    const app = appRef.current;
+    if (app) app.renderer.render(app.stage);
   }
 
   /** 미니맵 원 안에 완전히 들어오는 마커만 보이게 하고, DOM 히트 영역도 같이 숨긴다. */
@@ -270,8 +278,9 @@ export default function MarkerCanvas() {
     if(captured_at && performance.now()-lastAckRef.current>1000){
       lastAckRef.current=performance.now();
       const render_ms=performance.now()-started;
-      requestAnimationFrame(()=>{void bridge.invoke('performance:rendered',{captured_at,render_ms});});
+      requestAnimationFrame(()=>{void bridge.invoke('performance:rendered',{captured_at,render_ms,pixi_renderer:appRef.current?String(appRef.current.renderer.name):undefined});});
     }
+    renderNow();
   }
 
   // 마운트/언마운트 + 비동기 init 취소 리소스 정리 + host 크기 추적.
@@ -296,6 +305,7 @@ export default function MarkerCanvas() {
       const w = host ? Math.max(1, host.clientWidth || window.innerWidth) : window.innerWidth;
       const h = host ? Math.max(1, host.clientHeight || window.innerHeight) : window.innerHeight;
       appRef.current?.renderer.resize(w, h);
+      renderNow();
     };
     void app.init({
       backgroundAlpha: 0,
@@ -316,6 +326,10 @@ export default function MarkerCanvas() {
       if (!host) { app.destroy(false, { children: true, texture: true, textureSource: true }); appRef.current = null; return; }
       host.appendChild(app.canvas);
       appRef.current = app;
+      // 상시 렌더링 대신 변경 시점에만 그린다(renderNow). WebGL 폴백이
+      // Canvas2D였는지 이름으로 남겨 GPU 진단 로그에 쓰인다.
+      app.ticker.stop();
+      console.info('[overlay] pixi renderer:', app.renderer.name, 'type:', app.renderer.type);
       app.canvas.style.position = 'absolute';
       app.canvas.style.inset = '0';
       app.canvas.style.pointerEvents = 'none';
@@ -342,6 +356,9 @@ export default function MarkerCanvas() {
           backingW: app.canvas.width,
           backingH: app.canvas.height,
           resolution: app.renderer.resolution,
+          rendererName: app.renderer.name,
+          rendererType: app.renderer.type,
+          tickerStarted: app.ticker.started,
           iconSprites:[...poolRef.current.values()].filter(item=>item.icon.visible&&item.holder.visible).length,
           markerDiameter:markerMetrics(panelRef.current.markerSize,zoomScaleRef.current).radius*2,
           iconExtent:loadedIcon?Math.max(loadedIcon.width,loadedIcon.height):0,

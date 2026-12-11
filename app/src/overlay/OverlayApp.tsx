@@ -45,7 +45,7 @@ export default function OverlayApp() {
         .filter((r) => r.w > 0 && r.h > 0 && inScreen(r.x) && inScreen(r.y) && r.x >= -r.w * 0.5 && r.y >= -r.h * 0.5 && r.x < wx && r.y < wy);
       const domTargets = domAll.map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })
         .filter((r) => r.w > 0 && r.h > 0);
-      const pixiState = (window as unknown as { __pixi_state?: () => { cssW: number; cssH: number; backingW: number; backingH: number; resolution: number; children: Array<{ x: number; y: number }> } }).__pixi_state?.() ?? null;
+      const pixiState = (window as unknown as { __pixi_state?: () => { cssW: number; cssH: number; backingW: number; backingH: number; resolution: number; rendererName?: string; rendererType?: number; tickerStarted?: boolean; children: Array<{ x: number; y: number }> } }).__pixi_state?.() ?? null;
       const pixiVisible = pixiState ? pixiState.children.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.y >= 0 && p.x < pixiState.cssW && p.y < pixiState.cssH).length : -1;
       const published = (window as unknown as { __publish_stats?: () => { rects: number; markerKeys: number; occludedMarkers: number; offscreenMarkers: number; scrollClippedTargets: number; viewportClippedTargets: number; ok: boolean } }).__publish_stats?.() ?? null;
       return {
@@ -79,6 +79,7 @@ export default function OverlayApp() {
         minimapScale: s.minimap.scale,
         canvasCss: pixiState ? { w: pixiState.cssW, h: pixiState.cssH } : null,
         canvasBacking: pixiState ? { w: pixiState.backingW, h: pixiState.backingH, resolution: pixiState.resolution } : null,
+        pixiRenderer: pixiState ? { name: pixiState.rendererName ?? null, type: pixiState.rendererType ?? null, tickerStarted: pixiState.tickerStarted ?? null } : null,
       };
     };
   }, []);

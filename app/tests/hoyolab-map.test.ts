@@ -168,11 +168,32 @@ describe('HoYoLAB 지도 창 좌표/스로틀', () => {
 
 interface FakeListener { type: string; fn: (event: Record<string, unknown>) => void }
 
-function installFakePage(options: { mapId?: number; paused?: boolean } = {}) {
+function installFakePage(options: { mapId?: number; paused?: boolean; withFilterPanel?: boolean; withWatch?: boolean } = {}) {
   const listeners: FakeListener[] = [];
   const posts: unknown[] = [];
   const setView = vi.fn();
   const replace = vi.fn();
+  const toggleLayer = vi.fn(async (node: { layerVisible?: boolean }, visible?: boolean) => {
+    node.layerVisible = visible ?? !node.layerVisible;
+  });
+  const panel = {
+    filteredMarkerTypesData: [
+      { id: 3, name: '전사', children: [
+        { id: 31, name: '상자', parent_id: 3, point_count: 5, layerVisible: true },
+        { id: 32, name: '신상', parent_id: 3, point_count: 2, layerVisible: false },
+      ] },
+      { id: 8, name: '월드', children: [
+        { id: 81, name: '월드 퀘스트', parent_id: 8, point_count: 7, layerVisible: true },
+      ] },
+    ],
+    toggleLayer,
+  };
+  const watchCallbacks: Array<() => void> = [];
+  if (options.withWatch) {
+    (panel as unknown as Record<string, unknown>).$watch = vi.fn((_expression: string, callback: () => void) => {
+      watchCallbacks.push(callback);
+    });
+  }
   const router = { currentRoute: { params: { mapId: String(options.mapId ?? 2) }, query: { shown_types: '' } }, replace };
   const marker = { getLatLng: () => ({ lat: 300, lng: 400 }) };
   const component = {
@@ -189,7 +210,7 @@ function installFakePage(options: { mapId?: number; paused?: boolean } = {}) {
     },
     markerList: [{ id: 101, marker }],
   };
-  const root = { $router: router, $children: [component], $store: {} };
+  const root = { $router: router, $children: options.withFilterPanel ? [component, panel] : [component], $store: {} };
   const fakeDocument = {
     querySelector: (selector: string) => selector === '#root' ? { __vue__: root } : null,
     addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => { listeners.push({ type, fn }); },
@@ -207,7 +228,7 @@ function installFakePage(options: { mapId?: number; paused?: boolean } = {}) {
   run(fakeWindow, fakeDocument, fakeLocation);
   const bridge = (fakeWindow as { __genshinOverlayHoyolab?: Record<string, (...args: unknown[]) => unknown> }).__genshinOverlayHoyolab;
   if (!bridge) throw new Error('bridge not installed');
-  return { bridge, listeners, posts, setView, replace, router };
+  return { bridge, listeners, posts, setView, replace, router, panel, toggleLayer, watchCallbacks };
 }
 
 describe('HoYoLAB 페이지 브리지 스크립트', () => {
@@ -238,6 +259,97 @@ describe('HoYoLAB 페이지 브리지 스크립트', () => {
     context!.fn(event);
     expect(event.preventDefault).toHaveBeenCalled();
     expect(posts).toContainEqual({ __genshinOverlayHoyolab: true, type: 'marker_context', map_id: 2, point_id: 101 });
+  });
+
+  it('마커 표시 선택 읽기: leaf 상태와 그룹 AND를 돌려준다', () => {
+    const { bridge } = installFakePage({ mapId: 2, withFilterPanel: true });
+    expect(bridge.labels()).toEqual({
+      ok: true,
+      labels: [
+        { label_id: 31, visible: true, name: '상자' },
+        { label_id: 32, visible: false, name: '신상' },
+        { label_id: 81, visible: true, name: '월드 퀘스트' },
+      ],
+      groups: [
+        { label_id: 3, visible: false, name: '전사' },
+        { label_id: 8, visible: true, name: '월드' },
+      ],
+      page_map_id: 2,
+    });
+  });
+
+  it('마커 표시 선택 적용: 다른 값만 토글하고 없는 종류는 무시한다', async () => {
+    const { bridge, panel, toggleLayer } = installFakePage({ mapId: 2, withFilterPanel: true });
+    const result = await bridge.setLabels([
+      { label_id: 31, visible: false },
+      { label_id: 32, visible: true },
+      { label_id: 81, visible: true },
+      { label_id: 99, visible: false },
+    ]);
+    expect(result).toMatchObject({ ok: true, considered: 3, changed: 2, page_map_id: 2 });
+    expect(toggleLayer).toHaveBeenCalledTimes(2);
+    expect(panel.filteredMarkerTypesData[0]!.children[0]!.layerVisible).toBe(false);
+    expect(panel.filteredMarkerTypesData[0]!.children[1]!.layerVisible).toBe(true);
+    expect(panel.filteredMarkerTypesData[1]!.children[0]!.layerVisible).toBe(true);
+
+    const invalid = await bridge.setLabels([{ label_id: -1, visible: true }]);
+    expect(invalid).toMatchObject({ ok: false, reason: 'invalid-filters' });
+    expect(toggleLayer).toHaveBeenCalledTimes(2);
+  });
+
+  it('표시 선택 변경 훅: 설치 시 베이스라인을 보내고 toggle 후 변경만 다시 보낸다', async () => {
+    const { panel, posts } = installFakePage({ mapId: 2, withFilterPanel: true });
+    const changed = () => posts.filter((p) => (p as { type?: string }).type === 'labels_changed') as Array<Record<string, unknown>>;
+    expect(changed()).toHaveLength(1);
+    expect(changed()[0]).toMatchObject({
+      __genshinOverlayHoyolab: true, type: 'labels_changed', baseline: true, page_map_id: 2,
+      labels: [
+        { label_id: 31, visible: true, name: '상자' },
+        { label_id: 32, visible: false, name: '신상' },
+        { label_id: 81, visible: true, name: '월드 퀘스트' },
+      ],
+    });
+
+    await panel.toggleLayer(panel.filteredMarkerTypesData[0]!.children[0]!, false);
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    expect(changed()).toHaveLength(2);
+    expect(changed()[1]).toMatchObject({
+      labels: [
+        { label_id: 31, visible: false, name: '상자' },
+        { label_id: 32, visible: false, name: '신상' },
+        { label_id: 81, visible: true, name: '월드 퀘스트' },
+      ],
+    });
+    expect(changed()[1]!.baseline).toBeUndefined();
+
+    await panel.toggleLayer(panel.filteredMarkerTypesData[0]!.children[0]!, false);
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    expect(changed()).toHaveLength(2);
+  });
+
+  it('표시 선택 변경 훅: $watch가 있으면 구독하고 toggle은 감싸지 않는다', async () => {
+    const { panel, posts, toggleLayer, watchCallbacks } = installFakePage({ mapId: 2, withFilterPanel: true, withWatch: true });
+    expect(panel.toggleLayer).toBe(toggleLayer);
+    expect(watchCallbacks).toHaveLength(1);
+
+    panel.filteredMarkerTypesData[0]!.children[1]!.layerVisible = true;
+    for (const cb of watchCallbacks) cb();
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    const changed = posts.filter((p) => (p as { type?: string }).type === 'labels_changed') as Array<Record<string, unknown>>;
+    expect(changed).toHaveLength(2);
+    expect(changed[1]).toMatchObject({
+      labels: [
+        { label_id: 31, visible: true, name: '상자' },
+        { label_id: 32, visible: true, name: '신상' },
+        { label_id: 81, visible: true, name: '월드 퀘스트' },
+      ],
+    });
+  });
+
+  it('필터 패널이 없으면 읽기/적용 모두 실패를 돌려준다', async () => {
+    const { bridge } = installFakePage({ mapId: 2 });
+    expect(bridge.labels()).toMatchObject({ ok: false, reason: 'no-filter-panel', labels: [] });
+    expect(await bridge.setLabels([{ label_id: 31, visible: false }])).toMatchObject({ ok: false, reason: 'no-filter-panel' });
   });
 
   it('드래그/휠 직후에는 잠시 중심 이동을 멈춘다', () => {

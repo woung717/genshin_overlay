@@ -289,6 +289,43 @@ describe('MV3 service worker', () => {
     expect(String((port.posted.at(-1) as { error?: string }).error)).toContain('표시 항목');
   });
 
+  it('표시 선택 변경 이벤트(labels_changed)는 상관 없이 앱에 전달하고 깨진 형식은 버린다', async () => {
+    const tab = { id: 7, active: true, discarded: false, url: 'https://act.hoyolab.com/ys/app/interactive-map/index.html' };
+    const h = fakeChrome([tab]);
+    run(bundle('background'), { chrome: h.chrome, setTimeout, clearTimeout, setInterval, clearInterval, console, URL });
+    const port = h.ports[0];
+
+    const okResponse = vi.fn();
+    h.onMessage.emit({
+      message: {
+        _bridge: true, v: 1, type: 'hoyolab.labels_changed', baseline: true,
+        labels: [{ label_id: 46, visible: false, name: '상자' }],
+        groups: [{ label_id: 4, visible: false }],
+        page_map_id: 2,
+        extra_secret: 'drop-me',
+      },
+      sender: { tab: { id: 7, url: tab.url } },
+      response: okResponse,
+    });
+    await tick();
+    const forwarded = port.posted.find((m) => (m as { type?: string }).type === 'hoyolab.labels_changed') as Record<string, unknown>;
+    expect(forwarded).toMatchObject({
+      v: 1, type: 'hoyolab.labels_changed', baseline: true,
+      labels: [{ label_id: 46, visible: false, name: '상자' }], page_map_id: 2,
+    });
+    expect(forwarded.extra_secret).toBeUndefined();
+    expect(okResponse).toHaveBeenCalledWith({ ok: true });
+
+    // 깨진 행이 섞인 이벤트는 전달하지 않는다.
+    h.onMessage.emit({
+      message: { _bridge: true, v: 1, type: 'hoyolab.labels_changed', labels: [{ label_id: -1, visible: true }], page_map_id: 2 },
+      sender: { tab: { id: 7, url: tab.url } },
+      response: vi.fn(),
+    });
+    await tick();
+    expect(port.posted.filter((m) => (m as { type?: string }).type === 'hoyolab.labels_changed')).toHaveLength(1);
+  });
+
   it('마커 상세(detail) 요청을 지도 탭으로 상관시키고 이미지·설명 응답을 돌려준다', async () => {
     const tab = { id: 7, active: true, discarded: false, url: 'https://act.hoyolab.com/ys/app/interactive-map/index.html' };
     const h = fakeChrome([tab]);
@@ -826,6 +863,80 @@ describe('MAIN world page adapter', () => {
     expect(toggleLayer).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: 32 }), true);
   });
 
+  it('표시 선택 변경 훅: 베이스라인을 보내고 toggle 후 변경만 다시 보낸다', async () => {
+    const toggleLayer = vi.fn(async (node: { layerVisible?: boolean }, visible: boolean) => { node.layerVisible = visible; });
+    const panel = {
+      filteredMarkerTypesData: [
+        { id: 3, name: '전사', children: [
+          { id: 31, name: '상자', parent_id: 3, point_count: 5, layerVisible: true },
+          { id: 32, name: '신상', parent_id: 3, point_count: 2, layerVisible: false },
+        ] },
+      ],
+      toggleLayer,
+    };
+    const ctx = pageContext({ vueRoot: { __vue__: {
+      $router: { currentRoute: { params: { mapId: '2' }, query: {} }, replace: vi.fn() },
+      $children: [panel],
+    } } });
+    run(bundle('page_adapter'), ctx.context);
+    const changedPosts = () => ctx.posted.filter((m) => m.type === 'hoyolab.labels_changed') as Array<Record<string, unknown>>;
+    expect(changedPosts()).toHaveLength(1);
+    expect(changedPosts()[0]).toMatchObject({
+      type: 'hoyolab.labels_changed', baseline: true, page_map_id: 2,
+      labels: [
+        { label_id: 31, visible: true, name: '상자' },
+        { label_id: 32, visible: false, name: '신상' },
+      ],
+    });
+    expect(changedPosts()[0]!.genshin_overlay_bridge_token).toBe(ctx.token);
+
+    // 실제 토글(감싼 toggleLayer 경유) 후에만 변경 이벤트가 온다.
+    await panel.toggleLayer(panel.filteredMarkerTypesData[0]!.children[0]!, false);
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    expect(changedPosts()).toHaveLength(2);
+    expect(changedPosts()[1]).toMatchObject({
+      type: 'hoyolab.labels_changed',
+      labels: [
+        { label_id: 31, visible: false, name: '상자' },
+        { label_id: 32, visible: false, name: '신상' },
+      ],
+    });
+    expect(changedPosts()[1]!.baseline).toBeUndefined();
+
+    // 같은 값으로 토글하면 서명이 같아 더 보내지 않는다.
+    await panel.toggleLayer(panel.filteredMarkerTypesData[0]!.children[0]!, false);
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    expect(changedPosts()).toHaveLength(2);
+  });
+
+  it('표시 선택 변경 훅: $watch가 있으면 반응성 변경을 구독하고 toggle은 감싸지 않는다', async () => {
+    const watchCallbacks: Array<() => void> = [];
+    const panel = {
+      filteredMarkerTypesData: [
+        { id: 3, name: '전사', children: [
+          { id: 31, name: '상자', parent_id: 3, layerVisible: true },
+        ] },
+      ],
+      toggleLayer: vi.fn(async (node: { layerVisible?: boolean }, visible: boolean) => { node.layerVisible = visible; }),
+      $watch: vi.fn((_expression: string, callback: () => void) => { watchCallbacks.push(callback); }),
+    };
+    const originalToggle = panel.toggleLayer;
+    const ctx = pageContext({ vueRoot: { __vue__: {
+      $router: { currentRoute: { params: { mapId: '2' }, query: {} }, replace: vi.fn() },
+      $children: [panel],
+    } } });
+    run(bundle('page_adapter'), ctx.context);
+    expect(panel.$watch).toHaveBeenCalledWith('filteredMarkerTypesData', expect.any(Function), { deep: true });
+    expect(panel.toggleLayer).toBe(originalToggle);
+
+    panel.filteredMarkerTypesData[0]!.children[0]!.layerVisible = false;
+    for (const cb of watchCallbacks) cb();
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    const changedPosts = ctx.posted.filter((m) => m.type === 'hoyolab.labels_changed');
+    expect(changedPosts).toHaveLength(2);
+    expect(changedPosts[1]).toMatchObject({ labels: [{ label_id: 31, visible: false, name: '상자' }] });
+  });
+
   it('표시 항목 패널을 찾지 못하면 이유를 담은 오류 응답을 즉시 돌려준다', async () => {
     const ctx = pageContext({});
     run(bundle('page_adapter'), ctx.context);
@@ -923,5 +1034,33 @@ describe('content bridge', () => {
     await tick();
     const forwarded = (windowObject.postMessage as ReturnType<typeof vi.fn>).mock.calls[0][0] as Record<string, unknown>;
     expect(forwarded).toMatchObject({ type: 'hoyolab.account', query_id: 'a1', genshin_overlay_bridge_token: token });
+
+    // 표시 선택 변경 이벤트는 요청 ID 없이도 token을 벗겨 Service Worker로 전달한다.
+    for (const listener of listeners) {
+      listener({
+        origin: 'https://act.hoyolab.com', source: windowObject,
+        data: {
+          v: 1, type: 'hoyolab.labels_changed', baseline: true,
+          labels: [{ label_id: 46, visible: false }], page_map_id: 2,
+          genshin_overlay_bridge_token: token,
+        },
+      });
+    }
+    await tick();
+    const sent = runtimeSendMessage.mock.calls.map((call) => call[0] as Record<string, unknown>)
+      .find((m) => m.type === 'hoyolab.labels_changed');
+    expect(sent).toMatchObject({ _bridge: true, v: 1, labels: [{ label_id: 46, visible: false }], page_map_id: 2 });
+    expect(sent!.genshin_overlay_bridge_token).toBeUndefined();
+
+    // labels 배열이 없으면 전달하지 않는다.
+    const before = runtimeSendMessage.mock.calls.length;
+    for (const listener of listeners) {
+      listener({
+        origin: 'https://act.hoyolab.com', source: windowObject,
+        data: { v: 1, type: 'hoyolab.labels_changed', genshin_overlay_bridge_token: token },
+      });
+    }
+    await tick();
+    expect(runtimeSendMessage.mock.calls).toHaveLength(before);
   });
 });

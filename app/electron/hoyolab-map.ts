@@ -476,7 +476,7 @@ export function buildHoyolabPageBridgeScript(): string {
   return String.raw`(() => {
   const KEY = '__genshinOverlayHoyolab';
   if (window[KEY]) {
-    if (window[KEY].version === 5) return true;
+    if (window[KEY].version === 7) return true;
     // 구버전 브리지는 이벤트 리스너를 깔끔히 제거할 수 없다. 페이지를 다시
     // 읽어 새 브리지만 설치되게 한다(앱은 로드 후 다시 주입한다).
     try { location.reload(); } catch (e) {}
@@ -556,6 +556,113 @@ export function buildHoyolabPageBridgeScript(): string {
       for (const child of node.$children || []) queue.push(child);
     }
     return best;
+  };
+  const findFilterPanelComponent = (root) => {
+    if (!root) return null;
+    const queue = [root];
+    const seen = new Set();
+    let best = null;
+    let bestScore = -Infinity;
+    let budget = 4000;
+    while (queue.length && budget-- > 0) {
+      const node = queue.shift();
+      if (!node || typeof node !== 'object' || seen.has(node)) continue;
+      seen.add(node);
+      if (Array.isArray(node.filteredMarkerTypesData) && typeof node.toggleLayer === 'function') {
+        let score = node.filteredMarkerTypesData.length > 0 ? 1 : 0;
+        if (node.$el && node.$el.isConnected === false) score -= 10;
+        if (score > bestScore) { best = node; bestScore = score; }
+      }
+      for (const child of node.$children || []) queue.push(child);
+    }
+    return best;
+  };
+  const readFilterLabels = (component) => {
+    if (!component || !Array.isArray(component.filteredMarkerTypesData)) return null;
+    const labels = [];
+    const groups = [];
+    for (const group of component.filteredMarkerTypesData) {
+      if (!group || typeof group !== 'object') continue;
+      let groupVisible = null;
+      let leafCount = 0;
+      for (const child of Array.isArray(group.children) ? group.children : []) {
+        if (!child || typeof child !== 'object') continue;
+        const id = Number(child.id);
+        if (!Number.isSafeInteger(id) || id <= 0) continue;
+        if (typeof child.layerVisible !== 'boolean') continue;
+        if (labels.length >= 4000) break;
+        labels.push({ label_id: id, visible: child.layerVisible, name: typeof child.name === 'string' ? child.name.slice(0, 80) : null });
+        groupVisible = groupVisible === null ? child.layerVisible : groupVisible && child.layerVisible;
+        leafCount += 1;
+      }
+      const groupId = Number(group.id);
+      if (leafCount > 0 && groupVisible !== null && Number.isSafeInteger(groupId) && groupId > 0) {
+        groups.push({ label_id: groupId, visible: groupVisible, name: typeof group.name === 'string' ? group.name.slice(0, 80) : null });
+      }
+    }
+    return labels.length ? { labels, groups } : null;
+  };
+  // 표시 선택 변경 이벤트 훅: 패널의 Vue 반응성을 구독해 변경이 있을 때만 메인에 알린다.
+  // 훅 설치 직후 베이스라인을 한 번 보내고 이후에는 실제 변경(서명 변화)만 보낸다.
+  let hookedFilterPanel = null;
+  let lastEmittedFilterSignature = null;
+  let lastFilterEnsureAt = 0;
+  let filterEmitTimer = null;
+  const emitFilterLabelsChanged = () => {
+    const root = findRoot();
+    if (!root) return false;
+    const snapshot = readFilterLabels(findFilterPanelComponent(root));
+    if (!snapshot) return false;
+    const signature = snapshot.labels.map((row) => row.label_id + ':' + (row.visible ? 1 : 0)).join(',');
+    if (signature === lastEmittedFilterSignature) return true;
+    const payload = { type: 'labels_changed', labels: snapshot.labels, groups: snapshot.groups, page_map_id: routeMapId(root) };
+    if (lastEmittedFilterSignature === null) payload.baseline = true;
+    lastEmittedFilterSignature = signature;
+    post(payload);
+    return true;
+  };
+  const scheduleEmitFilterLabelsChanged = () => {
+    if (filterEmitTimer !== null) clearTimeout(filterEmitTimer);
+    filterEmitTimer = setTimeout(() => { filterEmitTimer = null; emitFilterLabelsChanged(); }, 80);
+  };
+  const wrapFilterToggleMethods = (panel) => {
+    const wrap = (name) => {
+      const original = panel[name];
+      if (typeof original !== 'function') return;
+      panel[name] = async function wrappedToggle() {
+        const result = await original.apply(panel, arguments);
+        scheduleEmitFilterLabelsChanged();
+        return result;
+      };
+    };
+    wrap('toggleLayer');
+    wrap('toggleLayerById');
+  };
+  const ensureFilterPanelHook = () => {
+    if (hookedFilterPanel) {
+      try {
+        const el = document.querySelector('.filter-panel');
+        if (el && el.__vue__ === hookedFilterPanel) return true;
+      } catch (e) {}
+    }
+    const root = findRoot();
+    if (!root) return false;
+    const component = findFilterPanelComponent(root);
+    if (!component) return false;
+    if (hookedFilterPanel === component) return true;
+    hookedFilterPanel = component;
+    lastEmittedFilterSignature = null;
+    lastFilterEnsureAt = Date.now();
+    let watched = false;
+    if (typeof component.$watch === 'function') {
+      try {
+        component.$watch('filteredMarkerTypesData', () => scheduleEmitFilterLabelsChanged(), { deep: true });
+        watched = true;
+      } catch (e) { watched = false; }
+    }
+    if (!watched) wrapFilterToggleMethods(component);
+    emitFilterLabelsChanged();
+    return true;
   };
   const findAreaComponent = (root) => {
     if (!root) return null;
@@ -984,12 +1091,31 @@ export function buildHoyolabPageBridgeScript(): string {
     // 창이 숨겨진 동안 크기가 바뀌어 resize 이벤트를 놓쳤을 수 있다.
     // 사용자가 패널을 건드리는 시점에 한 번 더 현재 폭으로 맞춘다.
     applyPanelScale();
+    if (Date.now() - lastFilterEnsureAt >= 300) {
+      lastFilterEnsureAt = Date.now();
+      ensureFilterPanelHook();
+    }
   };
   document.addEventListener('pointerdown', onPointerDown, true);
+  document.addEventListener('click', () => {
+    if (Date.now() - lastFilterEnsureAt >= 300) {
+      lastFilterEnsureAt = Date.now();
+      ensureFilterPanelHook();
+    }
+  }, true);
   document.addEventListener('wheel', pause, { capture: true, passive: true });
   installPanelScaleStyle();
   applyPanelScale();
   try { window.addEventListener('resize', applyPanelScale, { passive: true }); } catch (e) {}
+  try {
+    window.addEventListener('hashchange', () => {
+      hookedFilterPanel = null;
+      lastEmittedFilterSignature = null;
+      lastFilterEnsureAt = 0;
+      ensureFilterPanelHook();
+    });
+  } catch (e) {}
+  ensureFilterPanelHook();
   try { document.addEventListener('visibilitychange', applyPanelScale, true); } catch (e) {}
   try {
     if (typeof ResizeObserver === 'function' && document.documentElement) {
@@ -997,7 +1123,7 @@ export function buildHoyolabPageBridgeScript(): string {
     }
   } catch (e) {}
   window[KEY] = {
-    version: 5,
+    version: 7,
     areas() {
       const root = findRoot();
       if (!root) return { ok: false, reason: 'no-root' };
@@ -1047,6 +1173,53 @@ export function buildHoyolabPageBridgeScript(): string {
       } finally {
         if (map && originalFitBounds) map.fitBounds = originalFitBounds;
       }
+    },
+    labels() {
+      const root = findRoot();
+      if (!root) return { ok: false, reason: 'no-root', labels: [], groups: [], page_map_id: null };
+      const component = findFilterPanelComponent(root);
+      if (!component || !Array.isArray(component.filteredMarkerTypesData)) {
+        return { ok: false, reason: 'no-filter-panel', labels: [], groups: [], page_map_id: routeMapId(root) };
+      }
+      ensureFilterPanelHook();
+      const snapshot = readFilterLabels(component);
+      if (!snapshot) return { ok: false, reason: 'no-labels', labels: [], groups: [], page_map_id: routeMapId(root) };
+      return { ok: true, labels: snapshot.labels, groups: snapshot.groups, page_map_id: routeMapId(root) };
+    },
+    async setLabels(filters) {
+      const wanted = new Map();
+      for (const row of Array.isArray(filters) ? filters : []) {
+        if (!row || typeof row !== 'object') return { ok: false, reason: 'invalid-filters', considered: 0, changed: 0, page_map_id: routeMapId(findRoot()) };
+        const id = Number(row.label_id);
+        if (!Number.isSafeInteger(id) || id <= 0 || typeof row.visible !== 'boolean') {
+          return { ok: false, reason: 'invalid-filters', considered: 0, changed: 0, page_map_id: routeMapId(findRoot()) };
+        }
+        wanted.set(id, row.visible);
+      }
+      if (!wanted.size) return { ok: false, reason: 'invalid-filters', considered: 0, changed: 0, page_map_id: routeMapId(findRoot()) };
+      const root = findRoot();
+      if (!root) return { ok: false, reason: 'no-root', considered: 0, changed: 0, page_map_id: null };
+      const component = findFilterPanelComponent(root);
+      if (!component || !Array.isArray(component.filteredMarkerTypesData) || typeof component.toggleLayer !== 'function') {
+        return { ok: false, reason: 'no-filter-panel', considered: 0, changed: 0, page_map_id: routeMapId(root) };
+      }
+      ensureFilterPanelHook();
+      let considered = 0;
+      let changed = 0;
+      for (const group of component.filteredMarkerTypesData) {
+        if (!group || typeof group !== 'object') continue;
+        for (const child of Array.isArray(group.children) ? group.children : []) {
+          if (!child || typeof child !== 'object') continue;
+          const id = Number(child.id);
+          if (!Number.isSafeInteger(id) || id <= 0 || typeof child.layerVisible !== 'boolean') continue;
+          if (!wanted.has(id)) continue;
+          const desired = wanted.get(id) === true;
+          considered += 1;
+          if (child.layerVisible === desired) continue;
+          try { await component.toggleLayer(child, desired); changed += 1; } catch (e) {}
+        }
+      }
+      return { ok: true, considered, changed, page_map_id: routeMapId(root) };
     },
     setCenter(mapId, x, y) {
       if (!Number.isSafeInteger(mapId) || mapId <= 0 || !Number.isFinite(x) || !Number.isFinite(y)) {

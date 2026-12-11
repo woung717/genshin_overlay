@@ -71,6 +71,20 @@
   축소하고, 높이는 역수로 늘려 창 높이를 그대로 채운다. 창이 기본 폭
   이상이면 사이트 원래 크기를 유지한다. 펼친 동안 접기 탭은 패널 안쪽
   오른쪽 위로 옮겨 좁은 창에서도 항상 누를 수 있게 한다.
+- **마커 표시 선택 실시간 동기화**: 양쪽 페이지 모두 필터 패널에 변경
+  감지 훅(Vue `$watch` deep, 없으면 `toggleLayer` 래핑)을 걸어 둔다.
+  어느 한쪽에서 종류를 켜고 끄면 그때만 이벤트가 메인 프로세스로 올라오고,
+  메인은 기준에 병합한 뒤 반대쪽 페이지만 골라 적용한다(폴링 없음).
+  페이지 훅 설치 직후에는 베이스라인 스냅샷을 한 번 보낸다. 기준(canonical)은
+  앱 세션 동안만 유지하며, 먼저 살아 있는(또는 먼저 관찰되는) 페이지가
+  기준을 세우고 나중에 열리는 페이지는 그 기준에 맞춘다. 지도를 바꾸면 새
+  트리는 베이스라인으로 보아 기준에 있는 종류는 기준으로, 없는 종류는
+  페이지 값으로 씨앗을 세운다. 적용이 실패하면 짧은 간격으로 최대 3번
+  재시도하고, 이후에는 다음 이벤트/베이스라인 때 다시 적용한다. 이 동기화는
+  두 HoYoLAB 페이지 사이에서만 일어나며, 앱 오버레이 패널의 종류 필터와는
+  기존 수동 버튼(읽기/적용)으로 따로 맞춘다. 확장은 이벤트
+  `hoyolab.labels_changed`와 기존 `hoyolab.labels_write` 적용을 쓰므로
+  확장을 새 버전으로 다시 로드해야 한다.
 - **우클릭**: 앱 즐겨찾기를 토글한다. 페이지의 contextmenu 차단보다 먼저 잡아
   가장 가까운 `markerList` 항목의 `point_id`를 찾고, 전용 preload로 메인에 전달한다.
 - 지도 창의 수집/해제는 HoYoLAB 계정 상태이며 앱 프로필 기록과 별도다.
@@ -90,11 +104,20 @@
   - pose → HoYoLAB 원격 좌표 변환, 20Hz 스로틀, 왼쪽 가장자리 배치, 창 위치/불투명도 검증, 허용 URL.
   - 페이지 main world에 설치하는 브리지 스크립트(Vue/Leaflet setView + 중앙 캐릭터 마커 + 우클릭 히트).
   - 페이지 지역 목록 파서/좌표→지역 선택 로직, 브리지 `areas()`/`setArea()`(fitBounds 억제 포함).
+  - 브리지 `labels()`/`setLabels()`(필터 패널 leaf 읽기/적용, 브리지 버전 7)와
+    표시 선택 변경 훅(`labels_changed` 이벤트, 전용 preload 경유).
+- `app/electron/hoyolab-filter-sync.ts`
+  - 페이지 간 마커 표시 선택 동기화의 순수 상태 머신(기준 병합, 베이스라인/지도
+    전환 처리, 적용 대기 행 계산). `main.ts`가 양쪽 페이지 이벤트를 받아
+    병합하고 어긋난 쪽에만 적용한다.
+- `app/extension/src/page_adapter.ts` / `content_bridge.ts` / `background.ts` / `shared.ts`
+  - 브라우저 페이지 훅이 보낸 `hoyolab.labels_changed` 이벤트를 검증해 앱에
+    비요청으로 전달한다(요청 ID 상관 없음).
 - `app/engine/matcher.py` / `app/engine/engine_main.py`
   - `localize_minimap`: 미니맵 크롭을 atlas 특징점 인덱스와 국소 매칭해 절대 위치/배율 계산.
   - 5초 주기 자체 점검, 성공 시 추적 기준 재기준화 + `resync` 패킷 전송(지상만).
 - `app/electron/hoyolab-map-preload.ts`
-  - 페이지의 우클릭 히트만 IPC로 전달하고, 즐겨찾기 응답을 페이지 토스트로 돌려준다.
+  - 페이지의 우클릭 히트와 마커 표시 선택 변경(`labels_changed`)만 IPC로 전달하고, 즐겨찾기 응답을 페이지 토스트로 돌려준다.
 - `app/electron/main.ts`
   - 독립 `BrowserWindow`(프레임 없음, 기본 불투명도 80%), 세션 파티션 `persist:hoyolab-map`, 20Hz 추적 타이머.
   - 크기 슬라이더 IPC: 비율 유지 크기 계산, 화면 밖으로 나가지 않게 위치 보정, 조절 중 임시 표시/자동 복귀.
@@ -135,7 +158,10 @@
 ## 검증
 
 - `app/tests/hoyolab-map.test.ts`: 좌표 변환, 스로틀, 창 위치, URL 허용,
-  페이지 브리지의 setView/라우터 전환/우클릭 히트/일시정지.
+  페이지 브리지의 setView/라우터 전환/우클릭 히트/일시정지, 필터 패널
+  `labels()`/`setLabels()`.
+- `app/tests/hoyolab-filter-sync.test.ts`: 페이지 간 표시 선택 동기화 기준
+  병합(양방향 변경, 지도 전환 베이스라인, 적용 실패 재시도, 재연결 초기화).
 - `app/tests/store-sync.test.ts`: `hoyolab_map:state` 이벤트/스냅샷.
 - `npm test`, `npm run typecheck`, `npm run build`.
 - 실기: 지도 창이 게임 위에 뜨고, 미니맵 마커가 사라지며, 창을 닫으면 돌아오는지.

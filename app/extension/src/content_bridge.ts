@@ -44,6 +44,13 @@
       flush();
       return;
     }
+    if (msg.type === 'hoyolab.labels_changed') {
+      // 비요청 이벤트: 요청 ID가 없다. 상세 검증은 Service Worker가 한다.
+      if (msg.v !== V || !Array.isArray(msg.labels)) return;
+      void chrome.runtime.sendMessage({ _bridge: true, v: V, ...strip(msg, ['genshin_overlay_bridge_token']) })
+        .catch((error: unknown) => console.warn('[genshin-overlay-bridge] Service Worker 전송 실패', error));
+      return;
+    }
     if (msg.type !== 'hoyolab.query_response' && msg.type !== 'hoyolab.write_response' && msg.type !== 'hoyolab.account_response' && msg.type !== 'hoyolab.focus_response' && msg.type !== 'hoyolab.labels_response' && msg.type !== 'hoyolab.labels_write_response' && msg.type !== 'hoyolab.detail_response') return;
     if (msg.v !== V) return;
     const id = msg.type === 'hoyolab.write_response' || msg.type === 'hoyolab.focus_response' || msg.type === 'hoyolab.labels_write_response' ? msg.request_id : msg.query_id;

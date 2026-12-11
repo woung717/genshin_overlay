@@ -780,6 +780,20 @@ export interface HoyolabLabelsWriteResponse {
   error?: string;
 }
 
+/**
+ * 브라우저 → 앱: 지도 탭 필터 패널의 표시 선택이 바뀌었음을 알리는 비요청 이벤트.
+ * 페이지 훅이 설치 직후 베이스라인 스냅샷(baseline=true)을 한 번 보내고, 이후
+ * 사용자 변경이 있을 때만 leaf 스냅샷을 다시 보낸다. 앱은 이를 앱 지도 창에 전달한다.
+ */
+export interface HoyolabLabelsChangedMessage {
+  v: typeof HOLDAPP_PROTOCOL;
+  type: 'hoyolab.labels_changed';
+  labels?: HoyolabLabelsRow[];
+  groups?: HoyolabLabelsRow[];
+  page_map_id?: number | null;
+  baseline?: boolean;
+}
+
 /** 앱 → 브라우저: 마커 말풍선(이미지·설명)을 인터랙티브 지도 상세 API에서 읽는다. */
 export interface HoyolabDetailQuery {
   v: typeof HOLDAPP_PROTOCOL;
@@ -805,5 +819,5 @@ export interface HoyolabDetailResponse {
   error?: string;
 }
 
-export type BridgeToApp = HoyolabQueryResponse | HoyolabWriteResponse | HoyolabAccountResponse | HoyolabFocusResponse | HoyolabLabelsResponse | HoyolabLabelsWriteResponse | HoyolabDetailResponse;
+export type BridgeToApp = HoyolabQueryResponse | HoyolabWriteResponse | HoyolabAccountResponse | HoyolabFocusResponse | HoyolabLabelsResponse | HoyolabLabelsWriteResponse | HoyolabDetailResponse | HoyolabLabelsChangedMessage;
 export type AppToBridge = HoyolabQuery | HoyolabWriteRequest | HoyolabAccountQuery | HoyolabFocusRequest | HoyolabLabelsQuery | HoyolabLabelsWriteRequest | HoyolabDetailQuery;

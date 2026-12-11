@@ -6,7 +6,7 @@
 import {
   V, NM_HOST, MAP_URL_PATTERN, MAP_ORIGIN, BRIDGE_PING, BRIDGE_PONG,
   HEARTBEAT_INTERVAL_MS, HEARTBEAT_TIMEOUT_MS,
-  isRecord, isResponseType, validateRequest, validateResponse, responseTypeFor, idKeyFor,
+  isRecord, isResponseType, validateRequest, validateResponse, validateLabelsChanged, responseTypeFor, idKeyFor,
   requestId, type HoyolabRequest, type RequestType, type ResponseType,
 } from './shared';
 
@@ -334,6 +334,18 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
     } else {
       sendResponse({ ok: false });
     }
+    return false;
+  }
+
+  if (raw.type === 'hoyolab.labels_changed') {
+    // 페이지 훅의 비요청 이벤트: 상관 pending 없이 검증 후 앱에 그대로 전달한다.
+    const validated = validateLabelsChanged(raw);
+    if (!validated) {
+      sendResponse({ ok: false, error: '표시 선택 변경 이벤트 형식 오류' });
+      return false;
+    }
+    postNative({ v: V, type: 'hoyolab.labels_changed', ...validated });
+    sendResponse({ ok: true });
     return false;
   }
 
