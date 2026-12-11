@@ -118,6 +118,17 @@ describe('HoYoLAB 페이지 간 마커 표시 선택 동기화 상태', () => {
     expect(s.pendingFor('browser')).toEqual(rows([46, false]));
   });
 
+  it('hasSnapshot은 베이스라인 수신 전후를 구분한다', () => {
+    const s = new HoyolabFilterSyncState();
+    expect(s.hasSnapshot('browser')).toBe(false);
+    expect(s.hasSnapshot('mapWindow')).toBe(false);
+    s.reconcile('browser', rows([46, true]), 2);
+    expect(s.hasSnapshot('browser')).toBe(true);
+    expect(s.hasSnapshot('mapWindow')).toBe(false);
+    s.resetSource('browser');
+    expect(s.hasSnapshot('browser')).toBe(false);
+  });
+
   it('같은 값의 반복 관찰은 변경이 아니다', () => {
     const s = new HoyolabFilterSyncState();
     s.reconcile('browser', rows([46, true]), 2);

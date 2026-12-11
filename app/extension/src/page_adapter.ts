@@ -511,6 +511,32 @@
   let lastEmittedFilterSignature: string | null = null;
   let lastFilterEnsureAt = 0;
   let filterEmitTimer: ReturnType<typeof setTimeout> | undefined;
+  let filterPanelObserver: MutationObserver | null = null;
+
+  function stopFilterPanelObserver(): void {
+    if (!filterPanelObserver) return;
+    try { filterPanelObserver.disconnect(); } catch { /* ignore */ }
+    filterPanelObserver = null;
+  }
+
+  /**
+   * 패널이 아직 없을 때 DOM 등장을 지켜본다(MutationObserver). 설치에 성공하면
+   * 관찰을 멈추므로 이후에는 토글 이벤트만으로 동작한다. 주기적 탐색은 없다.
+   */
+  function startFilterPanelObserver(): void {
+    if (filterPanelObserver || typeof MutationObserver !== 'function') return;
+    try {
+      filterPanelObserver = new MutationObserver(() => {
+        try {
+          if (!document.querySelector('.filter-panel')) return;
+        } catch { return; }
+        if (ensureFilterPanelHook()) stopFilterPanelObserver();
+      });
+      filterPanelObserver.observe(document.documentElement, { childList: true, subtree: true });
+    } catch {
+      filterPanelObserver = null;
+    }
+  }
 
   function emitFilterLabelsChanged(): boolean {
     // 훅은 보조 기능이다. 예외가 어댑터 본체(준비 완료/요청 처리)로 번지지 않게 격리한다.
@@ -565,17 +591,24 @@
       if (hookedFilterPanel) {
         try {
           const el = document.querySelector('.filter-panel') as (Element & { __vue__?: VueLike }) | null;
-          if (el?.__vue__ === hookedFilterPanel) return true;
+          if (el?.__vue__ === hookedFilterPanel) {
+            stopFilterPanelObserver();
+            return true;
+          }
         } catch { /* 조회 불가 시 아래 탐색으로 확인한다 */ }
       }
       const component = findFilterPanelComponent(findVueRoot());
       if (!component) return false;
-      if (hookedFilterPanel === component) return true;
+      if (hookedFilterPanel === component) {
+        stopFilterPanelObserver();
+        return true;
+      }
       hookedFilterPanel = component;
       lastEmittedFilterSignature = null;
       lastFilterEnsureAt = Date.now();
       wrapFilterToggleMethods(component);
       emitFilterLabelsChanged();
+      stopFilterPanelObserver();
       return true;
     } catch { return false; }
   }
@@ -1005,21 +1038,21 @@
 
   // 표시 선택 변경 훅 설치: 설치 시점에 바로 찾고, 이후에는 지도 전환
   // (hashchange)과 사용자 조작(pointerdown/click) 때만 다시 확인한다.
-  // 패널이 아직 없을 때를 대비한 주기적 탐색은 두지 않는다.
-  ensureFilterPanelHook();
+  // 아직 패널이 없으면 MutationObserver로 등장을 지켜보다 설치한다(주기 탐색 없음).
+  if (!ensureFilterPanelHook()) startFilterPanelObserver();
   try {
     window.addEventListener('hashchange', () => {
       hookedFilterPanel = null;
       lastEmittedFilterSignature = null;
       lastFilterEnsureAt = 0;
-      ensureFilterPanelHook();
+      if (!ensureFilterPanelHook()) startFilterPanelObserver();
     });
   } catch { /* 해시 리스너가 없어도 클릭으로 발견한다 */ }
   if (typeof document.addEventListener === 'function') {
     const ensureOnInteraction = (): void => {
       if (Date.now() - lastFilterEnsureAt < 300) return;
       lastFilterEnsureAt = Date.now();
-      ensureFilterPanelHook();
+      if (!ensureFilterPanelHook()) startFilterPanelObserver();
     };
     document.addEventListener('pointerdown', ensureOnInteraction, true);
     document.addEventListener('click', ensureOnInteraction, true);

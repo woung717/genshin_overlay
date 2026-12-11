@@ -3964,13 +3964,26 @@ function warnHoyolabFilterSync(message: string): void {
   try { log(db, 'warn', 'hoyolab-map', message); } catch { /* ignore */ }
 }
 
+async function applyHoyolabFilterRows(source: HoyolabFilterSource, rows: HoyolabLabelVisibility[]): Promise<boolean> {
+  return source === 'mapWindow'
+    ? applyHoyolabMapWindowLabelFilters(rows)
+    : applyHoyolabBrowserLabelFilters(rows);
+}
+
+function scheduleHoyolabFilterRetry(source: HoyolabFilterSource): void {
+  if (hoyolabFilterSyncRetryAttempts[source] >= 3 || hoyolabFilterSyncRetryTimers[source]) return;
+  hoyolabFilterSyncRetryAttempts[source] += 1;
+  hoyolabFilterSyncRetryTimers[source] = setTimeout(() => {
+    hoyolabFilterSyncRetryTimers[source] = undefined;
+    enqueueHoyolabFilterFlush(source);
+  }, HOYOLAB_FILTER_SYNC_RETRY_MS);
+}
+
 /** 기준과 어긋난 행을 한 페이지에 적용한다. 실패하면 짧은 간격으로 최대 3번 재시도한다. */
 async function flushHoyolabFilterPending(source: HoyolabFilterSource): Promise<number> {
   const rows = hoyolabFilterSyncState.pendingFor(source);
   if (!rows.length) return 0;
-  const ok = source === 'mapWindow'
-    ? await applyHoyolabMapWindowLabelFilters(rows)
-    : await applyHoyolabBrowserLabelFilters(rows);
+  const ok = await applyHoyolabFilterRows(source, rows);
   if (ok) {
     hoyolabFilterSyncState.confirmApplied(source, rows);
     hoyolabFilterSyncRetryAttempts[source] = 0;
@@ -3982,13 +3995,7 @@ async function flushHoyolabFilterPending(source: HoyolabFilterSource): Promise<n
     return rows.length;
   }
   warnHoyolabFilterSync(`마커 표시 선택 적용 실패 source=${source} rows=${rows.length} (재시도 예약)`);
-  if (hoyolabFilterSyncRetryAttempts[source] < 3 && !hoyolabFilterSyncRetryTimers[source]) {
-    hoyolabFilterSyncRetryAttempts[source] += 1;
-    hoyolabFilterSyncRetryTimers[source] = setTimeout(() => {
-      hoyolabFilterSyncRetryTimers[source] = undefined;
-      enqueueHoyolabFilterFlush(source);
-    }, HOYOLAB_FILTER_SYNC_RETRY_MS);
-  }
+  scheduleHoyolabFilterRetry(source);
   return 0;
 }
 
@@ -4020,7 +4027,19 @@ async function handleHoyolabFilterEvent(
   if (changed.length) notes.push(`${source} ${changed.length}건`);
   const appliedSelf = await flushHoyolabFilterPending(source);
   if (appliedSelf) notes.push(`${source} ${appliedSelf}건 적용`);
-  const appliedOther = await flushHoyolabFilterPending(other);
+  let appliedOther = await flushHoyolabFilterPending(other);
+  if (!appliedOther && changed.length && !hoyolabFilterSyncState.hasSnapshot(other)) {
+    // 상대 페이지가 아직 베이스라인 스냅샷을 보내지 않았다(후크 미설치 구간).
+    // 관찰값이 없어 pending 계산이 비더라도 변경분은 직접 적용한다. 적용 호출이
+    // 상대 페이지 후크 설치를 보장하고, 곧 도착할 베이스라인이 나머지를 맞춘다.
+    const ok = await applyHoyolabFilterRows(other, changed);
+    if (ok) {
+      appliedOther = changed.length;
+    } else {
+      warnHoyolabFilterSync(`마커 표시 선택 적용 실패 source=${other} rows=${changed.length} (재시도 예약)`);
+      scheduleHoyolabFilterRetry(other);
+    }
+  }
   if (appliedOther) notes.push(`${other} ${appliedOther}건 적용`);
   if (notes.length) log(db, 'info', 'hoyolab-map', `마커 표시 선택 실시간 동기화: ${notes.join(', ')}`);
 }

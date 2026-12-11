@@ -114,6 +114,11 @@ export class HoyolabFilterSyncState {
     this.observed[source] = null;
   }
 
+  /** 해당 페이지의 스냅샷을 한 번이라도 관찰했는가(후크 설치·베이스라인 수신 여부). */
+  hasSnapshot(source: HoyolabFilterSource): boolean {
+    return this.observed[source] !== null;
+  }
+
   /** 기준에 해당 종류가 알려진 값(없으면 undefined). */
   valueFor(labelId: number): boolean | undefined {
     return this.canonical.get(labelId);

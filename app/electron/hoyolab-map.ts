@@ -581,6 +581,7 @@ export function buildHoyolabPageBridgeScript(): string {
   let lastEmittedFilterSignature = null;
   let lastFilterEnsureAt = 0;
   let filterEmitTimer = null;
+  let filterPanelObserver = null;
   const emitFilterLabelsChanged = () => {
     let root = null;
     let snapshot = null;
@@ -600,6 +601,24 @@ export function buildHoyolabPageBridgeScript(): string {
   const scheduleEmitFilterLabelsChanged = () => {
     if (filterEmitTimer !== null) clearTimeout(filterEmitTimer);
     filterEmitTimer = setTimeout(() => { filterEmitTimer = null; emitFilterLabelsChanged(); }, 80);
+  };
+  const stopFilterPanelObserver = () => {
+    if (!filterPanelObserver) return;
+    try { filterPanelObserver.disconnect(); } catch (e) {}
+    filterPanelObserver = null;
+  };
+  // 패널이 아직 없을 때 DOM 등장을 지켜본다. 설치에 성공하면 관찰을 멈춘다.
+  const startFilterPanelObserver = () => {
+    if (filterPanelObserver || typeof MutationObserver !== 'function') return;
+    try {
+      filterPanelObserver = new MutationObserver(() => {
+        try {
+          if (!document.querySelector('.filter-panel')) return;
+        } catch (e) { return; }
+        if (ensureFilterPanelHook()) stopFilterPanelObserver();
+      });
+      filterPanelObserver.observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) { filterPanelObserver = null; }
   };
   const wrapFilterToggleMethods = (panel) => {
     const wrap = (name) => {
@@ -621,19 +640,26 @@ export function buildHoyolabPageBridgeScript(): string {
       if (hookedFilterPanel) {
         try {
           const el = document.querySelector('.filter-panel');
-          if (el && el.__vue__ === hookedFilterPanel) return true;
+          if (el && el.__vue__ === hookedFilterPanel) {
+            stopFilterPanelObserver();
+            return true;
+          }
         } catch (e) {}
       }
       const root = findRoot();
       if (!root) return false;
       const component = findFilterPanelComponent(root);
       if (!component) return false;
-      if (hookedFilterPanel === component) return true;
+      if (hookedFilterPanel === component) {
+        stopFilterPanelObserver();
+        return true;
+      }
       hookedFilterPanel = component;
       lastEmittedFilterSignature = null;
       lastFilterEnsureAt = Date.now();
       wrapFilterToggleMethods(component);
       emitFilterLabelsChanged();
+      stopFilterPanelObserver();
       return true;
     } catch (e) { return false; }
   };
@@ -1066,14 +1092,14 @@ export function buildHoyolabPageBridgeScript(): string {
     applyPanelScale();
     if (Date.now() - lastFilterEnsureAt >= 300) {
       lastFilterEnsureAt = Date.now();
-      ensureFilterPanelHook();
+      if (!ensureFilterPanelHook()) startFilterPanelObserver();
     }
   };
   document.addEventListener('pointerdown', onPointerDown, true);
   document.addEventListener('click', () => {
     if (Date.now() - lastFilterEnsureAt >= 300) {
       lastFilterEnsureAt = Date.now();
-      ensureFilterPanelHook();
+      if (!ensureFilterPanelHook()) startFilterPanelObserver();
     }
   }, true);
   document.addEventListener('wheel', pause, { capture: true, passive: true });
@@ -1085,10 +1111,10 @@ export function buildHoyolabPageBridgeScript(): string {
       hookedFilterPanel = null;
       lastEmittedFilterSignature = null;
       lastFilterEnsureAt = 0;
-      ensureFilterPanelHook();
+      if (!ensureFilterPanelHook()) startFilterPanelObserver();
     });
   } catch (e) {}
-  ensureFilterPanelHook();
+  if (!ensureFilterPanelHook()) startFilterPanelObserver();
   try { document.addEventListener('visibilitychange', applyPanelScale, true); } catch (e) {}
   try {
     if (typeof ResizeObserver === 'function' && document.documentElement) {
