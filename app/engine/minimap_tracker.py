@@ -234,6 +234,11 @@ class MinimapTracker:
         # 체커가 사용할 마지막 ROI(그레이스케일)와 크롭 기준. step()에서 갱신한다.
         self.last_gray = None
         self.last_crop_origin = (0, 0)
+        # 마지막 step()의 깨끗함 판정용 신호. 엔진이 메뉴 진입 전 스냅샷을
+        # 찍을 때 이 값들로 오염된 프레임(패널 애니메이션 등)을 거른다.
+        self._last_pedestal_hit = False
+        self._last_delta: tuple[float, float] | None = None
+        self._last_flow_ok = False
 
     def grace(self, seconds: float) -> None:
         """추적 공백·점프를 lost로 확정하지 않는 유예를 연장한다.
@@ -264,6 +269,9 @@ class MinimapTracker:
         # 확정하지 않아 마커가 사라지지 않게 한다.
         self.grace(5.0)
         self.reason = "미니맵 추적 재개"
+        self._last_pedestal_hit = False
+        self._last_delta = None
+        self._last_flow_ok = False
 
     def hold(self, *, reason: str = "지도 여는 중") -> None:
         """큰 지도가 열리는 전환 프레임에서 이동량을 누적하지 않는다.
@@ -287,6 +295,9 @@ class MinimapTracker:
         self._scale_suspect = False
         self.last_frame_scale = None
         self.reason = reason
+        self._last_pedestal_hit = False
+        self._last_delta = None
+        self._last_flow_ok = False
 
     def _resume_grace_active(self) -> bool:
         return time.monotonic() < self.resume_grace_until
@@ -320,6 +331,8 @@ class MinimapTracker:
         self._scale_streak = 0
         self._scale_suspect = False
         self.last_frame_scale = None
+        self._last_delta = None
+        self._last_flow_ok = False
 
     def _update_center(self, frame_bgr, circle: dict) -> None:
         """플레이어 받침 중심을 갱신한다.
@@ -374,6 +387,9 @@ class MinimapTracker:
             "center": ({"x": round(self.center[0], 2), "y": round(self.center[1], 2),
                         "source": self.center_source} if self.center else None),
             "circle": dict(self.circle) if self.circle else None,
+            "pedestal": bool(self._last_pedestal_hit),
+            "delta": self._last_delta,
+            "flow_ok": bool(self._last_flow_ok),
         }
 
     def _blank(self, reason: str) -> dict:
@@ -413,6 +429,9 @@ class MinimapTracker:
         )
 
     def step(self, frame_bgr) -> dict:
+        self._last_pedestal_hit = False
+        self._last_delta = None
+        self._last_flow_ok = False
         if frame_bgr is None or frame_bgr.size == 0:
             self.prev_gray = None
             self.last_gray = None
@@ -422,6 +441,7 @@ class MinimapTracker:
         self._center_tick += 1
         # 받침 검출은 매 스텝(HUD 게이트 판정용), 중심 평활 적용은 기존처럼 4스텝마다.
         detected = detect_player_center(frame_bgr, circle)
+        self._last_pedestal_hit = detected is not None
         if self._center_tick % 4 == 1:
             self._apply_center(detected, circle)
         else:
@@ -463,6 +483,7 @@ class MinimapTracker:
             self.prev_gray = gray
             self.prev_shape = gray.shape
             self.warmup = 2
+            self._last_flow_ok = True
             return self.state(visible=True, reason="미니맵 추적 시작")
         if self.lost:
             # 재앵커(큰 지도 재개방) 전에는 누적 위치를 신뢰하지 않는다.
@@ -473,6 +494,7 @@ class MinimapTracker:
         if self.warmup > 0:
             self.warmup -= 1
             self.prev_gray = gray
+            self._last_flow_ok = delta is not None
             return self.state(visible=True, reason="미니맵 안정화 중")
         if delta is None:
             if self._resume_grace_active():
@@ -504,6 +526,8 @@ class MinimapTracker:
         self.dy += dy
         self.failures = 0
         self.prev_gray = gray
+        self._last_delta = (float(dx), float(dy))
+        self._last_flow_ok = True
         return self.state(visible=True, reason="미니맵 추적 중")
 
     def _reusable_points(self, mask: np.ndarray) -> np.ndarray | None:
@@ -1107,6 +1131,54 @@ def _masked_ncc(a: np.ndarray, b: np.ndarray, mask: np.ndarray) -> float:
         b0 = b[valid].astype(np.float32)
         return 1.0 if float(np.mean(np.abs(a0 - b0))) <= 1e-6 else 0.0
     return float((av * bv).sum() / den)
+
+
+def terrain_shift(ref_gray: np.ndarray | None, cur_gray: np.ndarray | None) -> dict | None:
+    """두 미니맵 크롭 사이 지형 이동량(center_shift)을 절대 측정한다.
+
+    메뉴(ESC) 복귀 보정용. LK 누적과 달리 기준 프레임→현재 프레임의 직접
+    대응이라, 그사이 패널 애니메이션을 밟았는지는 무관하다. 회전은 카메라
+    회전(미니맵 회전)을 허용하고, 배율은 0.7~1.4만 인정한다. 저텍스처에서
+    SIFT가 실패하면 마스크 NCC 정적 일치(shift 0)를 폴백으로 쓴다.
+    성공 시 {"center_shift": (sx, sy), "inliers": n, "scale": z, ...}.
+    sx/sy는 기준 크롭 중심이 현재 크롭에서 이동한 픽셀(LK 누적 dx/dy와 같은
+    방향 규약)이다.
+    """
+    if ref_gray is None or cur_gray is None or ref_gray.size == 0 or cur_gray.size == 0:
+        return None
+    if ref_gray.shape != cur_gray.shape:
+        return None
+    size = min(ref_gray.shape[:2])
+    if size < 40:
+        return None
+    checker = MinimapScaleChecker()
+    try:
+        result = checker._match_sift_images(
+            ref_gray, cur_gray,
+            min_inliers=18,
+            max_reproj=2.5,
+            max_rotation=math.radians(40.0),
+        )
+    except cv2.error:
+        result = None
+    if result is not None and 0.7 <= float(result["scale"]) <= 1.4:
+        return {
+            "method": result["method"],
+            "scale": float(result["scale"]),
+            "center_shift": result["center_shift"],
+            "inliers": int(result["inliers"]),
+            "rotation": float(result["rotation"]),
+        }
+    mask = tracking_mask(size // 2)
+    ncc = _masked_ncc(
+        cv2.GaussianBlur(ref_gray, (3, 3), 0),
+        cv2.GaussianBlur(cur_gray, (3, 3), 0),
+        mask,
+    )
+    if ncc >= CLOSE_MATCH_STATIC_NCC:
+        return {"method": "ncc", "scale": 1.0, "center_shift": (0.0, 0.0),
+                "inliers": 0, "rotation": 0.0}
+    return None
 
 
 def match_close_terrain(ref_gray: np.ndarray | None, cur_gray: np.ndarray | None) -> dict | None:

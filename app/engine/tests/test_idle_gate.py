@@ -166,43 +166,122 @@ def _gameplay_frame() -> np.ndarray:
     return frame
 
 
-def test_menu_entry_restores_pre_menu_dxdy():
-    """패널이 열리는 애니메이션 동안 오염된 dx/dy를 메뉴 진입 시 스냅샷으로 되돌린다."""
+def _menu_engine(world_score=0.95):
+    """월드 증거를 조절할 수 있는 SpyDetector 기반 엔진(가드 캡처용)."""
     spy = SpyDetector(precheck=False)
     spy.world_score_required = 0.85
     spy.open_score_required = 0.78
-    menu = {"open": False}
+    state = {"menu": False, "world": world_score}
     real_detect = spy.detect
 
     def detect_dyn(frame, exclusions=()):
         result = real_detect(frame, exclusions)
-        result["menu_open"] = menu["open"]
-        result["evidence"] = {"world_compass": {"score": 0.5 if menu["open"] else 0.95, "rect": None}}
+        result["menu_open"] = state["menu"]
+        result["evidence"] = {"world_compass": {"score": state["world"], "rect": None}}
         return result
 
     spy.detect = detect_dyn
     e = idle_engine(spy)
-    try:
-        frame = _gameplay_frame()
-        e.capture = SimpleNamespace(
-            capture=lambda: (frame, None),
-            state=SimpleNamespace(message=lambda: {"ok": True}),
-            provider=SimpleNamespace(),
-        )
-        e.minimap.dx, e.minimap.dy = 5.0, 7.0
-        e._last_full_at = 0.0
-        packet = e._process([], None, False)
-        assert packet["minimap"]["visible"] is True
-        snapshot = e._pre_menu_dxdy
-        assert snapshot is not None
+    holder = {"frame": _gameplay_frame()}
+    e.capture = SimpleNamespace(
+        capture=lambda: (holder["frame"], None),
+        state=SimpleNamespace(message=lambda: {"ok": True}),
+        provider=SimpleNamespace(),
+    )
+    e._last_full_at = 0.0
+    return e, state, holder
 
-        # 열리는 애니메이션 동안 패널 이동을 밟아 오염된 상태로 만든다.
-        e.minimap.dx, e.minimap.dy = 105.0, -40.0
-        menu["open"] = True
-        e._last_full_at = 0.0
-        packet2 = e._process([], None, False)
+
+def _process_full(e):
+    e._last_full_at = 0.0  # 안전망 전체 detect 강제
+    return e._process([], None, False)
+
+
+def test_menu_exit_realigns_dxdy_to_guard():
+    """애니메이션 동안 오염된 dx/dy를 복귀 시 가드 프레임과의 SIFT 대조로 되돌린다."""
+    e, state, _holder = _menu_engine()
+    try:
+        e.minimap.dx, e.minimap.dy = 5.0, 7.0
+        packet = _process_full(e)
+        assert packet["minimap"]["visible"] is True
+        assert e._menu_guard is not None
+        assert (e._menu_guard["dx"], e._menu_guard["dy"]) == (5.0, 7.0)
+
+        # 메뉴 진입: 가드가 있으면 복귀 재대조가 예약된다.
+        state["menu"] = True
+        packet2 = _process_full(e)
         assert packet2["minimap"]["visible"] is False
-        assert (e.minimap.dx, e.minimap.dy) == snapshot
+        assert e._menu_verify_pending is True
+
+        # 열림/닫힘 애니메이션 동안 LK가 밟은 오염량을 흉내 낸다.
+        e.minimap.dx, e.minimap.dy = 105.0, -40.0
+        state["menu"] = False
+
+        # 첫 복귀 프레임(기준 잡기)은 아직 깨끗한 연속이 아니므로 그대로 둔다.
+        packet3 = _process_full(e)
+        assert packet3["minimap"]["dx"] == 105.0
+
+        # 두 번째 깨끗한 프레임에서 가드와 대조해 원래 위치로 되돌린다.
+        packet4 = _process_full(e)
+        assert packet4["minimap"]["dx"] == 5.0 and packet4["minimap"]["dy"] == 7.0
+        assert e._menu_verify_pending is False and e._menu_guard is None
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_menu_guard_not_poisoned_by_weak_world_frames():
+    """월드 증거가 약한 프레임(애니메이션 구간)은 가드를 덮어쓰지 않는다."""
+    e, state, _holder = _menu_engine()
+    try:
+        e.minimap.dx, e.minimap.dy = 5.0, 7.0
+        _process_full(e)
+        assert e._menu_guard is not None
+        guard_dxdy = (e._menu_guard["dx"], e._menu_guard["dy"])
+
+        # 패널이 덮인 것처럼 월드 점수가 떨어진 프레임에서 dx가 튀어도
+        # 가드는 그대로 유지되어야 한다.
+        state["world"] = 0.5
+        e.minimap.dx, e.minimap.dy = 60.0, 20.0
+        _process_full(e)
+        assert (e._menu_guard["dx"], e._menu_guard["dy"]) == guard_dxdy
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_menu_without_guard_no_realign():
+    """가드가 없으면(메뉴가 첫 프레임) 복귀해도 dx/dy를 건드리지 않는다."""
+    e, state, _holder = _menu_engine()
+    try:
+        e.minimap.dx, e.minimap.dy = 33.0, 11.0
+        state["menu"] = True
+        _process_full(e)
+        assert e._menu_verify_pending is False
+        state["menu"] = False
+        _process_full(e)
+        _process_full(e)
+        assert (e.minimap.dx, e.minimap.dy) == (33.0, 11.0)
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_hud_absent_arms_guard_verify():
+    """menu_open이 켜지지 않는 메뉴(인벤토리 등)도 HUD 부재 전이로 재대조를 예약한다."""
+    e, _state, holder = _menu_engine()
+    try:
+        e.minimap.dx, e.minimap.dy = 5.0, 7.0
+        _process_full(e)  # 가드 캡처
+        assert e._menu_guard is not None and e._menu_verify_pending is False
+
+        # 받침이 없는 회색 그라데이션 프레임(채도 0이라 받침 오검출 없음)으로
+        # HUD 부재 판정을 강제한다. 마지막 검출을 1초 전으로 되돌려 0.5초
+        # 연속 실패 조건을 즉시 충족시킨다.
+        gradient = np.tile(np.linspace(40, 220, 1080, dtype=np.uint8)[:, None, None], (1, 1920, 3))
+        holder["frame"] = np.ascontiguousarray(gradient)
+        e.minimap._hud_last_hit_at = time.monotonic() - 1.0
+        e.minimap._hud_miss_steps = 2
+        packet = _process_full(e)
+        assert packet["minimap"].get("hud") is False
+        assert e._menu_verify_pending is True
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)
 

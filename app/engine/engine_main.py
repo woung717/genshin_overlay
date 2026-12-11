@@ -23,7 +23,7 @@ from map_icons import MapIconDetector
 from matcher import AtlasMatcher
 from motion_gate import MotionGate, same_map_view
 from frame_gate import FrameGate
-from minimap_tracker import POST_CLOSE_GRACE_SECONDS, MinimapScaleChecker, MinimapTracker, match_close_terrain, minimap_circle, tracking_mask
+from minimap_tracker import POST_CLOSE_GRACE_SECONDS, MinimapScaleChecker, MinimapTracker, match_close_terrain, minimap_circle, terrain_shift, tracking_mask
 from minimap_calibrator import MinimapCalibrator
 from minimap_place_cache import (
     TRACK_MIN_ATLAS_PX,
@@ -227,12 +227,15 @@ class Engine:
         # 마지막 실측 메뉴 화면 여부. 절전 합성 프레임도 이 값을 물려받아
         # 안전망 전체 detect 사이에도 메뉴 숨김이 풀리지 않게 한다.
         self._menu_open = False
-        # 메뉴 진입 직전의 마지막 깨끗한(월드 나침반 확정) 누적 이동량 스냅샷.
-        # 패널이 열리는 애니메이션 동안 LK가 패널 이동을 밟아 오염된 dx/dy를
-        # 메뉴 진입 시 이 값으로 되돌린다.
-        self._pre_menu_dxdy: tuple[float, float] | None = None
-        self._pre_menu_at = 0.0
+        # 메뉴 진입 전 마지막 깨끗한 지형 프레임(가드)과 그때의 누적 이동량.
+        # 패널 열림/닫힘 애니메이션 동안 LK가 오염시킨 dx/dy는 복귀 시
+        # 가드 크롭과 현재 크롭의 SIFT 이동량으로 절대 재대조해 되돌린다.
+        self._menu_guard: dict | None = None
+        self._menu_verify_pending = False
+        self._menu_verify_tries = 0
+        self._menu_clean_streak = 0
         self._menu_was_open = False
+        self._hud_was_present = True
         self._minimap_resume_at = 0.0
         # 지도창 모드에서 5초마다 미니맵 지형을 atlas 지도 이미지와 대조해
         # 누적 위치 오차를 절대 위치로 보정한다.
@@ -392,9 +395,12 @@ class Engine:
         self._marker_retries = 0
         self._minimap_resume_at = 0.0
         self._menu_open = False
-        self._pre_menu_dxdy = None
-        self._pre_menu_at = 0.0
+        self._menu_guard = None
+        self._menu_verify_pending = False
+        self._menu_verify_tries = 0
+        self._menu_clean_streak = 0
         self._menu_was_open = False
+        self._hud_was_present = True
         self._minimap_open_hold_logged = False
         self._minimap_close_guard = None
         self._minimap_close_verify = False
@@ -1698,6 +1704,11 @@ class Engine:
             self._marker_retries = 0
             self._map_icon_last_at = -1e9
             self._menu_was_open = False
+            self._menu_guard = None
+            self._menu_verify_pending = False
+            self._menu_verify_tries = 0
+            self._menu_clean_streak = 0
+            self._hud_was_present = True
         if self.map_open and not detection["map_open"]:
             # 닫힘 애니메이션 프레임은 미니맵 추적·자동 보정 기준으로 쓰지 않는다.
             # step()이 강제 세션 리셋과 0.35초 유예를 시작한다.
@@ -1745,11 +1756,17 @@ class Engine:
             if detection.get("menu_open"):
                 # ESC·메뉴 화면: 게임도 지도도 아닌 화면이므로 마커를 숨기고
                 # 추적 기준만 동결한다(복귀 시 같은 앵커로 이어지게 hold()).
-                # 메뉴 진입 첫 프레임이면, 열리는 애니메이션 동안 패널 이동을
-                # 밟아 오염된 dx/dy를 진입 직전 스냅샷으로 되돌린다.
-                if (not self._menu_was_open and self._pre_menu_dxdy is not None
-                        and now_mono - self._pre_menu_at <= 2.0):
-                    self.minimap.dx, self.minimap.dy = self._pre_menu_dxdy
+                # 진입 첫 프레임이면 복귀 시 가드 재대조를 예약한다. 열림
+                # 애니메이션 동안 이미 오염된 dx/dy는 여기서 되돌리지 않고,
+                # 복귀 후 가드 프레임과의 절대 대조로 되돌린다.
+                if not self._menu_was_open:
+                    self._menu_verify_pending = self._menu_guard is not None
+                    self._menu_verify_tries = 0
+                    self._menu_clean_streak = 0
+                    if self._menu_guard is not None:
+                        log(f"menu entry: guard=yes age={now_mono - float(self._menu_guard['at']):.2f}s")
+                    else:
+                        log("menu entry: guard=none")
                 self._menu_was_open = True
                 self.minimap.hold(reason="메뉴 화면")
                 packet["minimap"] = self.minimap_message(
@@ -1761,16 +1778,68 @@ class Engine:
                 return packet
             self._menu_was_open = False
             mm = self.minimap.step(frame)
-            # 월드 나침반이 확정된 깨끗한 게임플레이 프레임에서만 스냅샷을 갱신한다.
-            # 메뉴 열리는 애니메이션 구간의 오염된 이동량은 스냅샷에 들어가지 않는다.
-            if mm["visible"] and not mm["lost"] and mm.get("hud", True):
-                _world_ev = detection.get("evidence", {}).get("world_compass", {})
+            mm_circle = mm.get("circle") or minimap_circle(w, h)
+            # 깨끗한 프레임: 받침 검출 + 광류 성공 + (기준 프레임이거나 적용
+            # 이동량이 작음). 메뉴 애니메이션 구간은 이 조건을 통과하지 못한다.
+            _delta = mm.get("delta")
+            _clean = bool(mm["visible"] and not mm["lost"] and mm.get("hud", True)
+                          and mm.get("pedestal") and mm.get("flow_ok")
+                          and (_delta is None or math.hypot(_delta[0], _delta[1]) <= float(mm_circle["radius"]) * 0.12))
+            # HUD 부재로 동결되는 전이(인벤토리·캐릭터·퀘스트창 등 menu_open이
+            # 켜지지 않는 메뉴 화면)에서도 복귀 재대조를 예약한다.
+            if (not mm.get("hud", True) and self._hud_was_present
+                    and self._menu_guard is not None and not self._menu_verify_pending
+                    and not mm["lost"]):
+                self._menu_verify_pending = True
+                self._menu_verify_tries = 0
+                self._menu_clean_streak = 0
+                log("hud absent: guard verify armed")
+            self._hud_was_present = bool(mm.get("hud", True))
+            # 가드 갱신: 월드 나침반이 확정된 전체 detect 프레임에서만 한다.
+            # (절전 합성 프레임의 evidence는 비어 있어 갱신이 멈추고, 어긋난
+            # 패널 프레임이 가드를 덮지 않는다.)
+            if _clean and not self._menu_verify_pending and self.minimap.last_gray is not None:
+                _world_ev = (detection.get("evidence", {}) or {}).get("world_compass") or {}
                 _world_thr = max(float(getattr(self.detector, "world_score_required", 0.85)),
                                  float(getattr(self.detector, "open_score_required", 0.78)))
-                if float(_world_ev.get("score", 0.0)) >= _world_thr:
-                    self._pre_menu_dxdy = (self.minimap.dx, self.minimap.dy)
-                    self._pre_menu_at = now_mono
-            mm_circle = mm.get("circle") or minimap_circle(w, h)
+                if float(_world_ev.get("score", 0.0) or 0.0) >= _world_thr:
+                    self._menu_guard = {"gray": self.minimap.last_gray.copy(),
+                                        "dx": float(self.minimap.dx), "dy": float(self.minimap.dy),
+                                        "session": int(self.minimap.session), "at": now_mono}
+            # 메뉴 복귀 재대조: 깨끗한 프레임이 2연속 쌓이면 가드와 현재
+            # 지형의 절대 이동량으로 dx/dy를 되돌린다.
+            if self._menu_verify_pending:
+                self._menu_clean_streak = self._menu_clean_streak + 1 if _clean else 0
+                if (self._menu_guard is None or int(self.minimap.session) != int(self._menu_guard["session"])
+                        or mm["lost"]):
+                    self._menu_guard = None
+                    self._menu_verify_pending = False
+                    self._menu_clean_streak = 0
+                    log("menu exit: guard invalidated (session/lost)")
+                elif (self._menu_clean_streak >= 2 and self.minimap.last_gray is not None
+                        and self.minimap.last_gray.shape == self._menu_guard["gray"].shape):
+                    self._menu_verify_tries += 1
+                    _applied = None
+                    _shift = terrain_shift(self._menu_guard["gray"], self.minimap.last_gray)
+                    if _shift is not None:
+                        _sx, _sy = _shift["center_shift"]
+                        if math.hypot(_sx, _sy) <= float(mm_circle["radius"]) * 1.2:
+                            _applied = (self._menu_guard["dx"] + float(_sx),
+                                        self._menu_guard["dy"] + float(_sy))
+                            log(f"menu exit: realigned dxdy={_applied[0]:.1f},{_applied[1]:.1f} "
+                                f"shift={_sx:.1f},{_sy:.1f} inliers={_shift['inliers']} method={_shift['method']}")
+                    if _applied is None and self._menu_verify_tries >= 30:
+                        _applied = (self._menu_guard["dx"], self._menu_guard["dy"])
+                        log(f"menu exit: fallback to guard dxdy={_applied[0]:.1f},{_applied[1]:.1f} "
+                            f"after {self._menu_verify_tries} tries")
+                    if _applied is not None:
+                        self.minimap.dx, self.minimap.dy = _applied
+                        mm["dx"] = round(_applied[0], 3)
+                        mm["dy"] = round(_applied[1], 3)
+                        self._menu_verify_pending = False
+                        self._menu_verify_tries = 0
+                        self._menu_clean_streak = 0
+                        self._menu_guard = None
             close_verify = self._resolve_minimap_close_verify(mm)
             packet["minimap"] = self.minimap_message(
                 visible=mm["visible"], lost=mm["lost"], dx=mm["dx"], dy=mm["dy"],

@@ -19,6 +19,7 @@ from minimap_tracker import (  # noqa: E402
     detect_player_center,
     match_close_terrain,
     minimap_circle,
+    terrain_shift,
 )
 
 
@@ -530,3 +531,24 @@ def test_close_terrain_match_accepts_identical_low_texture_frames():
     assert result is not None and result["same"] is True
     assert result["method"] == "ncc"
     assert result["center_shift"] == (0.0, 0.0)
+
+
+def test_terrain_shift_matches_lk_convention():
+    """terrain_shift의 center_shift는 LK 누적 dx/dy와 같은 방향 규약이다."""
+    texture = _texture()
+    ref = cv2.cvtColor(texture, cv2.COLOR_BGR2GRAY)
+    moved = cv2.warpAffine(
+        ref, np.float32([[1, 0, 12], [0, 1, -7]]), (ref.shape[1], ref.shape[0]),
+        borderMode=cv2.BORDER_REFLECT,
+    )
+    result = terrain_shift(ref, moved)
+    assert result is not None
+    assert result["center_shift"] == pytest.approx((12, -7), abs=1.5)
+
+    identical = terrain_shift(ref, ref.copy())
+    assert identical is not None
+    assert identical["center_shift"] == pytest.approx((0.0, 0.0), abs=1.0)
+
+    # 크기가 다르면 비교할 수 없다.
+    assert terrain_shift(ref, ref[:100, :100]) is None
+    assert terrain_shift(None, ref) is None
