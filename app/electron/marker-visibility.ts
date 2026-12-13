@@ -30,6 +30,33 @@ export function markerVisible(point:{x:number;y:number},view:Viewport,zones:Excl
   return !zones.some(r=>x+half>=r.x&&x-half<=r.x+r.width&&y+half>=r.y&&y-half<=r.y+r.height);
 }
 
+export type FloorRect = readonly [number, number, number, number];
+
+/**
+ * 마커 층(floor) 표시 게이트.
+ * - 층 태그 없는(null) 마커는 항상 표시한다.
+ * - 포즈 층이 있으면 정확히 그 층만 표시한다(큰 지도 층 선택 상태).
+ * - 포즈 층이 없으면(지표 미니맵) 그 층 rect 안에 플레이어와 마커가
+ *   모두 있을 때만 표시한다. 엘튼 해구처럼 지표 일부가 별도 층(폰타인
+ *   대호수 78)으로 태그된 지역의 마커가 지표에서 사라지지 않게 한다.
+ */
+export function markerFloorVisible(
+  markerFloor: number | null,
+  poseFloor: number | null,
+  player: { x: number; y: number } | null,
+  marker: { x: number; y: number },
+  floorRects: ReadonlyMap<number, FloorRect>,
+): boolean {
+  if (markerFloor === null) return true;
+  if (poseFloor !== null) return markerFloor === poseFloor;
+  if (!player || ![player.x, player.y, marker.x, marker.y].every(Number.isFinite)) return false;
+  const rect = floorRects.get(markerFloor);
+  if (!rect) return false;
+  const [x0, y0, x1, y1] = rect;
+  const inside = (p: { x: number; y: number }) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+  return inside(player) && inside(marker);
+}
+
 /** Convert a capture-pixel detail-panel rect into an overlay-DIP exclusion.
  * The engine reports the panel body as a large mask; generic anchors and
  * small UI hits must never hide a column of markers. */

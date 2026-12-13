@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {gameHudExclusions,markerVisible,panelExclusionFromCapture} from '../electron/marker-visibility';
+import {gameHudExclusions,markerFloorVisible,markerVisible,panelExclusionFromCapture} from '../electron/marker-visibility';
 const view={width:1728,height:1117};
 describe('game HUD marker clipping',()=>{
  it('keeps the actual upper-center map point visible, without a blanket top band',()=>{
@@ -27,6 +27,21 @@ describe('game HUD marker clipping',()=>{
  it('rejects invalid projections and invalid bounds',()=>{
   expect(markerVisible({x:NaN,y:10},view,[],13)).toBe(false);
   expect(markerVisible({x:10,y:10},{width:0,height:0},[],1)).toBe(false);
+ });
+ it('floor gate: surface pose shows same-rect floor-tagged markers only',()=>{
+   const rects=new Map([[78,[9107,6833,10406,8352]] as const]);
+   const player={x:9700,y:7700};
+   expect(markerFloorVisible(null,null,player,{x:9750,y:7750},rects)).toBe(true);
+   // 엘튼 해구: 플레이어와 모라상자가 모두 호수 층(78) rect 안 → 지표에서도 표시
+   expect(markerFloorVisible(78,null,player,{x:9750,y:7750},rects)).toBe(true);
+   expect(markerFloorVisible(78,null,{x:100,y:100},{x:9750,y:7750},rects)).toBe(false);
+   expect(markerFloorVisible(78,null,player,{x:100,y:100},rects)).toBe(false);
+   expect(markerFloorVisible(78,null,null,{x:9750,y:7750},rects)).toBe(false);
+   expect(markerFloorVisible(999,null,player,{x:9750,y:7750},rects)).toBe(false);
+   // 층 포즈가 있으면 정확히 그 층만
+   expect(markerFloorVisible(78,78,player,{x:100,y:100},rects)).toBe(true);
+   expect(markerFloorVisible(55,78,player,{x:9750,y:7750},rects)).toBe(false);
+   expect(markerFloorVisible(null,78,player,{x:9750,y:7750},rects)).toBe(true);
  });
  it('converts only a full-height detail panel into a capture-scaled exclusion',()=>{
   const capture={width:3456,height:2234};

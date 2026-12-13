@@ -34,7 +34,7 @@ import { HoyolabFilterSyncState, HOYOLAB_FILTER_SYNC_RETRY_MS, sanitizeHoyolabLa
 import { GameWindowService, isTransientWindowLoss } from './game-window';
 import { affineScale, projectMarkerDip, viewBBox } from './projection';
 import { SpatialCache } from './spatial-cache';
-import {gameHudExclusions,markerVisible,panelExclusionFromCapture,type Exclusion} from './marker-visibility';
+import {gameHudExclusions,markerFloorVisible,markerVisible,panelExclusionFromCapture,type Exclusion,type FloorRect} from './marker-visibility';
 import {regionLabelEnabled,setRegionLabels} from './region-filters';
 import {MarkerZoomSizer,markerMetrics,minimapMarkerMetrics} from './marker-sizing';
 import {buildField,capturePointAtlas as calibrationCapturePointAtlas,isCollectibleLabel,KIND_LABELS,pairIcons,syntheticPointId,type CalibrationField,type IconPair,type MapIconKind} from './map-calibration';
@@ -2642,6 +2642,26 @@ function broadcastCountsState(): void {
 }
 const candidateCache = new SpatialCache<ReturnType<Persist['markersInBBox']>[number]>();
 let markerStateCache: { filters: Map<number,boolean>; hideDone: boolean; collected: Set<number>; favorites: Set<number> } | null = null;
+// HoYoLAB 층 rect( atlas 좌표 [x0,y0,x1,y1] ). 지표 포즈에서 층 태그 마커를
+// 허용할지 판정하는 데 쓴다(markerFloorVisible). 파일이 없으면 빈 맵으로 두어
+// 기존 동작(층 태그 마커 숨김)을 유지한다.
+let floorRectsById: Map<number, FloorRect> | null = null;
+function loadFloorRects(): Map<number, FloorRect> {
+  if (floorRectsById) return floorRectsById;
+  floorRectsById = new Map();
+  try {
+    const rows = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'game-data', 'data', 'floors.json'), 'utf8')) as Array<{ id?: unknown; rect?: unknown }>;
+    for (const row of rows) {
+      const id = Number(row?.id);
+      const rect = row?.rect;
+      if (!Number.isSafeInteger(id) || id <= 0 || !Array.isArray(rect) || rect.length !== 4) continue;
+      const vals = rect.map(Number);
+      if (!vals.every(Number.isFinite) || vals[2] < vals[0] || vals[3] < vals[1]) continue;
+      floorRectsById.set(id, [vals[0], vals[1], vals[2], vals[3]]);
+    }
+  } catch { /* 층 rect 로딩 실패 시 빈 맵 유지 */ }
+  return floorRectsById;
+}
 let rosterSignature='';
 let trackingPerformance: Record<string,unknown>={};
 function pushMarkers(refresh = true): void {
@@ -2718,8 +2738,7 @@ function pushMarkers(refresh = true): void {
   let skippedFloor = 0, skippedFilter = 0, skippedDone = 0, skippedProject = 0, skippedClip = 0;
   let sample = '';
   for (const m of candidates) {
-    if (pose.floor !== null) { if (m.floor_id !== pose.floor) { skippedFloor++; continue; } }
-    else if (m.floor_id !== null) { skippedFloor++; continue; }
+    if (!markerFloorVisible(m.floor_id, pose.floor, pose.player ?? null, m, loadFloorRects())) { skippedFloor++; continue; }
     const enabled = regionLabelEnabled(globalFilters, regionalFilters, m);
     if (!enabled) { skippedFilter++; continue; }
     if (minimap && !sample) {
