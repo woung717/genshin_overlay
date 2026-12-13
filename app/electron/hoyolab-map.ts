@@ -447,7 +447,7 @@ export function buildHoyolabPageBridgeScript(): string {
   return String.raw`(() => {
   const KEY = '__genshinOverlayHoyolab';
   if (window[KEY]) {
-    if (window[KEY].version === 8) return true;
+    if (window[KEY].version === 9) return true;
     // 구버전 브리지는 이벤트 리스너를 깔끔히 제거할 수 없다. 페이지를 다시
     // 읽어 새 브리지만 설치되게 한다(앱은 로드 후 다시 주입한다).
     try { location.reload(); } catch (e) {}
@@ -663,6 +663,53 @@ export function buildHoyolabPageBridgeScript(): string {
       return true;
     } catch (e) { return false; }
   };
+  // 사이트 핀/언핀(즐겨찾기) 변경 훅: Vuex markPointList 커밋을 구독해
+  // 추가/제거된 point_id만 메인에 알린다(앱 마커 favorite 동기화용).
+  // 설치 시점 목록은 베이스라인으로 삼아 보내지 않는다.
+  let pinWatchStore = null;
+  let pinSnapshot = null;
+  const snapshotPinIds = (list) => {
+    const ids = new Set();
+    if (Array.isArray(list)) {
+      for (const row of list) {
+        const id = Number(row && row.point_id);
+        if (Number.isSafeInteger(id) && id > 0) ids.add(id);
+      }
+    }
+    return ids;
+  };
+  const emitPinDiff = (root, next) => {
+    if (!pinSnapshot) { pinSnapshot = next; return; }
+    const mapId = routeMapId(root);
+    if (!Number.isSafeInteger(mapId) || mapId <= 0) { pinSnapshot = next; return; }
+    for (const id of next) {
+      if (!pinSnapshot.has(id)) post({ type: 'pin_changed', map_id: mapId, point_id: id, marked: true });
+    }
+    for (const id of pinSnapshot) {
+      if (!next.has(id)) post({ type: 'pin_changed', map_id: mapId, point_id: id, marked: false });
+    }
+    pinSnapshot = next;
+  };
+  const ensurePinWatch = () => {
+    // 필터 훅과 같은 이유로 예외를 밖으로 내보내지 않는다.
+    try {
+      const root = findRoot();
+      if (!root) return false;
+      const store = root.$store;
+      if (!store || typeof store.subscribe !== 'function') return false;
+      if (pinWatchStore === store) return true;
+      pinWatchStore = store;
+      pinSnapshot = Array.isArray(store.state && store.state.markPointList)
+        ? snapshotPinIds(store.state.markPointList) : null;
+      store.subscribe((mutation, state) => {
+        try {
+          if (!mutation || mutation.type !== 'updateMarkPointList') return;
+          emitPinDiff(root, snapshotPinIds(state && state.markPointList));
+        } catch (e) {}
+      });
+      return true;
+    } catch (e) { return false; }
+  };
   const findAreaComponent = (root) => {
     if (!root) return null;
     const queue = [root];
@@ -704,6 +751,7 @@ export function buildHoyolabPageBridgeScript(): string {
   const state = () => {
     const root = findRoot();
     if (!root) return null;
+    ensurePinWatch();
     const mapId = routeMapId(root);
     const component = findMapComponent(root, mapId === null ? 0 : mapId);
     const markerComponent = findMarkerComponent(root, mapId === null ? 0 : mapId);
@@ -1114,6 +1162,7 @@ export function buildHoyolabPageBridgeScript(): string {
       if (!ensureFilterPanelHook()) startFilterPanelObserver();
     });
   } catch (e) {}
+  ensurePinWatch();
   if (!ensureFilterPanelHook()) startFilterPanelObserver();
   try { document.addEventListener('visibilitychange', applyPanelScale, true); } catch (e) {}
   try {
@@ -1122,7 +1171,7 @@ export function buildHoyolabPageBridgeScript(): string {
     }
   } catch (e) {}
   window[KEY] = {
-    version: 8,
+    version: 9,
     areas() {
       const root = findRoot();
       if (!root) return { ok: false, reason: 'no-root' };

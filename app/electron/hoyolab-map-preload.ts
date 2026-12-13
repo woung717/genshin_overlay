@@ -8,6 +8,7 @@ import { ipcRenderer } from 'electron';
 
 const ALLOWED_ORIGIN = 'https://act.hoyolab.com';
 const MARKER_KIND = 'marker_context';
+const PIN_CHANGED_KIND = 'pin_changed';
 const LABELS_CHANGED_KIND = 'labels_changed';
 
 function validOrigin(): boolean {
@@ -40,6 +41,19 @@ window.addEventListener('message', (event: MessageEvent) => {
       labels,
       page_map_id: finitePositiveInt(pageMapId) ? pageMapId : null,
       baseline: data.baseline === true,
+    });
+    return;
+  }
+  if (data.type === PIN_CHANGED_KIND) {
+    // 사이트 핀/언핀 변경: 앱 즐겨찾기 동기화용으로 좁게 검증해 전달한다.
+    const mapId = Number(data.map_id);
+    const pointId = Number(data.point_id);
+    if (!finitePositiveInt(mapId) || !finitePositiveInt(pointId) || typeof data.marked !== 'boolean') return;
+    ipcRenderer.send('hoyolab_map:pin_changed', {
+      type: PIN_CHANGED_KIND,
+      map_id: mapId,
+      point_id: pointId,
+      marked: data.marked,
     });
     return;
   }

@@ -191,7 +191,7 @@ describe('HoYoLAB 지도 창 좌표/스로틀', () => {
 
 interface FakeListener { type: string; fn: (event: Record<string, unknown>) => void }
 
-function installFakePage(options: { mapId?: number; paused?: boolean; withFilterPanel?: boolean; withWatch?: boolean; throwingChild?: boolean } = {}) {
+function installFakePage(options: { mapId?: number; paused?: boolean; withFilterPanel?: boolean; withWatch?: boolean; throwingChild?: boolean; withPinStore?: boolean } = {}) {
   const listeners: FakeListener[] = [];
   const posts: unknown[] = [];
   const setView = vi.fn();
@@ -237,6 +237,18 @@ function installFakePage(options: { mapId?: number; paused?: boolean; withFilter
   if (options.throwingChild) {
     Object.defineProperty(throwingChild, '$children', { get() { throw new Error('사이클 getter 오류'); } });
   }
+  const pinSubscribers: Array<(mutation: { type: string }, state: unknown) => void> = [];
+  const pinStore = {
+    state: { markPointList: [{ point_id: 101 }] as Array<{ point_id: number }> },
+    subscribe: vi.fn((fn: (mutation: { type: string }, state: unknown) => void) => {
+      pinSubscribers.push(fn);
+      return () => undefined;
+    }),
+    commit: (type: string, payload: Array<{ point_id: number }>) => {
+      pinStore.state.markPointList = payload;
+      for (const fn of pinSubscribers) fn({ type }, pinStore.state);
+    },
+  };
   const root = {
     $router: router,
     $children: [
@@ -244,7 +256,7 @@ function installFakePage(options: { mapId?: number; paused?: boolean; withFilter
       ...(options.throwingChild ? [throwingChild] : []),
       ...(options.withFilterPanel ? [panel] : []),
     ],
-    $store: {},
+    $store: options.withPinStore ? pinStore : {},
   };
   const fakeDocument = {
     querySelector: (selector: string) => selector === '#root' ? { __vue__: root } : null,
@@ -263,7 +275,7 @@ function installFakePage(options: { mapId?: number; paused?: boolean; withFilter
   run(fakeWindow, fakeDocument, fakeLocation);
   const bridge = (fakeWindow as { __genshinOverlayHoyolab?: Record<string, (...args: unknown[]) => unknown> }).__genshinOverlayHoyolab;
   if (!bridge) throw new Error('bridge not installed');
-  return { bridge, listeners, posts, setView, replace, router, panel, toggleLayer, watchCallbacks };
+  return { bridge, listeners, posts, setView, replace, router, panel, toggleLayer, watchCallbacks, pinStore };
 }
 
 describe('HoYoLAB 페이지 브리지 스크립트', () => {
@@ -294,6 +306,19 @@ describe('HoYoLAB 페이지 브리지 스크립트', () => {
     context!.fn(event);
     expect(event.preventDefault).toHaveBeenCalled();
     expect(posts).toContainEqual({ __genshinOverlayHoyolab: true, type: 'marker_context', map_id: 2, point_id: 101 });
+  });
+
+  it('핀 변경 훅: 베이스라인은 보내지 않고 markPointList 추가/제거만 pin_changed로 보낸다', () => {
+    const { posts, pinStore } = installFakePage({ mapId: 2, withPinStore: true });
+    const pins = () => posts.filter((p) => (p as { type?: string }).type === 'pin_changed') as Array<Record<string, unknown>>;
+    expect(pins()).toHaveLength(0);
+    pinStore.commit('updateMarkPointList', [{ point_id: 101 }, { point_id: 102 }]);
+    expect(pins()).toEqual([{ __genshinOverlayHoyolab: true, type: 'pin_changed', map_id: 2, point_id: 102, marked: true }]);
+    pinStore.commit('updateMarkPointList', [{ point_id: 101 }]);
+    expect(pins()).toHaveLength(2);
+    expect(pins()[1]).toMatchObject({ point_id: 102, marked: false });
+    pinStore.commit('unrelatedMutation', [{ point_id: 999 }]);
+    expect(pins()).toHaveLength(2);
   });
 
   it('마커 표시 선택 읽기: leaf 상태와 그룹 AND를 돌려준다', () => {

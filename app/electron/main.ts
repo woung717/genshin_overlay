@@ -4485,6 +4485,36 @@ function handleHoyolabMapMarkerInput(payload: unknown, sender: Electron.WebConte
   log(db, 'info', 'hoyolab-map', `지도 창 즐겨찾기 ${favorite ? '추가' : '해제'} map=${mapId} point=${pointId}`);
 }
 
+// 사이트 팝업의 핀/언핀은 페이지 Vuex(markPointList) 커밋으로 감지된다(브리지 훅).
+// 사이트가 이미 서버에 반영한 상태를 앱 즐겨찾기에 그대로 동기화한다(절대값).
+function handleHoyolabMapPinChanged(payload: unknown, sender: Electron.WebContents | null): void {
+  const win = hoyolabMapWin;
+  if (!win || win.isDestroyed() || sender !== win.webContents) return;
+  const p = payload as { type?: unknown; map_id?: unknown; point_id?: unknown; marked?: unknown } | null;
+  if (!p || p.type !== 'pin_changed') return;
+  const mapId = Number(p.map_id);
+  const pointId = Number(p.point_id);
+  if (!Number.isSafeInteger(mapId) || mapId <= 0 || !Number.isSafeInteger(pointId) || pointId <= 0 || typeof p.marked !== 'boolean') return;
+  const marked = p.marked;
+  const marker = persist.markerById(mapId, pointId);
+  if (!marker) {
+    log(db, 'info', 'hoyolab-map', `지도 창 핀 동기화 건너뜀(앱 마커 없음) map=${mapId} point=${pointId} marked=${marked}`);
+    return;
+  }
+  if (persist.getFavorites(mapId).has(pointId) === marked) return;
+  try {
+    persist.atomic(() => {
+      const uh = persist.applyFavorites(mapId, [{ point_id: pointId, favorite: marked }]);
+      persist.pushUndo({ kind: 'favorites', map_id: mapId, entries: uh.previous });
+    });
+  } catch (error) {
+    log(db, 'warn', 'hoyolab-map', `지도 창 핀 동기화 실패: ${String(error)}`);
+    return;
+  }
+  pushMarkers();
+  log(db, 'info', 'hoyolab-map', `지도 창 핀 동기화 ${marked ? '추가' : '해제'} map=${mapId} point=${pointId}`);
+}
+
 function hoyolabMapSuppressesMinimapMarkers(): boolean {
   return hoyolabMapVisible() && hoyolabMapEnabled();
 }
@@ -6161,6 +6191,11 @@ for (const [ch, fn] of Object.entries(ipcHandlerMap)) {
 // HoYoLAB 지도 페이지의 우클릭 마커 히트만 수용한다(전용 preload → main).
 ipcMain.on('hoyolab_map:marker_input', (event, payload) => {
   try { handleHoyolabMapMarkerInput(payload, event.sender); } catch (error) { log(db, 'warn', 'hoyolab-map', `마커 입력 처리 실패: ${String(error)}`); }
+});
+
+// HoYoLAB 지도 페이지의 사이트 핀/언핀 변경(전용 preload → main).
+ipcMain.on('hoyolab_map:pin_changed', (event, payload) => {
+  try { handleHoyolabMapPinChanged(payload, event.sender); } catch (error) { log(db, 'warn', 'hoyolab-map', `핀 동기화 실패: ${String(error)}`); }
 });
 
 // HoYoLAB 지도 페이지의 마커 표시 선택 변경 이벤트(전용 preload → main → 브라우저 확장).
