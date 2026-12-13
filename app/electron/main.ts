@@ -2612,13 +2612,15 @@ interface MarkerPose {
   circle?: MinimapCircle;
   /** 미니맵: atlas px / 캡처 px */
   minimapScale?: number;
-  /** 미니맵: 캡처 px 기준 플레이어 위치 */
+  /** 플레이어 atlas 위치 (층 게이트의 rect 판정용; 없으면 층 태그 마커를 숨김) */
   player?: { x: number; y: number };
 }
 
 function activeMarkerPose(): MarkerPose | null {
   if (mapOpen && latestLocation && mapLocated && currentMapId !== null) {
-    return { mode: 'map', mapId: currentMapId, floor: lastFloor, affine: latestLocation.affine };
+    const loc = latestLocation;
+    const player = (loc.player ? capturePointAtlas(loc.affine, loc.player.x, loc.player.y) : null) ?? captureCenterAtlas(loc.affine);
+    return { mode: 'map', mapId: currentMapId, floor: lastFloor, affine: loc.affine, player: player ?? undefined };
   }
   if (minimapDataActive() && minimapAnchor && minimapTrack && minimapCircleCapture) {
     const scale = minimapScaleFor(minimapAnchor.mapId, minimapAnchor.floor);
