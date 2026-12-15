@@ -358,12 +358,14 @@ def test_menu_without_guard_no_realign():
 
 def test_hud_absent_arms_guard_verify():
     """menu_open이 켜지지 않는 메뉴(인벤토리 등)도 HUD 부재 전이로 재대조를 예약한다."""
-    e, _state, holder = _menu_engine()
+    e, state, holder = _menu_engine()
     try:
         e.minimap.dx, e.minimap.dy = 5.0, 7.0
         _process_full(e)  # 가드 캡처
         assert e._menu_guard is not None and e._menu_verify_pending is False
 
+        # 인벤토리·캐릭터 화면처럼 월드 나침반 증거가 약한 화면으로 바꾼다.
+        state["world"] = 0.2
         # 받침이 없는 회색 그라데이션 프레임(채도 0이라 받침 오검출 없음)으로
         # HUD 부재 판정을 강제한다. 마지막 검출을 1초 전으로 되돌려 0.5초
         # 연속 실패 조건을 즉시 충족시킨다.
@@ -374,6 +376,34 @@ def test_hud_absent_arms_guard_verify():
         packet = _process_full(e)
         assert packet["minimap"].get("hud") is False
         assert e._menu_verify_pending is True
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_world_confirmed_pedestal_miss_keeps_minimap_without_guard_realign():
+    """월드 HUD가 확인된 프레임에서는 받침 미검출만으로 숨김/재대조 예약을 하지 않는다."""
+    e, _state, holder = _menu_engine()
+    try:
+        _settle_clean(e)
+        assert e._menu_guard is not None and e._menu_verify_pending is False
+        guard_dxdy = (e._menu_guard["dx"], e._menu_guard["dy"])
+        e.minimap.dx, e.minimap.dy = 5.0, 7.0
+
+        # 설원처럼 받침(화살표 원판)이 검출되지 않는 월드 프레임. 배경 지형은
+        # 그대로 두고 받침 주변만 인근 지형 픽셀로 덮어 LK 이동량을 0에 가깝게
+        # 유지한다. 전체 detect는 월드 나침반을 0.95로 확인한다.
+        clean = holder["frame"].copy()
+        clean[95:155, 135:201] = holder["frame"][95:155, 215:281]
+        holder["frame"] = np.ascontiguousarray(clean)
+        e.minimap._hud_last_hit_at = time.monotonic() - 5.0
+        e.minimap._hud_miss_steps = 10
+        for _ in range(8):
+            packet = _process_full(e)
+            assert packet["minimap"]["visible"] is True
+            assert packet["minimap"].get("hud") is True
+            assert e._menu_verify_pending is False
+        assert (e.minimap.dx, e.minimap.dy) == (5.0, 7.0)
+        assert (e._menu_guard["dx"], e._menu_guard["dy"]) == guard_dxdy
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)
 
@@ -759,8 +789,9 @@ class VisibleMinimap:
         if force_session:
             self.session += 1
 
-    def step(self, frame_bgr):
+    def step(self, frame_bgr, **kwargs):
         self.steps += 1
+        self.last_step_kwargs = kwargs
         return {"visible": True, "lost": self.lost, "warmup": 0, "dx": self.dx, "dy": self.dy,
                 "reason": "테스트", "circle": {"x": 100., "y": 100., "radius": 50.}}
 

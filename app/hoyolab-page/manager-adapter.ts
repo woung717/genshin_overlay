@@ -42,6 +42,7 @@
   interface LeafletMap {
     setView(center: [number, number], zoom?: number, options?: { animate?: boolean }): unknown;
     getZoom(): number;
+    closePopup?: () => void;
   }
   interface MarkedRecord { point_id: number; label_id: number | null; id: number | null }
   interface MarkedPointState { point_id: number; label_id?: number; id?: number }
@@ -49,6 +50,8 @@
     marked?: boolean;
     options?: { opacity?: number; state?: string };
     setMarkedState(state: 'marked' | 'default', value?: unknown): void;
+    closePopup?: () => void;
+    isPopupOpen?: () => boolean;
   }
   interface VueLike {
     map?: LeafletMap;
@@ -663,11 +666,12 @@
           if (!isRecord(child)) continue;
           const id = Number(child.id);
           if (!Number.isSafeInteger(id) || id <= 0) continue;
-          if (typeof child.layerVisible !== 'boolean') continue;
           if (!wanted.has(id)) continue;
           const desired = wanted.get(id) === true;
+          // layerVisible가 아직 없으면 사이트에서 한 번도 켠 적 없는(숨김) 항목이다.
+          const current = child.layerVisible === true;
           considered += 1;
-          if (child.layerVisible === desired) continue;
+          if (current === desired) continue;
           try { await component.toggleLayer(child, desired); changed += 1; } catch { /* 개별 항목 실패는 나머지를 막지 않는다 */ }
         }
       }
@@ -702,6 +706,28 @@
     return map;
   }
 
+  function closeMarkerPopup(root: VueLike | null): void {
+    // 핀/언핀 버튼은 마커 말풍선 안에 있다. 사이트가 상태를 갱신하면 말풍선이
+    // 지도를 가리지 않도록 Leaflet 팝업을 닫는다(모바일 팝업도 popupclose에서 정리됨).
+    try {
+      const mapId = currentPageMapId() ?? 0;
+      const component = findMarkStatusComponent(root, mapId, []) ?? findMapComponent(root, mapId);
+      const map = component?.map;
+      if (map && typeof map.closePopup === 'function') {
+        map.closePopup();
+        return;
+      }
+      for (const item of component?.markerList ?? []) {
+        const marker = item?.marker;
+        if (!marker || typeof marker.closePopup !== 'function') continue;
+        try {
+          if (typeof marker.isPopupOpen === 'function' && !marker.isPopupOpen()) continue;
+          marker.closePopup();
+        } catch { /* 개별 마커 실패는 무시 */ }
+      }
+    } catch { /* 팝업 정리 실패는 무시 */ }
+  }
+
   function emitPinDiff(next: Map<number, MarkedPointState>): void {
     if (!pinSnapshot) { pinSnapshot = next; return; }
     const mapId = currentPageMapId();
@@ -710,8 +736,10 @@
     // 사용자 클릭 직후의 변경만 다른 페이지에 전파한다(쓰기 어댑터의 갱신은 suppress로 제외).
     const recentInput = lastUserInputAt > 0 && Date.now() - lastUserInputAt < 15000;
     if (!recentInput) { pinSnapshot = next; return; }
+    let changed = false;
     for (const [pointId, row] of next) {
       if (pinSnapshot.has(pointId)) continue;
+      changed = true;
       post({
         type: 'pin_changed',
         map_id: mapId,
@@ -722,9 +750,13 @@
       });
     }
     for (const pointId of pinSnapshot.keys()) {
-      if (!next.has(pointId)) post({ type: 'pin_changed', map_id: mapId, point_id: pointId, marked: false });
+      if (!next.has(pointId)) {
+        changed = true;
+        post({ type: 'pin_changed', map_id: mapId, point_id: pointId, marked: false });
+      }
     }
     pinSnapshot = next;
+    if (changed) closeMarkerPopup(findVueRoot());
   }
 
   function ensurePinWatch(): boolean {

@@ -36,6 +36,25 @@ export function isTransientWindowLoss(
   return opts.suspended;
 }
 
+/**
+ * HoYoLAB 오버레이 지도를 숨길 만큼 게임 창이 최소화/사라졌는지 판정한다.
+ *
+ * Windows는 최소화 동안 `minimized`를 계속 보고하지만, macOS는 최소화된 창을
+ * 잠시 뒤 창 목록에서 제거하며 `minimized:false, reason:'window_lost'`로 바꿔
+ * 보고한다. 이미 최소화로 판정된 상태라면 창이 다시 보일 때까지 유지한다.
+ * 단순히 다른 앱이 게임을 가린 `not_visible`/`inactive`는 여기 포함하지 않는다.
+ */
+export function nextGameWindowMinimized(
+  state: { minimized: boolean; visible: boolean; reason?: string | null },
+  opts: { previous: boolean; processAlive: boolean },
+): boolean {
+  if (state.minimized) return true;
+  if (state.reason === 'minimized') return true;
+  if (state.visible) return false;
+  if (opts.previous) return true;
+  return state.reason === 'window_lost' && opts.processAlive;
+}
+
 export class GameWindowService {
   private lastList: GameWindowEntry[] = [];
   private listeners = new Set<(l: GameWindowEntry[]) => void>();

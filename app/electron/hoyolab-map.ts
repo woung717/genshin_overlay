@@ -51,10 +51,14 @@ export interface HoyolabMapVisibilityInput {
   mapOpen: boolean;
   /** 크기 슬라이더 조절 중 임시 표시. */
   preview: boolean;
+  /** 게임 창이 최소화되어 캡처 화면이 없으면 오버레이 지도도 숨긴다. */
+  gameMinimized?: boolean;
 }
 
 /** 지도 창 표시 규칙: 시작 시에는 숨김, 열기 버튼·캡처 시작·크기 미리보기만 표시한다. */
 export function shouldShowHoyolabMapWindow(input: HoyolabMapVisibilityInput): boolean {
+  // 게임이 최소화되면 그 위에 붙는 오버레이 지도도 의미가 없다(미리보기 포함).
+  if (input.gameMinimized) return false;
   if (input.preview) return true;
   if (!input.enabled || input.mapOpen) return false;
   return input.captureStarted || input.explicitOpen;
@@ -227,6 +231,14 @@ export function nextMinimapHeading(
 /** 기본 창 크기. 이전 520×720/468×648보다 한 단계 더 줄인 값. */
 export const HOYOLAB_MAP_DEFAULT_WIDTH = 432;
 export const HOYOLAB_MAP_DEFAULT_HEIGHT = 600;
+/** 접힌 상태 접기 버튼 높이/폭(DIP). */
+export const HOYOLAB_MAP_COLLAPSED_BUTTON_HEIGHT = 44;
+/** 접힌 셸 폭(DIP). 버튼 폭과 같게 줄여 버튼 오른쪽 게임 클릭이 창에 막히지 않게 한다. */
+export const HOYOLAB_MAP_COLLAPSED_WIDTH = 18;
+/** 접힌 셸의 위아래 투명 여백(DIP). macOS 창 모서리 둥글림이 버튼 테두리를 자르지 않게 한다. */
+export const HOYOLAB_MAP_COLLAPSED_MARGIN = 14;
+/** 접힌 오버레이 셸 높이(DIP). 버튼 높이 + 위아래 투명 여백. */
+export const HOYOLAB_MAP_COLLAPSED_HEIGHT = HOYOLAB_MAP_COLLAPSED_BUTTON_HEIGHT + HOYOLAB_MAP_COLLAPSED_MARGIN * 2;
 /** 크기 슬라이더 범위(DIP). 높이는 기본 비율(432:600)을 유지한다. */
 export const HOYOLAB_MAP_MIN_WIDTH = 320;
 export const HOYOLAB_MAP_MAX_WIDTH = 720;
@@ -395,7 +407,7 @@ export function buildHoyolabPageBridgeScript(): string {
   return String.raw`(() => {
   const KEY = '__genshinOverlayHoyolab';
   if (window[KEY]) {
-    if (window[KEY].version === 11) return true;
+    if (window[KEY].version === 21) return true;
     // 구버전 브리지는 이벤트 리스너를 깔끔히 제거할 수 없다. 페이지를 다시
     // 읽어 새 브리지만 설치되게 한다(앱은 로드 후 다시 주입한다).
     try { location.reload(); } catch (e) {}
@@ -699,6 +711,64 @@ export function buildHoyolabPageBridgeScript(): string {
     }
     return map;
   };
+  // 팝업을 닫기 전에 Leaflet 마커의 marked 상태를 직접 반영한다. 사이트의 팝업
+  // 컴포넌트는 marked 변경을 watch해서 아이콘 투명도를 바꾸는데, 커밋 직후 팝업을
+  // 닫아 버리면 컴포넌트가 파괴되어 watch가 실행되지 않고 마커가 불투명하게 남는다.
+  const applyPinMarkerState = (root, next) => {
+    try {
+      const mapId = routeMapId(root);
+      const component = findMarkerComponent(root, mapId === null ? 0 : mapId);
+      if (!component || !Array.isArray(component.markerList)) return;
+      const getters = root && root.$store && root.$store.getters;
+      const markedOpacity = Number(getters && getters.markedMarkerOpacity);
+      const layers = new Set();
+      for (const item of component.markerList) {
+        const marker = item && item.marker;
+        if (!marker || typeof marker.setMarkedState !== 'function') continue;
+        const pointId = Number(item && item.id);
+        const row = next.get(pointId);
+        if (row) {
+          const recordId = Number(row.id) || 1;
+          if (!marker.marked) marker.setMarkedState('marked', recordId);
+          // 팝업이 열린 마커는 selected 상태라 setMarkedState가 투명도를 미루므로
+          // 팝업을 닫기 전에 직접 반영해 사용자가 즉시 변화를 볼 수 있게 한다.
+          if (Number.isFinite(markedOpacity) && typeof marker.setOpacity === 'function') marker.setOpacity(markedOpacity);
+        } else if (marker.marked) {
+          marker.setMarkedState('default');
+          if (typeof marker.setOpacity === 'function') marker.setOpacity(1);
+        }
+        const map = marker._map || (component && component.map);
+        if (map && map.ciLayer && typeof map.ciLayer.throttleReset === 'function') layers.add(map.ciLayer);
+      }
+      if (component.ciLayer && typeof component.ciLayer.throttleReset === 'function') layers.add(component.ciLayer);
+      for (const layer of layers) layer.throttleReset();
+    } catch (e) {}
+  };
+  const closeMarkerPopup = (root) => {
+    // 핀/언핀 버튼은 마커 말풍선 안에 있다. 사이트가 상태를 갱신하면 말풍선이
+    // 지도를 가리지 않도록 Leaflet 팝업을 닫는다(모바일 팝업도 popupclose에서 정리됨).
+    try {
+      const mapId = routeMapId(root);
+      const component = findMapComponent(root, mapId === null ? 0 : mapId);
+      const markerComponent = findMarkerComponent(root, mapId === null ? 0 : mapId);
+      const map = (markerComponent && markerComponent.map) || (component && component.map) || null;
+      if (map && typeof map.closePopup === 'function') {
+        map.closePopup();
+        return;
+      }
+      const list = (markerComponent && Array.isArray(markerComponent.markerList))
+        ? markerComponent.markerList
+        : (component && Array.isArray(component.markerList) ? component.markerList : []);
+      for (const item of list) {
+        const marker = item && item.marker;
+        if (!marker || typeof marker.closePopup !== 'function') continue;
+        try {
+          if (typeof marker.isPopupOpen === 'function' && !marker.isPopupOpen()) continue;
+          marker.closePopup();
+        } catch (e) {}
+      }
+    } catch (e) {}
+  };
   const emitPinDiff = (root, next) => {
     if (!pinSnapshot) { pinSnapshot = next; return; }
     const mapId = routeMapId(root);
@@ -706,8 +776,10 @@ export function buildHoyolabPageBridgeScript(): string {
     // 초기 지도 로딩/재조회로 전체 목록이 들어오는 커밋은 사용자 핀 변경이 아니다.
     const recentInput = lastUserInputAt > 0 && Date.now() - lastUserInputAt < 15000;
     if (!recentInput) { pinSnapshot = next; return; }
+    let changed = false;
     for (const [id, row] of next) {
       if (!pinSnapshot.has(id)) {
+        changed = true;
         post({
           type: 'pin_changed', map_id: mapId, point_id: id, marked: true,
           ...(row.label_id ? { label_id: row.label_id } : {}),
@@ -716,9 +788,16 @@ export function buildHoyolabPageBridgeScript(): string {
       }
     }
     for (const id of pinSnapshot.keys()) {
-      if (!next.has(id)) post({ type: 'pin_changed', map_id: mapId, point_id: id, marked: false });
+      if (!next.has(id)) {
+        changed = true;
+        post({ type: 'pin_changed', map_id: mapId, point_id: id, marked: false });
+      }
     }
     pinSnapshot = next;
+    if (changed) {
+      applyPinMarkerState(root, next);
+      closeMarkerPopup(root);
+    }
   };
   const ensurePinWatch = () => {
     // 필터 훅과 같은 이유로 예외를 밖으로 내보내지 않는다.
@@ -742,6 +821,24 @@ export function buildHoyolabPageBridgeScript(): string {
       });
       return true;
     } catch (e) { return false; }
+  };
+  // 페이지 번들이 비동기로 Vue를 마운트하면 설치 시점에는 #root.__vue__가 없을 수
+  // 있다. 그 상태로 두면 사용자가 핀/언핀을 눌러도 구독이 없어 앱에 전달되지 않으므로,
+  // 루트가 나타날 때까지 짧게 재시도한다(약 60초 후에는 상호작용 경로가 다시 시도).
+  let pinWatchRetryTimer = 0;
+  let pinWatchRetryCount = 0;
+  const ensurePinWatchSoon = () => {
+    if (ensurePinWatch()) {
+      if (pinWatchRetryTimer) { clearTimeout(pinWatchRetryTimer); pinWatchRetryTimer = 0; }
+      return true;
+    }
+    if (pinWatchRetryTimer || pinWatchRetryCount >= 80) return false;
+    pinWatchRetryTimer = setTimeout(() => {
+      pinWatchRetryTimer = 0;
+      pinWatchRetryCount += 1;
+      ensurePinWatchSoon();
+    }, 750);
+    return false;
   };
   const findAreaComponent = (root) => {
     if (!root) return null;
@@ -797,7 +894,9 @@ export function buildHoyolabPageBridgeScript(): string {
   let pauseUntil = 0;
   let markerContainer = null;
   let popupOpen = false;
-  let popupHookInstalled = false;
+  let popupHookMap = null;
+  let popupHookRetryTimer = 0;
+  let popupHookRetryCount = 0;
   let popupAutoPanDisabled = false;
   let imageViewer = null;
   let filterCollapseDone = false;
@@ -819,6 +918,83 @@ export function buildHoyolabPageBridgeScript(): string {
       el.style.opacity = '1';
       if (el.__hideTimer) clearTimeout(el.__hideTimer);
       el.__hideTimer = setTimeout(() => { el.style.opacity = '0'; }, 1600);
+    } catch (e) {}
+  };
+  // 오버레이 지도 창 위쪽의 반투명 접기/펼치기 버튼. 창은 위쪽 가장자리를
+  // 유지한 채 높이만 접히고 페이지 뷰는 펼친 크기를 유지하므로, 이 버튼은
+  // 접힌 동안에도 화면 맨 위에 남아 다시 펼칠 수 있다.
+  let collapseState = { collapsed: false, hidden: false };
+  let collapseButton = null;
+  const installCollapseButton = () => {
+    try {
+      if (!document.getElementById('genshin-overlay-map-collapse-style')) {
+        const style = document.createElement('style');
+        style.id = 'genshin-overlay-map-collapse-style';
+        // 접힌 동안에는 페이지(지도/패널/배경)를 완전히 숨기고 맨 위 버튼만 남긴다.
+        // visibility만 바꿔 레이아웃/지도 상태는 유지한다(펼칠 때 재계산 없음).
+        // body 자체를 hidden으로 두면 shadow DOM·중첩 루트까지 한 번에 가려진다.
+        style.textContent = ''
+          + 'html.genshin-overlay-map-collapsed,html.genshin-overlay-map-collapsed body{background:transparent!important;}'
+          + 'html.genshin-overlay-map-collapsed body{visibility:hidden!important;}'
+          + 'html.genshin-overlay-map-collapsed body::before,html.genshin-overlay-map-collapsed body::after{visibility:hidden!important;content:none!important;}'
+          // visibility는 자손이 visible로 덮어쓸 수 있으므로, 루트 컴포넌트 전체를
+          // opacity:0으로도 확실히 가린다(자손 opacity로는 되돌릴 수 없다).
+          + 'html.genshin-overlay-map-collapsed body>*:not(#genshin-overlay-map-collapse){visibility:hidden!important;opacity:0!important;pointer-events:none!important;}'
+          // 펼친 창에서는 왼쪽 가장자리 정중앙의 세로 탭으로 붙어 있고, 접힌
+          // 셸에서도 같은 세로 탭이 유지되게 한다. 셸 위아래에 투명 여백(14px)을
+          // 두어 창 모서리 둥글림이 버튼 테두리를 자르지 않게 하고, 버튼 자체는
+          // 왼쪽이 평평하고 오른쪽 모서리만 둥글게 유지한다.
+          + 'html.genshin-overlay-map-collapsed>body>#genshin-overlay-map-collapse,html.genshin-overlay-map-collapsed #genshin-overlay-map-collapse{visibility:visible!important;opacity:1!important;pointer-events:auto!important;top:14px!important;transform:none!important;border-left:0!important;border-right:1px solid rgba(125,238,192,.45)!important;border-radius:0 7px 7px 0!important;}';
+        (document.head || document.documentElement).appendChild(style);
+      }
+      if (collapseButton && collapseButton.isConnected !== false) return collapseButton;
+      const id = 'genshin-overlay-map-collapse';
+      let el = document.getElementById(id);
+      if (!el) {
+        el = document.createElement('button');
+        el.id = id;
+        el.type = 'button';
+        el.style.cssText = 'position:fixed;top:50%;left:0;transform:translateY(-50%);z-index:2147483645;display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:18px;height:44px;padding:0;border:1px solid rgba(125,238,192,.45);border-left:0;border-radius:0 7px 7px 0;background:rgba(15,18,22,.5);color:#e7f2ee;font:10px/1 system-ui;cursor:pointer;backdrop-filter:blur(4px);opacity:.8;';
+        el.setAttribute('aria-label', '지도 창 접기');
+        el.title = '지도 창 접기';
+        el.textContent = '◀';
+        if (typeof el.addEventListener === 'function') {
+          el.addEventListener('click', (event) => {
+            try { event.preventDefault(); event.stopPropagation(); } catch (e) {}
+            if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+            post({ type: 'collapse_toggle' });
+          });
+          el.addEventListener('pointerdown', (event) => {
+            try { event.stopPropagation(); } catch (e) {}
+          });
+        }
+        (document.body || document.documentElement).appendChild(el);
+      }
+      collapseButton = el;
+      return el;
+    } catch (e) { return null; }
+  };
+  const applyCollapseState = (next) => {
+    try {
+      if (next && typeof next === 'object') {
+        collapseState = {
+          collapsed: next.collapsed === true,
+          hidden: next.hidden === true,
+        };
+      }
+      const el = installCollapseButton();
+      if (!el) return;
+      const collapsed = collapseState.collapsed && !collapseState.hidden;
+      el.style.display = collapseState.hidden ? 'none' : 'flex';
+      el.textContent = collapsed ? '▶' : '◀';
+      const label = collapsed ? '지도 창 펼치기' : '지도 창 접기';
+      el.setAttribute('aria-label', label);
+      el.title = label;
+      const root = document.documentElement;
+      if (root && root.classList) {
+        if (collapsed) root.classList.add('genshin-overlay-map-collapsed');
+        else root.classList.remove('genshin-overlay-map-collapsed');
+      }
     } catch (e) {}
   };
   const installPopupStyle = () => {
@@ -919,15 +1095,25 @@ export function buildHoyolabPageBridgeScript(): string {
       // autoPan을 끄고 팝업 요소만 창 안으로 이동시킨다.
       popup.options.autoPan = false;
       popup.options.className = 'genshin-overlay-map-popup';
-      setTimeout(() => {
+      // popupopen 리스너가 사이트의 팝업 내용 마운트보다 먼저 실행될 수 있다.
+      // 그때 한 번만 확인하고 포기하면 좁은 창에서 사이트 CSS가 Leaflet 팝업을
+      // 숨긴 채로 남아 말풍선이 보이지 않는다. 내용이 준비될 때까지 짧게 재시도한다.
+      const applyPopupLayout = (attempt) => {
         try {
           const container = popup._container;
-          if (!container || container.isConnected === false) return;
+          if (typeof popup.isOpen === 'function' && !popup.isOpen()) return;
+          if (!container || container.isConnected === false) {
+            if (attempt < 20) setTimeout(() => applyPopupLayout(attempt + 1), 50);
+            return;
+          }
           // 좁은 화면에서는 사이트가 Leaflet 팝업을 CSS로 숨기고 모바일 팝업을
           // 따로 띄운다. 모바일 팝업이 있으면 그쪽을 그대로 쓰고, 데스크톱
           // 팝업만 있으면 현재 창 크기에 맞춰 표시한다.
           if (document.querySelector('.mhy-map-popup-mobile')) return;
-          if (!container.querySelector('.map-popup')) return;
+          if (!container.querySelector('.map-popup')) {
+            if (attempt < 20) setTimeout(() => applyPopupLayout(attempt + 1), 50);
+            return;
+          }
           container.classList.add('genshin-overlay-map-popup');
           container.style.setProperty('display', 'block', 'important');
           if (typeof popup.update === 'function') popup.update();
@@ -937,12 +1123,14 @@ export function buildHoyolabPageBridgeScript(): string {
           setTimeout(() => {
             try {
               if (container.isConnected === false) return;
+              if (typeof popup.isOpen === 'function' && !popup.isOpen()) return;
               if (typeof popup.update === 'function') popup.update();
               clampPopup(container);
             } catch (e) {}
           }, 500);
         } catch (e) {}
-      }, 0);
+      };
+      setTimeout(() => applyPopupLayout(0), 0);
     } catch (e) {}
   };
   const clampPopup = (container) => {
@@ -965,15 +1153,21 @@ export function buildHoyolabPageBridgeScript(): string {
     } catch (e) {}
   };
   const ensurePopupHook = (map) => {
-    if (!map || popupHookInstalled) return;
+    if (!map) return false;
+    if (popupHookMap === map) return true;
     try {
       map.on('popupopen', (event) => {
         popupOpen = true;
         if (event && event.popup) adjustPopup(event.popup);
       });
       map.on('popupclose', () => { popupOpen = false; });
-      popupHookInstalled = true;
-    } catch (e) {}
+      popupHookMap = map;
+      if (popupHookRetryTimer) {
+        clearTimeout(popupHookRetryTimer);
+        popupHookRetryTimer = 0;
+      }
+      return true;
+    } catch (e) { return false; }
   };
   const disablePopupAutoPan = (markerComponent) => {
     if (popupAutoPanDisabled) return;
@@ -1049,12 +1243,42 @@ export function buildHoyolabPageBridgeScript(): string {
       if (!vm.folded) vm.togglePanel('menu');
     } catch (e) {}
   };
+  // 브리지가 페이지 마운트 전에 주입되면 설치 시점의 state()가 지도를 찾지 못한다.
+  // 미니맵 좌표가 없어 setPlayerMarker(false)만 반복되는 동안에도 팝업 훅은
+  // 반드시 설치되어야 하므로(좁은 창에서 사이트 CSS가 Leaflet 팝업을 숨김)
+  // 지도 컴포넌트가 준비될 때까지 짧게 재시도한다.
+  const ensurePopupHookForCurrentPage = () => {
+    try {
+      const root = findRoot();
+      if (!root) return false;
+      const mapId = routeMapId(root);
+      const component = findMapComponent(root, mapId === null ? 0 : mapId);
+      const markerComponent = findMarkerComponent(root, mapId === null ? 0 : mapId);
+      const map = (markerComponent && markerComponent.map) || (component && component.map) || null;
+      if (!map) return false;
+      const hooked = ensurePopupHook(map);
+      disablePopupAutoPan(markerComponent);
+      collapseFilterPanelOnce({ root, component, markerComponent });
+      return hooked;
+    } catch (e) { return false; }
+  };
+  const ensurePopupHookSoon = () => {
+    if (ensurePopupHookForCurrentPage()) return true;
+    if (popupHookRetryTimer || popupHookRetryCount >= 120) return false;
+    popupHookRetryTimer = setTimeout(() => {
+      popupHookRetryTimer = 0;
+      popupHookRetryCount += 1;
+      ensurePopupHookSoon();
+    }, 500);
+    return false;
+  };
   const playerMarker = (heading, visible) => {
     try {
       const id = 'genshin-overlay-player-marker';
       let el = document.getElementById(id);
       if (visible === false) {
         if (el) el.style.display = 'none';
+        ensurePopupHookSoon();
         return { ok: true, hidden: true };
       }
       if (Date.now() < pauseUntil) {
@@ -1164,10 +1388,20 @@ export function buildHoyolabPageBridgeScript(): string {
     if (!event || event.origin !== location.origin || event.source !== window) return;
     const data = event.data || {};
     if (data.__genshinOverlayHoyolab !== true) return;
+    if (data.type === 'collapse_state') applyCollapseState(data);
     if (data.type === 'marker_state') toast(data.error === 'not_found' ? '앱 마커를 찾지 못했습니다' : (data.favorite ? '즐겨찾기 추가' : '즐겨찾기 해제'));
   });
-  const onPointerDown = () => {
+  const isCollapseButtonTarget = (target) => {
+    try {
+      return Boolean(target && typeof target.closest === 'function' && target.closest('#genshin-overlay-map-collapse'));
+    } catch (e) { return false; }
+  };
+  const onPointerDown = (event) => {
+    if (isCollapseButtonTarget(event && event.target)) return;
     lastUserInputAt = Date.now();
+    // 핀/언핀 버튼을 누르기 직전(이벤트 캡처 단계)에 구독을 보장한다.
+    ensurePinWatchSoon();
+    ensurePopupHookSoon();
     pause();
     // 창이 숨겨진 동안 크기가 바뀌어 resize 이벤트를 놓쳤을 수 있다.
     // 사용자가 패널을 건드리는 시점에 한 번 더 현재 폭으로 맞춘다.
@@ -1178,8 +1412,11 @@ export function buildHoyolabPageBridgeScript(): string {
     }
   };
   document.addEventListener('pointerdown', onPointerDown, true);
-  document.addEventListener('click', () => {
+  document.addEventListener('click', (event) => {
+    if (isCollapseButtonTarget(event && event.target)) return;
     lastUserInputAt = Date.now();
+    ensurePinWatchSoon();
+    ensurePopupHookSoon();
     if (Date.now() - lastFilterEnsureAt >= 300) {
       lastFilterEnsureAt = Date.now();
       if (!ensureFilterPanelHook()) startFilterPanelObserver();
@@ -1205,10 +1442,12 @@ export function buildHoyolabPageBridgeScript(): string {
       new ResizeObserver(applyPanelScale).observe(document.documentElement);
     }
   } catch (e) {}
+  applyCollapseState({ collapsed: false, hidden: false });
   window[KEY] = {
-    version: 11,
+    version: 21,
     detail,
     areas() {
+      ensurePinWatchSoon();
       const root = findRoot();
       if (!root) return { ok: false, reason: 'no-root' };
       const component = findAreaComponent(root);
@@ -1225,6 +1464,7 @@ export function buildHoyolabPageBridgeScript(): string {
     },
     async setArea(areaId) {
       if (!Number.isSafeInteger(areaId) || areaId < 0) return { ok: false, reason: 'invalid-area' };
+      ensurePinWatchSoon();
       if (Date.now() < pauseUntil) return { ok: true, paused: true };
       if (popupOpen) return { ok: true, paused: true };
       const root = findRoot();
@@ -1259,6 +1499,7 @@ export function buildHoyolabPageBridgeScript(): string {
       }
     },
     labels() {
+      ensurePinWatchSoon();
       const root = findRoot();
       if (!root) return { ok: false, reason: 'no-root', labels: [], groups: [], page_map_id: null };
       const component = findFilterPanelComponent(root);
@@ -1271,6 +1512,7 @@ export function buildHoyolabPageBridgeScript(): string {
       return { ok: true, labels: snapshot.labels, groups: snapshot.groups, page_map_id: routeMapId(root) };
     },
     async setLabels(filters) {
+      ensurePinWatchSoon();
       const wanted = new Map();
       for (const row of Array.isArray(filters) ? filters : []) {
         if (!row || typeof row !== 'object') return { ok: false, reason: 'invalid-filters', considered: 0, changed: 0, page_map_id: routeMapId(findRoot()) };
@@ -1295,11 +1537,14 @@ export function buildHoyolabPageBridgeScript(): string {
         for (const child of Array.isArray(group.children) ? group.children : []) {
           if (!child || typeof child !== 'object') continue;
           const id = Number(child.id);
-          if (!Number.isSafeInteger(id) || id <= 0 || typeof child.layerVisible !== 'boolean') continue;
+          if (!Number.isSafeInteger(id) || id <= 0) continue;
           if (!wanted.has(id)) continue;
           const desired = wanted.get(id) === true;
+          // layerVisible가 아직 없는 종류는 사이트에서 한 번도 켠 적 없는(숨김)
+          // 항목이다. 켜기 요청도 toggleLayer로 전달해야 처음으로 마커가 로드된다.
+          const current = child.layerVisible === true;
           considered += 1;
-          if (child.layerVisible === desired) continue;
+          if (current === desired) continue;
           try { await component.toggleLayer(child, desired); changed += 1; } catch (e) {}
         }
       }
@@ -1393,6 +1638,8 @@ export function buildHoyolabPageBridgeScript(): string {
       if (!Number.isSafeInteger(mapId) || mapId <= 0 || !Number.isFinite(x) || !Number.isFinite(y)) {
         return { ok: false, reason: 'invalid-target' };
       }
+      // 추적 tick마다 호출되는 경로라 페이지가 늦게 마운트되어도 구독이 곧 설치된다.
+      ensurePinWatchSoon();
       if (Date.now() < pauseUntil) return { ok: true, paused: true };
       // 팝업을 읽는 동안 20Hz 중심 이동이 팝업을 화면 밖으로 밀지 않게 한다.
       if (popupOpen) return { ok: true, paused: true };
@@ -1429,6 +1676,8 @@ export function buildHoyolabPageBridgeScript(): string {
   };
   // 설치 직후 팝업 pan 방지/필터 접기 훅을 먼저 걸어 첫 클릭부터 적용되게 한다.
   try { state(); } catch (e) {}
+  ensurePopupHookSoon();
+  ensurePinWatchSoon();
   return true;
 })()`;
 }

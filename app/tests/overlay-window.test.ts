@@ -1,7 +1,12 @@
 import {describe,it,expect} from 'vitest';
-import {overlayWindowOptions,protectOverlayActivation,shouldRaiseSettingsOnActivation} from '../electron/overlay-window';
+import {overlayWindowOptions,protectOverlayActivation,shouldRaiseSettingsOnActivation,windowsOverlayChromiumFlags} from '../electron/overlay-window';
 const bounds={x:100,y:80,width:1280,height:720};
 describe('overlay window activation policy',()=>{
+ it('disables native window occlusion only on Windows so overlay views keep painting over fullscreen games',()=>{
+  expect(windowsOverlayChromiumFlags('win32')).toEqual([{name:'disable-features',value:'CalculateNativeWinOcclusion'}]);
+  expect(windowsOverlayChromiumFlags('darwin')).toEqual([]);
+  expect(windowsOverlayChromiumFlags('linux')).toEqual([]);
+ });
  it('configures the macOS panel style and first-mouse delivery (native activation protection is tested separately)',()=>{
   const options=overlayWindowOptions(bounds,'/probe/preload','darwin');
   expect(options.type).toBe('panel');expect(options.acceptFirstMouse).toBe(true);

@@ -126,6 +126,30 @@ def test_player_center_is_none_without_a_player_base():
     assert detect_player_center(np.zeros((1080, 1920, 3), np.uint8)) is None
 
 
+def _snow_frame(seed: int = 21) -> np.ndarray:
+    """설원 미니맵처럼 밝은 청록/흰색 지형만 있는 프레임(플레이어 받침 없음)."""
+    rng = np.random.default_rng(seed)
+    hsv = np.zeros((300, 300, 3), np.uint8)
+    hsv[:, :, 0] = rng.integers(96, 109, (300, 300), dtype=np.uint8)
+    hsv[:, :, 1] = rng.integers(30, 96, (300, 300), dtype=np.uint8)
+    hsv[:, :, 2] = rng.integers(170, 231, (300, 300), dtype=np.uint8)
+    frame = np.zeros((1080, 1920, 3), np.uint8)
+    frame[0:300, 0:300] = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    return frame
+
+
+def test_player_center_ignores_snow_terrain_and_finds_real_arrow_color():
+    """설원 청록 지형 전체를 받침으로 오인하지 않고 실제 화살표만 찾는다."""
+    snow = _snow_frame()
+    assert detect_player_center(snow) is None
+    # 실제 캡처에서 관측된 화살표 색(BGR 250,204,94 / HSV 약 99,159,250).
+    cv2.circle(snow, (168, 125), 15, (250, 204, 94), -1)
+    center = detect_player_center(snow)
+    assert center is not None
+    assert center[0] == pytest.approx(168, abs=2)
+    assert center[1] == pytest.approx(125, abs=2)
+
+
 def test_tracker_reports_the_detected_player_center_for_mask_only():
     frame = _frame_with_player_base((188, 148))
     tracker = MinimapTracker()
@@ -208,6 +232,27 @@ def test_hud_absence_tolerates_brief_pedestal_miss(monkeypatch):
     assert state["visible"] is True and state["lost"] is False
     state = tracker.step(_frame_with_texture(texture, 0, 0))
     assert state["visible"] is True and state["hud"] is True
+
+
+def test_world_confirmed_pedestal_miss_never_triggers_hud_absence(monkeypatch):
+    """전체 검출기가 월드 HUD를 확인한 프레임에서는 받침 미검출로 숨지 않는다."""
+    clock = [100.0]
+    monkeypatch.setattr('minimap_tracker.time.monotonic', lambda: clock[0])
+    texture = _texture()
+    tracker = MinimapTracker()
+    for _ in range(4):
+        state = tracker.step(_frame_with_texture(texture, 0, 0), hud_confirmed=True)
+    assert state["visible"] is True and state["hud"] is True
+    hudless = _frame_without_pedestal(texture)
+    for _ in range(12):
+        clock[0] += 0.2
+        state = tracker.step(hudless, hud_confirmed=True)
+        assert state["visible"] is True and state["hud"] is True and state["lost"] is False
+    # 전체 검출기가 월드 HUD를 확인하지 못한 화면(메뉴)에서는 같은 받침 미검출이 숨긴다.
+    for _ in range(6):
+        clock[0] += 0.2
+        state = tracker.step(hudless, hud_confirmed=False)
+    assert state["visible"] is False and state["hud"] is False and state["lost"] is False
 
 
 def test_post_close_grace_tolerates_transition_blackout(monkeypatch):

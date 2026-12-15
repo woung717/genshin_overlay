@@ -152,10 +152,12 @@ def detect_player_center(frame_bgr, expected: dict | None = None) -> tuple[float
     if x1 - x0 < 48 or y1 - y0 < 48:
         return None
     hsv = cv2.cvtColor(frame_bgr[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
-    # 플레이어 받침은 밝은 청록/하늘색이다. 채도가 낮은 흰색(N·HUD 글자)과
-    # 어두운 지형/물은 제외한다.
-    mask = ((hsv[:, :, 0] >= 78) & (hsv[:, :, 0] <= 108)
-            & (hsv[:, :, 1] >= 24) & (hsv[:, :, 2] >= 168)).astype(np.uint8) * 255
+    # 플레이어 받침은 밝고 선명한 청록색(실측 HSV 대략 H 90~100, S 140~160,
+    # V 250+)이다. 설원/얼음 지형은 청록 계열이어도 채도가 낮고(대략 S<=95)
+    # 밝기가 230 미만이라, 예전의 넓은 마스크(H 78~108, S>=24, V>=168)처럼
+    # 지형 전체가 덩어리로 잡히지 않게 채도/밝기 하한을 높인다.
+    mask = ((hsv[:, :, 0] >= 82) & (hsv[:, :, 0] <= 106)
+            & (hsv[:, :, 1] >= 70) & (hsv[:, :, 2] >= 230)).astype(np.uint8) * 255
     if int(mask.sum()) < 120:
         return None
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
@@ -163,9 +165,16 @@ def detect_player_center(frame_bgr, expected: dict | None = None) -> tuple[float
     best = None
     min_radius = max(6.0, radius * 0.055)
     max_radius = radius * 0.22
+    max_distance = radius * 0.5
+    # 설원 지형이 넓게 붙은 거대 컴포넌트나 띠 모양 컴포넌트는 후보가 아니다.
+    max_area = math.pi * max_radius * max_radius * 1.5
+    max_extent = radius * 0.8
     for index in range(1, count):
         area = int(stats[index, cv2.CC_STAT_AREA])
-        if area < 120:
+        if area < 120 or area > max_area:
+            continue
+        if (int(stats[index, cv2.CC_STAT_WIDTH]) > max_extent
+                or int(stats[index, cv2.CC_STAT_HEIGHT]) > max_extent):
             continue
         component = (labels == index).astype(np.uint8)
         distance = cv2.distanceTransform(component, cv2.DIST_L2, 5)
@@ -177,7 +186,12 @@ def detect_player_center(frame_bgr, expected: dict | None = None) -> tuple[float
         # 얇은 테두리는 area가 내접원 넓이에 비해 너무 작다.
         if area < math.pi * peak * peak * 0.55:
             continue
-        score = peak - math.hypot(cx - ex, cy - ey) * 0.002
+        # 플레이어 받침은 공식 원 중심에서 이동 중 조금 밀려날 뿐이다. 멀리
+        # 떨어진 지형 조각은 멀수록 강하게 감점하고 탐색 반경 밖은 버린다.
+        offset = math.hypot(cx - ex, cy - ey)
+        if offset > max_distance:
+            continue
+        score = peak - offset * 0.08
         if best is None or score > best[0]:
             best = (score, cx, cy)
     if best is None:
@@ -419,13 +433,21 @@ class MinimapTracker:
             return self.state(visible=False, reason="미니맵 화면 공백 · 지도 재개방 필요")
         return self.state(visible=False, reason=reason)
 
-    def _hud_absent(self, detected) -> bool:
+    def _hud_absent(self, detected, *, hud_confirmed: bool = False) -> bool:
         """받침 검출 결과로 HUD 부재를 판정한다. 검출되면 즉시 present로 복귀한다.
 
+        월드 나침반 등 전체 검출기가 게임 HUD를 확인한 프레임(hud_confirmed)에서는
+        받침 미검출만으로 HUD 부재를 선언하지 않는다. 설원/청록 지형에서 받침
+        검출이 잠깐 실패해도 미니맵과 위치 추적이 흔들리지 않게 하기 위해서다.
         일정 시간(0.5초) 이상 연속 실패해야 숨기며, 2초 이상 실패하면 프레임 수와
         무관하게 숨긴다. 복귀 직후 유예(grace) 중에는 판정하지 않는다.
         """
         now = time.monotonic()
+        if hud_confirmed:
+            self._hud_miss_steps = 0
+            self._hud_last_hit_at = now
+            self._hud_present = True
+            return False
         if detected is not None:
             self._hud_miss_steps = 0
             self._hud_last_hit_at = now
@@ -442,7 +464,7 @@ class MinimapTracker:
             self._hud_miss_steps >= HUD_MISS_STEPS and elapsed >= HUD_MISS_SECONDS
         )
 
-    def step(self, frame_bgr) -> dict:
+    def step(self, frame_bgr, *, hud_confirmed: bool = False) -> dict:
         self._last_pedestal_hit = False
         self._last_delta = None
         self._last_flow_ok = False
@@ -475,9 +497,10 @@ class MinimapTracker:
             self.last_gray = None
             return self._blank("미니맵 화면 없음")
         # HUD 게이트: 받침이 계속 검출되지 않으면 메뉴·비게임 화면으로 보고
-        # 추적을 동결한 채 숨긴다. lost로 만들지 않으므로 HUD가 돌아오면
+        # 추적을 동결한 채 숨긴다. 전체 검출기가 월드 HUD를 확인한 프레임에서는
+        # 받침 미검출만으로 숨기지 않는다. lost로 만들지 않으므로 HUD가 돌아오면
         # 같은 누적 이동량으로 바로 이어진다.
-        if self._hud_absent(detected):
+        if self._hud_absent(detected, hud_confirmed=hud_confirmed):
             self._hud_present = False
             self.prev_gray = None
             self.prev_shape = None

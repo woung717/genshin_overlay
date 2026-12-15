@@ -32,6 +32,18 @@ export async function setWindowActivationProtection(window:Pick<BrowserWindow,'g
   }
 }
 
+/**
+ * Windows에서 전체 화면 게임이 떠 있으면 Chromium의 네이티브 창 가림 계산이
+ * 같은 디스플레이의 다른 창(항상 위 오버레이 포함)을 가려진 것으로 판단해
+ * 렌더링을 멈춘다. BrowserWindow의 자체 webContents는 강제로 표시되지만
+ * BaseWindow에 붙인 WebContentsView는 이 계산을 따르므로, HoYoLAB 지도 창이
+ * 흰 기본 배경만 남기고 그려지지 않는다. Windows에서만 이 기능을 끈다.
+ */
+export function windowsOverlayChromiumFlags(platform: NodeJS.Platform=process.platform):Array<{name:string;value:string}> {
+  if(platform!=='win32')return [];
+  return [{name:'disable-features',value:'CalculateNativeWinOcclusion'}];
+}
+
 /** Nonactivating overlay configuration, independently testable without starting Electron. */
 export function overlayWindowOptions(bounds:{x:number;y:number;width:number;height:number},preloadPath:string,platform:NodeJS.Platform=process.platform):BrowserWindowConstructorOptions {
   return {

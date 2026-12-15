@@ -28,9 +28,9 @@ import { HoYoSync, parseReusableSnapshot, type RemoteSnapshotReuse, type Hoyolab
 import { createHoyolabManagerTransport, validateManagerDetailResponse, HOYOLAB_MANAGER_NOT_READY_MESSAGE } from './hoyolab-manager';
 import { withDeadline } from './deadline';
 import { HOYOLAB_ATLAS_OFFSETS as HOYOLAB_OFFSET, focusPointFromPose, shouldFocus, pickStaleFocus, type FocusPoint, type LastFocusPoint } from './browser-focus';
-import { HOYOLAB_MAP_SETTING, HOYOLAB_MAP_FOLLOW_SETTING, HOYOLAB_MAP_BOUNDS_SETTING, HOYOLAB_MAP_OPACITY_SETTING, HOYOLAB_MAP_DEFAULT_OPACITY, HOYOLAB_MAP_DEFAULT_WIDTH, HOYOLAB_MAP_DEFAULT_HEIGHT, HOYOLAB_MAP_MAX_WIDTH, HOYOLAB_MAP_URL, HOYOLAB_MAP_PARTITION, HOYOLAB_MAP_TICK_MS, buildHoyolabPageBridgeScript, defaultHoyolabMapBounds, hoyolabMapSizeForWidth, hoyolabMapTarget, isAllowedHoyolabAuthUrl, isAllowedHoyolabUrl, nextMinimapHeading, parseHoyolabAreas, findWholeMapArea, placeHoyolabMapWindow, sanitizeHoyolabMapBounds, sanitizeHoyolabMapOpacity, shouldCenterHoyolabMap, shouldShowHoyolabMapWindow, shrinkLegacyHoyolabMapBounds, type HoyolabArea, type HoyolabMapFocusPoint, type WindowBounds } from './hoyolab-map';
+import { HOYOLAB_MAP_SETTING, HOYOLAB_MAP_FOLLOW_SETTING, HOYOLAB_MAP_BOUNDS_SETTING, HOYOLAB_MAP_OPACITY_SETTING, HOYOLAB_MAP_DEFAULT_OPACITY, HOYOLAB_MAP_DEFAULT_WIDTH, HOYOLAB_MAP_DEFAULT_HEIGHT, HOYOLAB_MAP_MAX_WIDTH, HOYOLAB_MAP_COLLAPSED_HEIGHT, HOYOLAB_MAP_COLLAPSED_WIDTH, HOYOLAB_MAP_URL, HOYOLAB_MAP_PARTITION, HOYOLAB_MAP_TICK_MS, buildHoyolabPageBridgeScript, defaultHoyolabMapBounds, hoyolabMapSizeForWidth, hoyolabMapTarget, isAllowedHoyolabAuthUrl, isAllowedHoyolabUrl, nextMinimapHeading, parseHoyolabAreas, findWholeMapArea, placeHoyolabMapWindow, sanitizeHoyolabMapBounds, sanitizeHoyolabMapOpacity, shouldCenterHoyolabMap, shouldShowHoyolabMapWindow, shrinkLegacyHoyolabMapBounds, type HoyolabArea, type HoyolabMapFocusPoint, type WindowBounds } from './hoyolab-map';
 import { HoyolabFilterSyncState, HOYOLAB_FILTER_SYNC_RETRY_MS, collectHoyolabLabelFilterChanges, sanitizeHoyolabLabelVisibilityRows, type HoyolabFilterSource, type HoyolabLabelVisibility } from './hoyolab-filter-sync';
-import { GameWindowService, isTransientWindowLoss } from './game-window';
+import { GameWindowService, isTransientWindowLoss, nextGameWindowMinimized } from './game-window';
 import { affineScale, projectMarkerDip, viewBBox } from './projection';
 import { SpatialCache } from './spatial-cache';
 import {gameHudExclusions,markerFloorVisible,markerVisible,panelExclusionFromCapture,type Exclusion,type FloorRect} from './marker-visibility';
@@ -39,7 +39,7 @@ import {MarkerZoomSizer,markerMetrics,minimapMarkerMetrics} from './marker-sizin
 import {buildField,capturePointAtlas as calibrationCapturePointAtlas,isCollectibleLabel,KIND_LABELS,pairIcons,syntheticPointId,type CalibrationField,type IconPair,type MapIconKind} from './map-calibration';
 import {CAPTURE_OVERLAY_SETTING,parseCaptureOverlayPayload} from './debug-settings';
 import {anchorFromMinimapCalibration,calibrationPlayer,centerAnchorAgrees,insideMinimapCircle,minimapCircleToDip,minimapCloseVerificationPose,minimapCorrectionAccepted,minimapCorrectionPose,minimapMarkerShift,minimapPlaceAccepted,minimapPlacePose,minimapPose,minimapScaleFromReference,minimapScaleVerified,minimapScaleKey,minimapScaleToReference,minimapStoredScale,playerFromMinimapTrack,rebaseMinimapAnchor,rescaleMinimapCircle,rescaleMinimapTrack,snapMinimapScaleFactor,type MinimapAnchor,type MinimapCircle,type MinimapPlace,type MinimapTrack} from './minimap';
-import {overlayWindowOptions,protectOverlayActivation,setWindowActivationProtection,shouldRaiseSettingsOnActivation} from './overlay-window';
+import {overlayWindowOptions,protectOverlayActivation,setWindowActivationProtection,shouldRaiseSettingsOnActivation,windowsOverlayChromiumFlags} from './overlay-window';
 import { PROTOCOL_VERSION, type EngineMessage, type EngineCommand, type GameWindowMessage, type LocationMessage, type DetectionMessage, type MinimapMessage, type MinimapCorrectionMessage, type MinimapCloseVerificationMessage, type MinimapResyncMessage, type MinimapPlaceMessage, type MinimapAnchorCommand, type MinimapPlaceStats } from './protocol';
 import { RELEASES_PAGE_URL, buildMacApplyScript, buildWindowsApplyScript, downloadReleaseAsset, fetchLatestRelease, isUpdateAvailable, macAppBundlePath, type ReleaseInfo } from './updater';
 import { DETAIL_CACHE_MAX, DETAIL_CACHE_TTL_MS, normalizeDetailContent, normalizeDetailImageUrl, type MarkerDetail, type MarkerDetailResult } from './marker-detail';
@@ -50,6 +50,9 @@ const REPO_ROOT = path.normalize(path.join(APP_ROOT, '..'));
 const userDataDir = process.env.GENSHIN_OVERLAY_USER_DATA || path.join(os.homedir(), '.genshin-overlay');
 fs.mkdirSync(userDataDir,{recursive:true});
 app.setPath('userData',userDataDir);
+// app 준비 전에 Chromium 스위치를 넣어야 한다. Windows 전체 화면 게임 위에서도
+// 공유 HoYoLAB WebContentsView가 가림 계산으로 렌더링을 멈추지 않게 한다.
+for (const flag of windowsOverlayChromiumFlags()) app.commandLine.appendSwitch(flag.name, flag.value);
 const primaryInstance = app.requestSingleInstanceLock();
 if (!primaryInstance) app.quit();
 
@@ -105,6 +108,9 @@ let hoyolabMapSizePreviewUntil = 0;
 let hoyolabMapTickBusy = false;
 let hoyolabMapDestroying = false;
 let hoyolabMapInteraction = false;
+/** 위쪽 접기 버튼으로 오버레이 셸 높이를 접었는지. 펼친 크기는 따로 보존한다. */
+let hoyolabMapCollapsed = false;
+let hoyolabMapExpandedBounds: WindowBounds | null = null;
 let hoyolabMapBridgeReady = false;
 let hoyolabMapPageReady = false;
 /** 페이지 로드 완료 시각. 로그인 SDK가 준비되기 전에 쿠키를 덮어쓰지 않기 위해 쓴다. */
@@ -141,6 +147,8 @@ let hoyolabMapAreaErrorAt = 0;
 let hoyolabMapAccount: string | null = null;
 let hoyolabMapAccountName: string | null = null;
 let hoyolabMapSessionSource: 'manager' | null = null;
+/** HoYoLAB 지도 셸/페이지 기본 배경. WebContentsView 기본 흰 배경이 드러나지 않게 맞춘다. */
+const HOYOLAB_VIEW_BACKGROUND = '#0f1216';
 /** 브라우저 탭 ↔ 앱 지도 창 마커 표시 선택 이벤트 동기화(세션 기준, 오버레이 필터와 별개). */
 const hoyolabFilterSyncState = new HoyolabFilterSyncState();
 /** 양쪽 이벤트를 순서대로 처리하는 체인(동시 적용 경합 방지). */
@@ -169,6 +177,8 @@ let gameWindowReady = false;
 /** 게임 창이 화면에 보이는가(다른 앱이 활성화돼도 캡처는 계속된다). */
 let gameWindowVisible = false;
 let gameWindowActive = false;
+/** 게임 창이 최소화된 동안에는 그 위에 붙는 HoYoLAB 오버레이 지도도 숨긴다. */
+let gameWindowMinimized = false;
 /** 최소화·숨김으로 캡처가 멈춘 동안 지도/미니맵 상태를 보존 중인가. */
 let gameWindowSuspended = false;
 /** 복귀 애니메이션의 비정상 content rect를 무시한 사실을 한 번만 기록. */
@@ -932,23 +942,34 @@ function startUpdateDownload(): { ok: boolean; error?: string } {
   return { ok: true };
 }
 
-function applyDownloadedUpdate(): { ok: boolean; error?: string } {
+async function applyDownloadedUpdate(): Promise<{ ok: boolean; error?: string }> {
   const dl = downloadedUpdate;
   if (!dl) return { ok: false, error: '먼저 업데이트를 다운로드해 주세요.' };
   const updatesDir = path.join(userDataDir, 'updates');
+  let child: ReturnType<typeof spawn> | null = null;
   try {
     fs.mkdirSync(updatesDir, { recursive: true });
     if (process.platform === 'win32') {
       const scriptPath = path.join(updatesDir, 'apply-update.ps1');
+      const logPath = path.join(updatesDir, 'apply-update.log');
       fs.writeFileSync(scriptPath, buildWindowsApplyScript({
         pid: process.pid,
         zipPath: dl.path,
         appDir: path.dirname(process.execPath),
         exeName: path.basename(process.execPath),
         stagingDir: path.join(updatesDir, 'staging'),
+        logPath,
       }), 'utf8');
-      const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath], { detached: true, stdio: 'ignore', windowsHide: true });
-      child.unref();
+      const logFd = fs.openSync(logPath, 'a');
+      try {
+        child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath], {
+          detached: true,
+          stdio: ['ignore', logFd, logFd],
+          windowsHide: true,
+        });
+      } finally {
+        fs.closeSync(logFd);
+      }
     } else if (process.platform === 'darwin') {
       if (!dl.path.toLowerCase().endsWith('.zip')) return { ok: false, error: '자동 적용은 zip 자산만 지원합니다. 다운로드 폴더의 파일을 이용해 직접 교체해 주세요.' };
       if (process.execPath.includes('/AppTranslocation/')) return { ok: false, error: 'macOS가 앱을 임시 위치에서 실행 중이라 자동 적용할 수 없습니다. 다운로드 폴더의 파일을 이용해 직접 교체해 주세요.' };
@@ -962,17 +983,32 @@ function applyDownloadedUpdate(): { ok: boolean; error?: string } {
         stagingDir: path.join(updatesDir, 'staging'),
       }), 'utf8');
       fs.chmodSync(scriptPath, 0o755);
-      const child = spawn('/bin/sh', [scriptPath], { detached: true, stdio: 'ignore' });
-      child.unref();
+      child = spawn('/bin/sh', [scriptPath], { detached: true, stdio: 'ignore' });
     } else {
       return { ok: false, error: '이 플랫폼에서는 자동 적용을 지원하지 않습니다.' };
     }
   } catch (error) {
     return { ok: false, error: `적용 준비 실패: ${error instanceof Error ? error.message : String(error)}` };
   }
+  const spawnError = await new Promise<Error | null>((resolve) => {
+    let settled = false;
+    const finish = (error: Error | null): void => {
+      if (settled) return;
+      settled = true;
+      resolve(error);
+    };
+    child!.once('error', (error) => finish(error));
+    child!.once('spawn', () => finish(null));
+    setTimeout(() => finish(null), 2000);
+  });
+  if (spawnError) {
+    log(db, 'error', 'update', `업데이트 적용 스크립트 실행 실패: ${String(spawnError)}`);
+    return { ok: false, error: `업데이트 적용 스크립트를 실행하지 못했습니다: ${spawnError.message}` };
+  }
+  child.unref();
   log(db, 'info', 'update', `업데이트 적용 시작 (${dl.info.tag}) — 앱을 종료합니다.`);
   // 스크립트가 프로세스 종료를 기다리므로, IPC 응답이 나간 뒤 종료한다.
-  setTimeout(() => exitApp(0), 300);
+  setTimeout(() => exitApp(0), 500);
   return { ok: true };
 }
 
@@ -1039,6 +1075,7 @@ function launchEngineProcess(): void {
       gameWindowReady = false;
       gameWindowVisible = false;
       gameWindowActive = false;
+      gameWindowMinimized = false;
       hideOverlay();
       clearLocation('엔진 종료');
       resetMinimapState();
@@ -1123,6 +1160,7 @@ function onEngineMessage(msg: EngineMessage): void {
       gameWindowReady = false;
       gameWindowVisible = false;
       gameWindowActive = false;
+      gameWindowMinimized = false;
       hideOverlay();
       clearLocation(engineDetail);
       resetMinimapState();
@@ -2190,6 +2228,20 @@ function handleLocation(msg: LocationMessage): void {
 
 function handleGameWindow(msg: GameWindowMessage): void {
   captureTelemetry.window = {active:msg.active,visible:msg.visible,minimized:msg.minimized,reason:msg.reason};
+  // 최소화 상태가 바뀌면 HoYoLAB 오버레이 지도도 즉시 숨기거나 다시 표시한다.
+  // (아래 조기 반환 경로에서도 반영되도록 다른 상태 갱신보다 먼저 처리한다.)
+  const wasGameMinimized = gameWindowMinimized;
+  gameWindowMinimized = nextGameWindowMinimized(msg, {
+    previous: gameWindowMinimized,
+    processAlive: selectedGameProcessAlive(),
+  });
+  if (gameWindowMinimized !== wasGameMinimized) {
+    log(db, 'info', 'hoyolab-map', gameWindowMinimized
+      ? '게임 창 최소화 · HoYoLAB 지도 창 숨김'
+      : '게임 창 복귀 · HoYoLAB 지도 표시 규칙 재적용');
+    syncHoyolabMapVisibility();
+    broadcastHoyolabMapState(true);
+  }
   const geo = windowGeometry(msg, rect => process.platform === 'win32' ? screen.screenToDipRect(null, rect) : rect);
   // 최소화 복귀 애니메이션 중에는 macOS가 실제 창 크기가 아닌 111×155 같은
   // 축소된 content rect를 보고한다. 이 프레임을 적용하면 gameScale이 16배로
@@ -2886,6 +2938,32 @@ function applyHoyolabMapOpacity(win: BaseWindow, opacity = hoyolabMapOpacity()):
   }
 }
 
+/** 페이지의 접기/펼치기 버튼 상태(아이콘/표시 여부)를 공유 preload를 통해 갱신한다. */
+function sendHoyolabCollapseState(): void {
+  const wc = hoyolabWebContents();
+  if (!wc || wc.isDestroyed() || wc.isLoading()) return;
+  try {
+    wc.send('hoyolab_map:collapse_state', {
+      type: 'collapse_state',
+      collapsed: hoyolabMapCollapsed,
+      hidden: hoyolabManagerMode,
+    });
+  } catch { /* page may be navigating */ }
+}
+
+/** 접힌 오버레이 셸은 투명하게 두어 페이지 내용 없이 맨 위 버튼만 보이게 한다. */
+function applyHoyolabCollapseVisuals(): void {
+  const hidePage = hoyolabMapCollapsed && !hoyolabManagerMode;
+  const view = hoyolabView;
+  if (view && !view.webContents.isDestroyed()) {
+    try { view.setBackgroundColor(hidePage ? '#00000000' : HOYOLAB_VIEW_BACKGROUND); } catch { /* ignore */ }
+  }
+  const win = hoyolabMapWin;
+  if (win && !win.isDestroyed()) {
+    try { win.setBackgroundColor(hidePage ? '#00000000' : HOYOLAB_VIEW_BACKGROUND); } catch { /* ignore */ }
+  }
+}
+
 /** 게임 UI(큰 지도/미니맵) 기준으로 지도 창의 화면 위치를 계산한다. */
 function hoyolabWindowInteractive(): boolean {
   return hoyolabMapInteraction || hoyolabManagerMode;
@@ -2906,12 +2984,28 @@ function hoyolabMapFollowTarget(): WindowBounds | null {
   try {
     workArea = screen.getDisplayMatching({ x: gameContent.x, y: gameContent.y, width: gameContent.width, height: gameContent.height }).workArea;
   } catch { /* ignore */ }
-  return placeHoyolabMapWindow({
+  const collapsed = hoyolabMapCollapsed && hoyolabMapExpandedBounds;
+  const expanded = collapsed ? hoyolabMapExpandedBounds! : current;
+  const placed = placeHoyolabMapWindow({
     game: gameContent,
     mapOpen,
-    size: { width: current.width, height: current.height },
+    // 접힌 동안에도 펼친 창 크기를 기준으로 위치를 계산해 위쪽 가장자리를
+    // 유지한다. 셸 높이만 접힌 높이로 바꾼다.
+    size: { width: expanded.width, height: expanded.height },
     workArea,
   });
+  if (!placed) return null;
+  return collapsed
+    ? {
+      x: placed.x,
+      // 접힌 동안에도 셸을 펼친 창의 왼쪽 가장자리 세로 중앙에 둔다.
+      // 버튼은 셸 안 같은 자리(왼쪽 위)에 그려져 화면상 위치가 변하지 않는다.
+      // 폭은 버튼 폭만 남겨 버튼 오른쪽 영역 클릭은 게임 창으로 통과시킨다.
+      y: Math.round(placed.y + (expanded.height - HOYOLAB_MAP_COLLAPSED_HEIGHT) / 2),
+      width: HOYOLAB_MAP_COLLAPSED_WIDTH,
+      height: HOYOLAB_MAP_COLLAPSED_HEIGHT,
+    }
+    : placed;
 }
 
 /** 게임 창 이동/지도 개폐/미니맵 위치 변화에 지도 창을 맞춘다. */
@@ -2927,8 +3021,15 @@ function applyHoyolabMapFollow(force = false): void {
     && Math.abs(target.width - current.width) <= 1
     && Math.abs(target.height - current.height) <= 1;
   if (!force && unchanged) return;
+  if (hoyolabMapCollapsed && hoyolabMapExpandedBounds) {
+    // 접힌 셸은 펼친 창의 세로 중앙에 놓이므로, 펼친 창의 위쪽 좌표를
+    // 되돌려 보존한다(접힘/펼침 사이 버튼 화면 위치 유지).
+    const offset = Math.round((hoyolabMapExpandedBounds.height - HOYOLAB_MAP_COLLAPSED_HEIGHT) / 2);
+    hoyolabMapExpandedBounds = { ...hoyolabMapExpandedBounds, x: target.x, y: target.y - offset };
+  }
   try {
     win.setBounds(target, false);
+    if (hoyolabMapCollapsed) syncHoyolabViewBounds();
   } catch (error) {
     log(db, 'warn', 'hoyolab-map', `지도 창 위치 이동 실패: ${String(error)}`);
   }
@@ -2959,6 +3060,11 @@ function showHoyolabMapSizePreview(durationMs = 2200): void {
     broadcastHoyolabMapState(true);
     return;
   }
+  // 게임이 최소화된 동안에는 크기 미리보기로도 오버레이 지도를 띄우지 않는다.
+  if (gameWindowMinimized) {
+    broadcastHoyolabMapState(true);
+    return;
+  }
   const holdMs = Math.max(0, durationMs);
   hoyolabMapSizePreviewUntil = Date.now() + holdMs;
   if (hoyolabMapSizePreviewTimer) clearTimeout(hoyolabMapSizePreviewTimer);
@@ -2985,6 +3091,7 @@ function syncHoyolabMapVisibility(): void {
     explicitOpen: hoyolabMapExplicitlyOpen,
     mapOpen,
     preview: false,
+    gameMinimized: gameWindowMinimized,
   });
   const overlayShouldShow = shouldShowHoyolabMapWindow({
     enabled: hoyolabMapEnabled(),
@@ -2992,6 +3099,7 @@ function syncHoyolabMapVisibility(): void {
     explicitOpen: hoyolabMapExplicitlyOpen,
     mapOpen,
     preview,
+    gameMinimized: gameWindowMinimized,
   });
   // 같은 페이지를 관리용 일반 창에 붙인 동안에는 오버레이 셸을 숨긴다.
   const shouldShow = !hoyolabManagerMode && overlayShouldShow;
@@ -3209,12 +3317,15 @@ function ensureHoyolabManagerShell(): BaseWindow | null {
     show: false,
     frame: true,
     title: 'HoYoLAB 관리',
-    backgroundColor: '#0f1216',
+    backgroundColor: HOYOLAB_VIEW_BACKGROUND,
     autoHideMenuBar: true,
   });
   hoyolabManagerShell = shell;
   shell.on('resize', () => { if (hoyolabViewShell === shell) syncHoyolabViewBounds(); });
-  shell.on('show', () => broadcastHoyolabMapState(true));
+  shell.on('show', () => {
+    if (hoyolabViewShell === shell) syncHoyolabViewBounds();
+    broadcastHoyolabMapState(true);
+  });
   shell.on('hide', () => broadcastHoyolabMapState(true));
   shell.on('close', (event) => {
     if (shuttingDown || hoyolabMapDestroying) return;
@@ -3259,6 +3370,7 @@ function exitHoyolabManagerMode(logChange = false): void {
   // 같은 페이지를 오버레이 셸로 되돌린다. 오버레이 표시 규칙에 따라 보이거나 숨는다.
   const overlay = hoyolabMapWin;
   if (overlay && !overlay.isDestroyed()) attachHoyolabViewToShell(overlay);
+  sendHoyolabCollapseState();
   syncHoyolabMapVisibility();
   if (logChange) log(db, 'info', 'hoyolab-manager', 'HoYoLAB 관리 모드 종료(공유 페이지 유지)');
   broadcastHoyolabMapState(true);
@@ -3283,6 +3395,7 @@ function openHoyolabManagerWindow(focus = true): { ok: boolean; open?: boolean; 
   }
   if (hoyolabMapWin && !hoyolabMapWin.isDestroyed() && hoyolabMapWin.isVisible()) hoyolabMapWin.hide();
   attachHoyolabViewToShell(shell);
+  sendHoyolabCollapseState();
   syncHoyolabMapVisibility();
   if (focus) {
     try {
@@ -3375,10 +3488,14 @@ function hoyolabMapStatePayload(): Record<string, unknown> {
   if (hoyolabMapOpen()) {
     try { bounds = hoyolabMapWin!.getBounds(); } catch { bounds = savedBounds; }
   }
+  if (hoyolabMapCollapsed && hoyolabMapExpandedBounds) {
+    bounds = { ...hoyolabMapExpandedBounds };
+  }
   return {
     enabled: hoyolabMapEnabled(),
     open: hoyolabMapOpen(),
     visible: hoyolabMapVisible(),
+    collapsed: hoyolabMapCollapsed,
     follow: hoyolabMapFollowGame(),
     manager_open: hoyolabManagerOpen(),
     manager_visible: hoyolabManagerVisible(),
@@ -3407,7 +3524,7 @@ function broadcastHoyolabMapState(force = false): void {
   if (shuttingDown) return;
   const payload = hoyolabMapStatePayload();
   const signature = JSON.stringify([
-    payload.enabled, payload.open, payload.visible, payload.follow,
+    payload.enabled, payload.open, payload.visible, payload.collapsed, payload.follow,
     payload.manager_open, payload.manager_visible, payload.manager_ready, payload.manager_loading,
     payload.opacity,
     payload.account, payload.account_name, payload.session_source, payload.page_ready,
@@ -3492,6 +3609,7 @@ async function setHoyolabMapInteraction(enabled: boolean): Promise<{ ok: boolean
   const win = hoyolabMapWin;
   if (!win || win.isDestroyed()) return Promise.resolve({ ok: false, interaction: hoyolabMapInteraction, error: 'HoYoLAB 지도 창이 열려 있지 않습니다.' });
   if (next && mapOpen && !hoyolabManagerMode) return Promise.resolve({ ok: false, interaction: hoyolabMapInteraction, error: '게임 지도 화면에서는 지도 창을 숨깁니다. 지도를 닫은 뒤 다시 시도해 주세요.' });
+  if (next && gameWindowMinimized && !hoyolabManagerMode) return Promise.resolve({ ok: false, interaction: hoyolabMapInteraction, error: '게임 창이 최소화되어 지도 창을 표시하지 않습니다.' });
   if (next === hoyolabMapInteraction) {
     if (next) {
       if (hoyolabMapInteractionTimer) clearTimeout(hoyolabMapInteractionTimer);
@@ -3537,11 +3655,108 @@ async function setHoyolabMapInteraction(enabled: boolean): Promise<{ ok: boolean
   return { ok: true, interaction: next };
 }
 
+/**
+ * 오버레이 지도 셸을 위쪽 가장자리 기준으로 접거나 펼친다.
+ * 셸 높이만 HOYOLAB_MAP_COLLAPSED_HEIGHT로 줄이고 페이지 뷰는 펼친 크기를
+ * 유지해 접힘/펼침 때 페이지 레이아웃과 지도 중심이 재계산되지 않게 한다.
+ */
+function setHoyolabMapCollapsed(next: boolean, logChange = true): { ok: boolean; collapsed: boolean; error?: string } {
+  const win = hoyolabMapWin;
+  if (!win || win.isDestroyed()) {
+    return { ok: false, collapsed: hoyolabMapCollapsed, error: 'HoYoLAB 지도 창이 열려 있지 않습니다.' };
+  }
+  if (hoyolabManagerMode) {
+    sendHoyolabCollapseState();
+    return { ok: false, collapsed: false, error: '관리 창에서는 지도 창을 접을 수 없습니다.' };
+  }
+  const want = next === true;
+  if (want === hoyolabMapCollapsed) {
+    applyHoyolabCollapseVisuals();
+    sendHoyolabCollapseState();
+    return { ok: true, collapsed: hoyolabMapCollapsed };
+  }
+  if (want) {
+    let current: WindowBounds;
+    try { current = win.getBounds(); } catch (error) {
+      return { ok: false, collapsed: hoyolabMapCollapsed, error: String(error) };
+    }
+    if (![current.x, current.y, current.width, current.height].every((v) => Number.isFinite(v))) {
+      return { ok: false, collapsed: hoyolabMapCollapsed, error: '지도 창 크기를 읽지 못했습니다.' };
+    }
+    const expanded: WindowBounds = {
+      x: Math.round(current.x),
+      y: Math.round(current.y),
+      width: Math.round(current.width),
+      height: Math.round(current.height),
+    };
+    if (hoyolabMapBoundsTimer) {
+      clearTimeout(hoyolabMapBoundsTimer);
+      hoyolabMapBoundsTimer = undefined;
+    }
+    hoyolabMapExpandedBounds = expanded;
+    hoyolabMapCollapsed = true;
+    try {
+      applyHoyolabCollapseVisuals();
+      sendHoyolabCollapseState();
+      // BaseWindow 최소 크기(320×240)가 접힌 셸을 막지 않도록 낮춘다.
+      // 셸을 펼친 창의 왼쪽 가장자리 세로 중앙에 두어 버튼 위치가 그대로 유지되고,
+      // 폭은 버튼 폭만 남겨 오른쪽 게임 영역 클릭이 막히지 않게 한다.
+      win.setMinimumSize(HOYOLAB_MAP_COLLAPSED_WIDTH, HOYOLAB_MAP_COLLAPSED_HEIGHT);
+      win.setBounds({
+        x: expanded.x,
+        y: expanded.y + Math.round((expanded.height - HOYOLAB_MAP_COLLAPSED_HEIGHT) / 2),
+        width: HOYOLAB_MAP_COLLAPSED_WIDTH,
+        height: HOYOLAB_MAP_COLLAPSED_HEIGHT,
+      }, false);
+    } catch (error) {
+      hoyolabMapCollapsed = false;
+      hoyolabMapExpandedBounds = null;
+      applyHoyolabCollapseVisuals();
+      try {
+        win.setMinimumSize(320, 240);
+        win.setBounds(expanded, false);
+      } catch { /* window may be closing */ }
+      sendHoyolabCollapseState();
+      return { ok: false, collapsed: false, error: String(error) };
+    }
+    syncHoyolabViewBounds();
+  } else {
+    let target = hoyolabMapExpandedBounds;
+    if (!target) {
+      try {
+        const current = win.getBounds();
+        target = { x: current.x, y: current.y, width: current.width, height: Math.max(240, current.height) };
+      } catch (error) {
+        return { ok: false, collapsed: true, error: String(error) };
+      }
+    }
+    hoyolabMapCollapsed = false;
+    hoyolabMapExpandedBounds = null;
+    applyHoyolabCollapseVisuals();
+    try {
+      win.setMinimumSize(320, 240);
+      win.setBounds(target, false);
+    } catch (error) {
+      log(db, 'warn', 'hoyolab-map', `지도 창 펼치기 실패: ${String(error)}`);
+    }
+    syncHoyolabViewBounds();
+    sendHoyolabCollapseState();
+    if (!mapOpen) applyHoyolabMapFollow();
+  }
+  sendHoyolabCollapseState();
+  broadcastHoyolabMapState(true);
+  if (logChange) log(db, 'info', 'hoyolab-map', `지도 창 ${hoyolabMapCollapsed ? '접힘' : '펼침'}`);
+  return { ok: true, collapsed: hoyolabMapCollapsed };
+}
+
 function saveHoyolabMapBounds(): void {
   const win = hoyolabMapWin;
   if (!win || win.isDestroyed() || shuttingDown) return;
   try {
-    const b = win.getBounds();
+    // 접힌 동안에는 셸 높이가 아닌 펼친 크기를 저장해 다음 실행/펼치기에서 복원한다.
+    const b = (hoyolabMapCollapsed && hoyolabMapExpandedBounds)
+      ? { ...hoyolabMapExpandedBounds }
+      : win.getBounds();
     if ([b.x, b.y, b.width, b.height].every((v) => Number.isFinite(v))) {
       persist.setSetting(HOYOLAB_MAP_BOUNDS_SETTING, { x: b.x, y: b.y, width: b.width, height: b.height });
     }
@@ -3549,6 +3764,8 @@ function saveHoyolabMapBounds(): void {
 }
 
 function scheduleHoyolabMapBoundsSave(): void {
+  // 접힘/펼침으로 발생한 셸 resize/move는 저장 대상이 아니다.
+  if (hoyolabMapCollapsed) return;
   if (hoyolabMapBoundsTimer) clearTimeout(hoyolabMapBoundsTimer);
   hoyolabMapBoundsTimer = setTimeout(() => {
     hoyolabMapBoundsTimer = undefined;
@@ -3576,6 +3793,8 @@ function resizeHoyolabMapToWidth(requestedWidth: number): {
 } {
   const win = hoyolabMapWin;
   if (!win || win.isDestroyed()) return { ok: false, error: 'HoYoLAB 지도 창이 열려 있지 않습니다.' };
+  // 크기 조절은 펼친 상태를 기준으로 적용한다(접힌 셸 높이를 저장하지 않는다).
+  if (hoyolabMapCollapsed) setHoyolabMapCollapsed(false, false);
   let current: WindowBounds;
   try { current = win.getBounds(); } catch (error) { return { ok: false, error: String(error) }; }
   let workArea: WindowBounds | null = null;
@@ -3616,6 +3835,17 @@ function syncHoyolabViewBounds(): void {
   if (!view || !shell || view.webContents.isDestroyed() || shell.isDestroyed()) return;
   try {
     const bounds = shell.getContentBounds();
+    if (shell === hoyolabMapWin && hoyolabMapCollapsed && hoyolabMapExpandedBounds) {
+      // 접힌 동안에도 페이지 뷰는 펼친 크기를 유지한다. 그러지 않으면 페이지가
+      // 38px 높이로 재레이아웃되어 지도/버튼/팝업 위치가 흔들린다.
+      view.setBounds({
+        x: 0,
+        y: 0,
+        width: hoyolabMapExpandedBounds.width,
+        height: hoyolabMapExpandedBounds.height,
+      });
+      return;
+    }
     if (bounds.width > 0 && bounds.height > 0) {
       view.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height });
     }
@@ -3628,6 +3858,7 @@ function attachHoyolabViewToShell(shell: BaseWindow): void {
   if (!view || view.webContents.isDestroyed() || shell.isDestroyed()) return;
   const previous = hoyolabViewShell;
   if (previous === shell) {
+    applyHoyolabCollapseVisuals();
     syncHoyolabViewBounds();
     return;
   }
@@ -3636,6 +3867,7 @@ function attachHoyolabViewToShell(shell: BaseWindow): void {
   }
   try { shell.contentView.addChildView(view); } catch { /* already attached */ }
   hoyolabViewShell = shell;
+  applyHoyolabCollapseVisuals();
   syncHoyolabViewBounds();
 }
 
@@ -3653,6 +3885,9 @@ function createHoyolabPageView(): WebContentsView | null {
       preload: path.join(APP_ROOT, 'dist', 'main', 'hoyolab-map-preload.js'),
     },
   });
+  // WebContentsView의 기본 배경은 흰색이다. 첫 프레임이 그려지기 전이나
+  // 표시 전환 중에 흰 화면이 드러나지 않도록 셸과 같은 어두운 색으로 둔다.
+  view.setBackgroundColor(HOYOLAB_VIEW_BACKGROUND);
   hoyolabView = view;
   const wc = view.webContents;
   hoyolabManagerReady = false;
@@ -3758,8 +3993,11 @@ function createHoyolabMapWindow(): BaseWindow | null {
     minHeight: 240,
     show: false,
     frame: false,
+    // 접힌 동안 셸을 완전히 투명하게 만들어 맨 위 접기/펼치기 버튼만 남긴다.
+    transparent: true,
+    hasShadow: false,
     title: 'HoYoLAB 지도',
-    backgroundColor: '#0f1216',
+    backgroundColor: HOYOLAB_VIEW_BACKGROUND,
     autoHideMenuBar: true,
     alwaysOnTop: true,
     skipTaskbar: true,
@@ -3786,6 +4024,8 @@ function createHoyolabMapWindow(): BaseWindow | null {
   clearHoyolabMapSizePreview();
   hoyolabMapRetryAt = 0;
   hoyolabMapInteraction = false;
+  hoyolabMapCollapsed = false;
+  hoyolabMapExpandedBounds = null;
 
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setContentProtection(!captureOverlayEnabled());
@@ -3794,12 +4034,23 @@ function createHoyolabMapWindow(): BaseWindow | null {
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     win.setHiddenInMissionControl(true);
   }
-  win.on('move', scheduleHoyolabMapBoundsSave);
-  win.on('resize', () => {
-    if (hoyolabViewShell === win) syncHoyolabViewBounds();
+  win.on('move', () => {
+    if (hoyolabMapCollapsed) return;
     scheduleHoyolabMapBoundsSave();
   });
-  win.on('show', () => { applyHoyolabMapOpacity(win); broadcastHoyolabMapState(true); pushMarkers(); });
+  win.on('resize', () => {
+    if (hoyolabViewShell === win) syncHoyolabViewBounds();
+    if (hoyolabMapCollapsed) return;
+    scheduleHoyolabMapBoundsSave();
+  });
+  win.on('show', () => {
+    applyHoyolabMapOpacity(win);
+    applyHoyolabCollapseVisuals();
+    if (hoyolabViewShell === win) syncHoyolabViewBounds();
+    sendHoyolabCollapseState();
+    broadcastHoyolabMapState(true);
+    pushMarkers();
+  });
   win.on('hide', () => { broadcastHoyolabMapState(true); pushMarkers(); });
   win.on('close', (event) => {
     if (shuttingDown || hoyolabMapDestroying) return;
@@ -3830,6 +4081,9 @@ function createHoyolabMapWindow(): BaseWindow | null {
     stopHoyolabMapInteraction();
     notifyEngineMinimapSelfCheck(false);
     clearHoyolabMapSizePreview();
+    hoyolabMapCollapsed = false;
+    hoyolabMapExpandedBounds = null;
+    applyHoyolabCollapseVisuals();
     hoyolabMapBridgeReady = false;
     hoyolabMapPageReady = false;
     hoyolabMapMarkerHidden = false;
@@ -3848,6 +4102,7 @@ function createHoyolabMapWindow(): BaseWindow | null {
 
   const view = createHoyolabPageView();
   if (view) attachHoyolabViewToShell(win);
+  applyHoyolabCollapseVisuals();
   applyOverlayContentProtection();
   void setWindowActivationProtection(win, path.join(APP_ROOT, 'native'), true).then((result) => {
     if (!result.ok) log(db, 'warn', 'hoyolab-map', `지도 창 활성화 보호 실패(클릭 시 앱이 활성화될 수 있음): ${result.error ?? ''}`);
@@ -3858,6 +4113,7 @@ function createHoyolabMapWindow(): BaseWindow | null {
     explicitOpen: hoyolabMapExplicitlyOpen,
     mapOpen,
     preview: false,
+    gameMinimized: gameWindowMinimized,
   })) win.showInactive();
   applyHoyolabMapFollow(true);
   log(db, 'info', 'hoyolab-map', `HoYoLAB 지도 창 열기 bounds=${bounds.x},${bounds.y},${bounds.width}x${bounds.height} opacity=${Math.round(hoyolabMapOpacity() * 100)}% frame=none (overlay shell + shared page)`);
@@ -3888,6 +4144,9 @@ function destroyHoyolabMapWindow(reason: string, disableSetting = false): void {
   stopHoyolabMapInteraction();
   notifyEngineMinimapSelfCheck(false);
   clearHoyolabMapSizePreview();
+  hoyolabMapCollapsed = false;
+  hoyolabMapExpandedBounds = null;
+  applyHoyolabCollapseVisuals();
   try { win.destroy(); } catch { /* already gone */ }
   hoyolabMapDestroying = false;
   if (disableSetting) {
@@ -3976,11 +4235,12 @@ async function ensureHoyolabPageBridge(): Promise<boolean> {
   if (!wc) return false;
   if (hoyolabMapBridgeReady) return true;
   const installed = await wc.executeJavaScript(
-    `Boolean(window.__genshinOverlayHoyolab && window.__genshinOverlayHoyolab.version === 11)`,
+    `Boolean(window.__genshinOverlayHoyolab && window.__genshinOverlayHoyolab.version === 21)`,
     true,
   );
   if (!installed) await wc.executeJavaScript(buildHoyolabPageBridgeScript(), true);
   hoyolabMapBridgeReady = true;
+  sendHoyolabCollapseState();
   return true;
 }
 
@@ -4621,6 +4881,7 @@ function resetHoyolabMapBounds(): { ok: boolean; bounds: WindowBounds } {
   const fallback = defaultHoyolabMapBounds(screen.getPrimaryDisplay().workArea);
   const win = hoyolabMapWin;
   if (win && !win.isDestroyed()) {
+    if (hoyolabMapCollapsed) setHoyolabMapCollapsed(false, false);
     try { win.setBounds(fallback); } catch { /* ignore */ }
     if (!mapOpen) applyHoyolabMapFollow(true);
   }
@@ -5626,6 +5887,7 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     engineState='idle'; engineDetail='창 선택 확인 중';
     selectionState = 'pending';
     startRequested=false;
+    gameWindowMinimized = false;
     syncHoyolabMapVisibility();
     captureTelemetry.window = null;
     captureTelemetry.lastFrameAt=0;
@@ -5701,6 +5963,7 @@ const ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebCont
     gameWindowReady = fixtureMode;
     gameWindowVisible = false;
     gameWindowActive = false;
+    gameWindowMinimized = false;
     mapOpen = false;
     hideOverlay();
     clearLocation('캡처 중지');
@@ -6504,6 +6767,18 @@ for (const [ch, fn] of Object.entries(ipcHandlerMap)) {
 // HoYoLAB 지도 페이지의 우클릭 마커 히트만 수용한다(전용 preload → main).
 ipcMain.on('hoyolab_map:marker_input', (event, payload) => {
   try { handleHoyolabMapMarkerInput(payload, event.sender); } catch (error) { log(db, 'warn', 'hoyolab-map', `마커 입력 처리 실패: ${String(error)}`); }
+});
+
+// HoYoLAB 지도 창 페이지 위쪽 접기/펼치기 버튼(전용 preload → main).
+ipcMain.on('hoyolab_map:collapse_toggle', (event) => {
+  try {
+    const wc = hoyolabWebContents();
+    if (!wc || event.sender !== wc) return;
+    if (hoyolabManagerMode) return;
+    setHoyolabMapCollapsed(!hoyolabMapCollapsed);
+  } catch (error) {
+    log(db, 'warn', 'hoyolab-map', `지도 창 접기/펼치기 실패: ${String(error)}`);
+  }
 });
 
 // HoYoLAB 관리 창/지도 창의 사이트 핀/언핀 변경(전용 preload → main).

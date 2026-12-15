@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTransientWindowLoss } from '../electron/game-window';
+import { isTransientWindowLoss, nextGameWindowMinimized } from '../electron/game-window';
 
 describe('game window loss classification', () => {
   it('treats minimize/hidden/inactive as a transient capture gap', () => {
@@ -19,5 +19,26 @@ describe('game window loss classification', () => {
     expect(isTransientWindowLoss({ minimized: false, reason: 'window_lost' }, { suspended: true, processAlive: false })).toBe(false);
     expect(isTransientWindowLoss({ minimized: true, reason: null }, { suspended: true, processAlive: false })).toBe(false);
     expect(isTransientWindowLoss({ minimized: false, reason: 'capture_failed' }, { suspended: false, processAlive: true })).toBe(false);
+  });
+});
+
+describe('HoYoLAB 오버레이 지도를 숨기는 게임 최소화 판정', () => {
+  it('최소화 보고를 유지하고 창이 다시 보이면 해제한다', () => {
+    expect(nextGameWindowMinimized({ minimized: true, visible: false }, { previous: false, processAlive: true })).toBe(true);
+    expect(nextGameWindowMinimized({ minimized: false, visible: true, reason: null }, { previous: true, processAlive: true })).toBe(false);
+    expect(nextGameWindowMinimized({ minimized: false, visible: true, reason: 'inactive' }, { previous: true, processAlive: true })).toBe(false);
+  });
+
+  it('macOS가 최소화 창을 목록에서 제거해 window_lost로 보고해도 유지한다', () => {
+    expect(nextGameWindowMinimized({ minimized: false, visible: false, reason: 'window_lost' }, { previous: true, processAlive: true })).toBe(true);
+    // 앱이 최소화된 뒤에 시작해도 프로세스가 살아 있으면 오버레이 지도를 띄우지 않는다.
+    expect(nextGameWindowMinimized({ minimized: false, visible: false, reason: 'window_lost' }, { previous: false, processAlive: true })).toBe(true);
+    expect(nextGameWindowMinimized({ minimized: false, visible: false, reason: 'window_lost' }, { previous: false, processAlive: false })).toBe(false);
+  });
+
+  it('다른 앱이 게임을 가린 not_visible/inactive만으로는 숨기지 않는다', () => {
+    expect(nextGameWindowMinimized({ minimized: false, visible: false, reason: 'not_visible' }, { previous: false, processAlive: true })).toBe(false);
+    expect(nextGameWindowMinimized({ minimized: false, visible: false, reason: 'inactive' }, { previous: false, processAlive: true })).toBe(false);
+    expect(nextGameWindowMinimized({ minimized: true, visible: false, reason: 'inactive' }, { previous: false, processAlive: true })).toBe(true);
   });
 });

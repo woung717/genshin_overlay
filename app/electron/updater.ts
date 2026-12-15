@@ -248,32 +248,78 @@ export async function downloadReleaseAsset(opts: {
 
 // ─── 적용 스크립트 생성 (다운로드한 zip을 앱 폴더/번들에 덮어쓰고 재실행) ─────────
 
-/** PowerShell: 앱 프로세스가 끝날 때까지 기다린 뒤 zip을 앱 폴더에 덮어쓰고 다시 실행한다. */
+/**
+ * PowerShell: 앱 프로세스가 끝날 때까지 기다린 뒤 zip을 앱 폴더에 덮어쓰고 다시 실행한다.
+ * 종료 직후 남아 있는 Electron 보조 프로세스/엔진이 파일을 잠그면 복사가 실패하므로
+ * 앱 폴더에서 실행 중인 프로세스가 모두 끝날 때까지 기다리고, 교체를 재시도하며,
+ * 실패 시 로그를 남기고 기존 실행 파일을 다시 띄운다.
+ */
 export function buildWindowsApplyScript(opts: {
   pid: number;
   zipPath: string;
   appDir: string;
   exeName: string;
   stagingDir: string;
+  logPath?: string;
 }): string {
   const q = (s: string): string => `'${s.replace(/'/g, "''")}'`;
+  const logPath = opts.logPath ?? `${opts.stagingDir}.log`;
   return [
     `$ErrorActionPreference = 'Stop'`,
     `$pidToWait = ${Math.trunc(opts.pid)}`,
-    `while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }`,
     `$staging = ${q(opts.stagingDir)}`,
     `$appDir = ${q(opts.appDir)}`,
     `$exe = ${q(opts.exeName)}`,
-    `if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }`,
-    `Expand-Archive -LiteralPath ${q(opts.zipPath)} -DestinationPath $staging -Force`,
-    `$src = $staging`,
-    `if (-not (Test-Path (Join-Path $src $exe))) {`,
-    `  $inner = @(Get-ChildItem $src -Directory)`,
-    `  if ($inner.Count -eq 1) { $src = $inner[0].FullName }`,
+    `$targetExe = Join-Path $appDir $exe`,
+    `$zipPath = ${q(opts.zipPath)}`,
+    `$logPath = ${q(logPath)}`,
+    `function Write-UpdateLog([string]$message) { try { Add-Content -LiteralPath $logPath -Value ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $message) -Encoding UTF8 } catch {} }`,
+    `Write-UpdateLog "waiting for pid $pidToWait"`,
+    `while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 300 }`,
+    `$sep = [IO.Path]::DirectorySeparatorChar`,
+    `$appPrefix = $appDir.TrimEnd([char[]]@($sep)) + $sep`,
+    `$deadline = (Get-Date).AddSeconds(20)`,
+    `while ((Get-Date) -lt $deadline) {`,
+    `  $alive = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { try { $p = $_.Path; $p -and $p.StartsWith($appPrefix, [System.StringComparison]::OrdinalIgnoreCase) } catch { $false } })`,
+    `  if ($alive.Count -eq 0) { break }`,
+    `  Start-Sleep -Milliseconds 300`,
     `}`,
-    `Copy-Item -Path (Join-Path $src '*') -Destination $appDir -Recurse -Force`,
-    `Start-Process (Join-Path $appDir $exe)`,
-    `Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue`,
+    `Start-Sleep -Milliseconds 500`,
+    `try {`,
+    `  if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }`,
+    `  New-Item -ItemType Directory -Path $staging -Force | Out-Null`,
+    `  Expand-Archive -LiteralPath $zipPath -DestinationPath $staging -Force`,
+    `  $src = $staging`,
+    `  if (-not (Test-Path (Join-Path $src $exe))) {`,
+    `    $inner = @(Get-ChildItem $src -Directory)`,
+    `    if ($inner.Count -eq 1) { $src = $inner[0].FullName }`,
+    `  }`,
+    `  if (-not (Test-Path (Join-Path $src $exe))) { throw "new executable not found in archive" }`,
+    `  $copied = $false`,
+    `  for ($attempt = 1; $attempt -le 20 -and -not $copied; $attempt++) {`,
+    `    try {`,
+    `      Copy-Item -Path (Join-Path $src '*') -Destination $appDir -Recurse -Force -ErrorAction Stop`,
+    `      $copied = $true`,
+    `    } catch {`,
+    `      Write-UpdateLog "copy attempt $attempt failed: $($_.Exception.Message)"`,
+    `      Start-Sleep -Milliseconds 500`,
+    `    }`,
+    `  }`,
+    `  if (-not $copied) { throw "could not replace app files" }`,
+    `  $launched = Start-Process -FilePath $targetExe -WorkingDirectory $appDir -PassThru`,
+    `  Start-Sleep -Milliseconds 1500`,
+    `  if ($launched.HasExited) {`,
+    `    Write-UpdateLog "relaunch exited early code=$($launched.ExitCode); retrying"`,
+    `    Start-Process -FilePath $targetExe -WorkingDirectory $appDir | Out-Null`,
+    `  }`,
+    `  Write-UpdateLog "relaunched $targetExe"`,
+    `  Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue`,
+    `} catch {`,
+    `  Write-UpdateLog "update failed: $($_.Exception.Message)"`,
+    `  try { if (Test-Path $targetExe) { Start-Process -FilePath $targetExe -WorkingDirectory $appDir | Out-Null } } catch { Write-UpdateLog "fallback launch failed: $($_.Exception.Message)" }`,
+    `  try { Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show(("Update failed. Log: " + $logPath), "Genshin Overlay", 'OK', 'Error') | Out-Null } catch {}`,
+    `  exit 1`,
+    `}`,
     '',
   ].join('\r\n');
 }

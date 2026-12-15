@@ -10,6 +10,8 @@ const ALLOWED_ORIGIN = 'https://act.hoyolab.com';
 const MARKER_KIND = 'marker_context';
 const PIN_CHANGED_KIND = 'pin_changed';
 const LABELS_CHANGED_KIND = 'labels_changed';
+const COLLAPSE_TOGGLE_KIND = 'collapse_toggle';
+const COLLAPSE_STATE_KIND = 'collapse_state';
 
 function validOrigin(): boolean {
   return location.origin === ALLOWED_ORIGIN;
@@ -38,6 +40,11 @@ window.addEventListener('message', (event: MessageEvent) => {
   if (event.origin !== location.origin || event.source !== window) return;
   const data = event.data as Record<string, unknown> | null;
   if (!data || typeof data !== 'object' || data.__genshinOverlayHoyolab !== true) return;
+  if (data.type === COLLAPSE_TOGGLE_KIND) {
+    // 오버레이 지도 창 위쪽 접기/펼치기 버튼: 토글 요청만 메인에 전달한다.
+    ipcRenderer.send('hoyolab_map:collapse_toggle');
+    return;
+  }
   if (data.type === LABELS_CHANGED_KIND) {
     // 마커 표시 선택 변경: leaf/그룹 행만 검증해 메인에 전달한다(이름 등 나머지 메타는 버린다).
     const labels = readLabelVisibilityRows(data.labels, 4000);
@@ -79,6 +86,18 @@ window.addEventListener('message', (event: MessageEvent) => {
     map_id: mapId,
     point_id: pointId,
   });
+});
+
+ipcRenderer.on('hoyolab_map:collapse_state', (_event, value: unknown) => {
+  if (!validOrigin()) return;
+  const data = value as Record<string, unknown> | null;
+  if (!data || typeof data !== 'object' || data.type !== COLLAPSE_STATE_KIND) return;
+  window.postMessage({
+    __genshinOverlayHoyolab: true,
+    type: COLLAPSE_STATE_KIND,
+    collapsed: data.collapsed === true,
+    hidden: data.hidden === true,
+  }, location.origin);
 });
 
 ipcRenderer.on('hoyolab_map:marker_state', (_event, value: unknown) => {

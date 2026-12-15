@@ -167,6 +167,24 @@ describe('적용 스크립트', () => {
     expect(script).toContain('Start-Process');
     expect(script).toContain("it''s"); // PowerShell 홑따옴표 이스케이프
   });
+  it('Windows 스크립트는 남은 보조 프로세스 종료를 기다리고 복사 재시도·실패 로그·기존 앱 복구를 한다', () => {
+    const script = buildWindowsApplyScript({
+      pid: 4242,
+      zipPath: 'C:\\Temp\\update.zip',
+      appDir: 'C:\\Apps\\Genshin Overlay',
+      exeName: 'Genshin Overlay.exe',
+      stagingDir: 'C:\\Temp\\staging',
+      logPath: 'C:\\Users\\me\\.genshin-overlay\\updates\\apply-update.log',
+    });
+    expect(script).toContain('$appPrefix');
+    expect(script).toContain('StartsWith($appPrefix, [System.StringComparison]::OrdinalIgnoreCase)');
+    expect(script).toContain('for ($attempt = 1; $attempt -le 20');
+    expect(script).toContain('Write-UpdateLog');
+    expect(script).toContain('apply-update.log');
+    expect(script).toContain('WorkingDirectory $appDir');
+    expect(script).toContain('fallback launch failed');
+    expect(script).toContain('Update failed. Log: ');
+  });
   it('macOS 스크립트는 종료 대기 후 .app을 교체하고 다시 연다', () => {
     const script = buildMacApplyScript({
       pid: 4242,

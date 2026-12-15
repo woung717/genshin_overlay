@@ -300,15 +300,25 @@ describe('HoYoLAB 관리 창 페이지 어댑터', () => {
         for (const fn of subscribers) fn({ type }, state);
       }),
     };
+    const closePopup = vi.fn();
+    const component = {
+      currentMapId: 2,
+      $route: { params: { mapId: '2' } },
+      $store: store,
+      map: { setView: vi.fn(), getZoom: () => -3, closePopup },
+      markerList: [],
+    };
     const ctx = pageContext({ vueRoot: { __vue__: {
       $router: { currentRoute: { params: { mapId: '2' }, query: {} }, replace: vi.fn() },
       $store: store,
+      $children: [component],
     } } });
     const api = install(ctx);
     // 페이지 초기 로딩(사용자 입력 없음)의 전체 목록 커밋은 전파하지 않는다.
     store.commit('updateMarkPointList', [{ point_id: 101, label_id: 1, id: 1101 }, { point_id: 102, label_id: 2, id: 1102 }]);
     expect(ctx.posted.filter((m) => m.type === 'pin_changed')).toHaveLength(0);
-    // 사용자 클릭 직후의 실제 핀 변경만 알린다.
+    expect(closePopup).not.toHaveBeenCalled();
+    // 사용자 클릭 직후의 실제 핀 변경만 알리고 열려 있던 말풍선을 닫는다.
     for (const entry of ctx.documentListeners) if (entry.type === 'pointerdown') entry.listener({});
     store.commit('updateMarkPointList', [{ point_id: 101, label_id: 1, id: 1101 }, { point_id: 102, label_id: 2, id: 1102 }, { point_id: 103, label_id: 3, id: 1103 }]);
     const pins = ctx.posted.filter((m) => m.type === 'pin_changed');
@@ -317,9 +327,11 @@ describe('HoYoLAB 관리 창 페이지 어댑터', () => {
       __genshinOverlayHoyolab: true, type: 'pin_changed', map_id: 2,
       point_id: 103, marked: true, label_id: 3, record_id: 1103,
     });
+    expect(closePopup).toHaveBeenCalledTimes(1);
     store.commit('updateMarkPointList', [{ point_id: 101, label_id: 1, id: 1101 }]);
     const removed = ctx.posted.filter((m) => m.type === 'pin_changed')[1];
     expect(removed).toMatchObject({ type: 'pin_changed', point_id: 102, marked: false });
+    expect(closePopup).toHaveBeenCalledTimes(2);
     expect(api.version).toBe(1);
   });
 
@@ -548,7 +560,7 @@ describe('HoYoLAB 관리 창 페이지 어댑터', () => {
       $gemit: vi.fn(),
     };
     const ctx = pageContext({ vueRoot: { __vue__: { $children: [component] } } });
-    (ctx.windowObject as Record<string, unknown>).__genshinOverlayHoyolab = { version: 11 };
+    (ctx.windowObject as Record<string, unknown>).__genshinOverlayHoyolab = { version: 21 };
     const api = install(ctx);
     const result = await api.applyMarkedChanges({ mapId: 2, changes: [{ point_id: 101, marked: true, id: 1101, label_id: 1 }] });
     expect(result).toMatchObject({ ok: true, applied: 1 });
@@ -680,14 +692,71 @@ describe('관리 창 전환 회귀 검사', () => {
     expect(main).toContain('마커 상세 조회 실패');
   });
 
+  it('Windows 전체 화면 게임 위에서 공유 HoYoLAB 뷰가 그려지도록 가림 계산을 끄고 흰 기본 배경을 없앤다', () => {
+    const switchIndex = main.indexOf('windowsOverlayChromiumFlags()');
+    expect(switchIndex).toBeGreaterThanOrEqual(0);
+    expect(switchIndex).toBeLessThan(main.indexOf('app.whenReady()'));
+    expect(main).toContain('app.commandLine.appendSwitch(flag.name, flag.value)');
+    expect(main).toContain('view.setBackgroundColor(HOYOLAB_VIEW_BACKGROUND)');
+    expect(main).toContain("const HOYOLAB_VIEW_BACKGROUND = '#0f1216'");
+  });
+
   it('관리 창을 열지 않아도 숨김 로딩된 지도 창 페이지에서 마커 상세를 읽는다', () => {
     const mapBridge = readFileSync(path.join(ROOT, 'electron', 'hoyolab-map.ts'), 'utf8');
     expect(main).toContain('fetchHoyolabDetailFromMapWindow');
     expect(main).toContain('hoyolabMapDetailPreparing');
     expect(main).toContain('validateManagerDetailResponse');
-    expect(mapBridge).toContain('version: 11');
+    expect(mapBridge).toContain('version: 21');
     expect(mapBridge).toContain('const detail = async');
     expect(mapBridge).toContain("'/v1/map/point/info?app_sn='");
+  });
+
+  it('오버레이 지도 창 위쪽 접기 버튼이 메인 IPC와 셸 높이/저장/추적을 조율한다', () => {
+    const mapBridge = readFileSync(path.join(ROOT, 'electron', 'hoyolab-map.ts'), 'utf8');
+    const mapPreload = readFileSync(path.join(ROOT, 'electron', 'hoyolab-map-preload.ts'), 'utf8');
+    expect(mapBridge).toContain('HOYOLAB_MAP_COLLAPSED_BUTTON_HEIGHT = 44');
+    expect(mapBridge).toContain('HOYOLAB_MAP_COLLAPSED_MARGIN = 14');
+    expect(mapBridge).toContain('HOYOLAB_MAP_COLLAPSED_HEIGHT = HOYOLAB_MAP_COLLAPSED_BUTTON_HEIGHT + HOYOLAB_MAP_COLLAPSED_MARGIN * 2');
+    expect(mapBridge).toContain('HOYOLAB_MAP_COLLAPSED_WIDTH = 18');
+    expect(mapBridge).toContain('genshin-overlay-map-collapse');
+    expect(mapBridge).toContain('top:50%;left:0;transform:translateY(-50%)');
+    expect(mapBridge).toContain('width:18px;height:44px;padding:0');
+    expect(mapBridge).toContain('collapsed ? \'▶\' : \'◀\'');
+    expect(mapBridge).toContain('top:14px!important;transform:none!important;');
+    expect(mapBridge).toContain('border-left:0!important;border-right:1px solid rgba(125,238,192,.45)!important;border-radius:0 7px 7px 0!important;');
+    expect(mapBridge).toContain("type: 'collapse_toggle'");
+    expect(mapBridge).toContain("data.type === 'collapse_state'");
+    expect(mapBridge).toContain('const collapsed = collapseState.collapsed && !collapseState.hidden');
+    expect(mapBridge).toContain('collapsed ? \'▶\' : \'◀\'');
+    expect(mapBridge).toContain('html.genshin-overlay-map-collapsed body>*:not(#genshin-overlay-map-collapse){visibility:hidden!important;opacity:0!important');
+    expect(mapBridge).toContain('html.genshin-overlay-map-collapsed body{visibility:hidden!important;}');
+    expect(mapBridge).toContain('html.genshin-overlay-map-collapsed>body>#genshin-overlay-map-collapse');
+    expect(mapBridge).toContain("root.classList.add('genshin-overlay-map-collapsed')");
+    expect(mapPreload).toContain("ipcRenderer.send('hoyolab_map:collapse_toggle')");
+    expect(mapPreload).toContain("ipcRenderer.on('hoyolab_map:collapse_state'");
+    expect(main).toContain("ipcMain.on('hoyolab_map:collapse_toggle'");
+    expect(main).toContain('setHoyolabMapCollapsed');
+    expect(main).toContain('hoyolabMapCollapsed');
+    expect(main).toContain('hoyolabMapExpandedBounds');
+    expect(main).toContain('HOYOLAB_MAP_COLLAPSED_HEIGHT');
+    expect(main).toContain('HOYOLAB_MAP_COLLAPSED_WIDTH');
+    expect(main).toContain('win.setMinimumSize(HOYOLAB_MAP_COLLAPSED_WIDTH, HOYOLAB_MAP_COLLAPSED_HEIGHT)');
+    expect(main).toContain('win.setMinimumSize(320, 240)');
+    expect(main).toContain('shell === hoyolabMapWin && hoyolabMapCollapsed && hoyolabMapExpandedBounds');
+    expect(main).toContain("wc.send('hoyolab_map:collapse_state'");
+    expect(main).toContain('hidden: hoyolabManagerMode');
+    expect(main).toContain('transparent: true');
+    expect(main).toContain('applyHoyolabCollapseVisuals');
+    expect(main).toContain("view.setBackgroundColor(hidePage ? '#00000000' : HOYOLAB_VIEW_BACKGROUND)");
+    expect(main).toContain("win.setBackgroundColor(hidePage ? '#00000000' : HOYOLAB_VIEW_BACKGROUND)");
+    expect(main).toContain('if (hoyolabMapCollapsed) return;');
+    expect(main).toContain('hoyolabMapExpandedBounds! : current');
+    expect(main).toContain('height: HOYOLAB_MAP_COLLAPSED_HEIGHT');
+    expect(main).toContain('width: HOYOLAB_MAP_COLLAPSED_WIDTH');
+    expect(main).toContain('expanded.y + Math.round((expanded.height - HOYOLAB_MAP_COLLAPSED_HEIGHT) / 2)');
+    expect(main).toContain('y: target.y - offset');
+    expect(main).toContain('if (hoyolabMapCollapsed) setHoyolabMapCollapsed(false, false)');
+    expect(main).toContain("version === 21");
   });
 
   it('같은 페이지의 지도 브리지와 관리 어댑터가 핀/필터 이벤트 훅을 중복 설치하지 않는다', () => {
@@ -729,6 +798,16 @@ describe('관리 창 전환 회귀 검사', () => {
     const control = readFileSync(path.join(ROOT, 'src', 'control', 'ControlApp.tsx'), 'utf8');
     expect(control).toContain('지도창 열기');
     expect(control).toContain("hoyolab_map:toggle");
+  });
+
+  it('게임 창이 최소화되면 HoYoLAB 오버레이 지도도 즉시 숨기고 복귀 시 표시 규칙을 다시 적용한다', () => {
+    expect(main).toContain('let gameWindowMinimized = false');
+    expect(main).toContain('nextGameWindowMinimized(msg, {');
+    expect(main).toContain("if (gameWindowMinimized !== wasGameMinimized)");
+    expect(main).toContain('syncHoyolabMapVisibility();');
+    // 표시 규칙을 계산하는 두 경로 모두 최소화 상태를 넘긴다.
+    const guardedCalls = main.match(/shouldShowHoyolabMapWindow\(\{[\s\S]*?gameMinimized: gameWindowMinimized,[\s\S]*?\}\)/g) ?? [];
+    expect(guardedCalls.length).toBeGreaterThanOrEqual(2);
   });
 
   it('앱 시작 시 로그인되어 있지 않으면 오른쪽 아래 토스트로 안내하고 관리 창 열기 버튼을 제공한다', () => {

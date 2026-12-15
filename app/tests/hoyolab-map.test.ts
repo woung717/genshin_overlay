@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  HOYOLAB_MAP_COLLAPSED_HEIGHT,
+  HOYOLAB_MAP_COLLAPSED_WIDTH,
   HOYOLAB_MAP_DEFAULT_OPACITY,
   HOYOLAB_MAP_URL,
   buildHoyolabPageBridgeScript,
@@ -46,6 +48,7 @@ describe('HoYoLAB 지도 창 표시 규칙', () => {
     explicitOpen: false,
     mapOpen: false,
     preview: false,
+    gameMinimized: false,
   };
   it('앱 시작 시 설정만 켜져 있고 열기를 누르지 않았으면 숨긴다', () => {
     expect(shouldShowHoyolabMapWindow(base)).toBe(false);
@@ -60,6 +63,12 @@ describe('HoYoLAB 지도 창 표시 규칙', () => {
     expect(shouldShowHoyolabMapWindow({ ...base, captureStarted: true, mapOpen: true })).toBe(false);
     expect(shouldShowHoyolabMapWindow({ ...base, explicitOpen: true, mapOpen: true })).toBe(false);
     expect(shouldShowHoyolabMapWindow({ ...base, preview: true, enabled: false })).toBe(true);
+  });
+  it('게임 창이 최소화되면 캡처·열기·크기 미리보기 중이어도 지도 창을 숨긴다', () => {
+    expect(shouldShowHoyolabMapWindow({ ...base, captureStarted: true, gameMinimized: true })).toBe(false);
+    expect(shouldShowHoyolabMapWindow({ ...base, explicitOpen: true, gameMinimized: true })).toBe(false);
+    expect(shouldShowHoyolabMapWindow({ ...base, preview: true, gameMinimized: true })).toBe(false);
+    expect(shouldShowHoyolabMapWindow({ ...base, captureStarted: true, gameMinimized: false })).toBe(true);
   });
 });
 
@@ -194,10 +203,11 @@ describe('HoYoLAB 지도 창 좌표/스로틀', () => {
 
 interface FakeListener { type: string; fn: (event: Record<string, unknown>) => void }
 
-function installFakePage(options: { mapId?: number; paused?: boolean; withFilterPanel?: boolean; withWatch?: boolean; throwingChild?: boolean; withPinStore?: boolean; fetch?: (url: string, init?: RequestInit) => Promise<unknown> } = {}) {
+function installFakePage(options: { mapId?: number; paused?: boolean; withFilterPanel?: boolean; withWatch?: boolean; throwingChild?: boolean; withPinStore?: boolean; rootInitiallyMissing?: boolean; fetch?: (url: string, init?: RequestInit) => Promise<unknown> } = {}) {
   const listeners: FakeListener[] = [];
   const posts: unknown[] = [];
   const setView = vi.fn();
+  const closePopup = vi.fn();
   const replace = vi.fn();
   const toggleLayer = vi.fn(async (node: { layerVisible?: boolean }, visible?: boolean) => {
     node.layerVisible = visible ?? !node.layerVisible;
@@ -207,6 +217,7 @@ function installFakePage(options: { mapId?: number; paused?: boolean; withFilter
       { id: 3, name: '전사', children: [
         { id: 31, name: '상자', parent_id: 3, point_count: 5, layerVisible: true },
         { id: 32, name: '신상', parent_id: 3, point_count: 2, layerVisible: false },
+        { id: 33, name: '미로드', parent_id: 3, point_count: 1 },
       ] },
       { id: 8, name: '월드', children: [
         { id: 81, name: '월드 퀘스트', parent_id: 8, point_count: 7, layerVisible: true },
@@ -224,20 +235,34 @@ function installFakePage(options: { mapId?: number; paused?: boolean; withFilter
   const markerState = { marked: false };
   const marker = {
     getLatLng: () => ({ lat: 300, lng: 400 }),
+    options: { state: 'selected', opacity: 1 },
     get marked() { return markerState.marked; },
     setMarkedState: vi.fn((kind: string) => { markerState.marked = kind === 'marked'; }),
+    setOpacity: vi.fn((value: number) => { marker.options.opacity = value; }),
   };
   const marker2State = { marked: false };
   const marker2 = {
     getLatLng: () => ({ lat: 0, lng: 0 }),
+    options: { state: 'selected', opacity: 1 },
     get marked() { return marker2State.marked; },
     setMarkedState: vi.fn((kind: string) => { marker2State.marked = kind === 'marked'; }),
+    setOpacity: vi.fn((value: number) => { marker2.options.opacity = value; }),
   };
+  const mapHandlers: Record<string, Array<(event: Record<string, unknown>) => void>> = {};
   const component = {
     currentMapId: options.mapId ?? 2,
     map: {
       setView,
+      closePopup,
       getZoom: () => -3,
+      on: (type: string, fn: (event: Record<string, unknown>) => void) => {
+        (mapHandlers[type] ??= []).push(fn);
+        return component.map;
+      },
+      fire: (type: string, event: Record<string, unknown>) => {
+        for (const fn of mapHandlers[type] ?? []) fn(event);
+        return component.map;
+      },
       getContainer: () => ({
         getBoundingClientRect: () => ({ left: 0, top: 0 }),
         clientWidth: 800,
@@ -254,6 +279,7 @@ function installFakePage(options: { mapId?: number; paused?: boolean; withFilter
   const pinSubscribers: Array<(mutation: { type: string }, state: unknown) => void> = [];
   const pinStore = {
     state: { markPointList: [{ point_id: 101 }] as Array<{ point_id: number }> },
+    getters: { markedMarkerOpacity: 0.3 },
     subscribe: vi.fn((fn: (mutation: { type: string }, state: unknown) => void) => {
       pinSubscribers.push(fn);
       return () => undefined;
@@ -272,13 +298,55 @@ function installFakePage(options: { mapId?: number; paused?: boolean; withFilter
     ],
     $store: options.withPinStore ? pinStore : {},
   };
+  const rootRef: { current: Record<string, unknown> | null } = { current: options.rootInitiallyMissing ? null : root };
+  const elementsById = new Map<string, Record<string, unknown>>();
+  const elementListeners = new WeakMap<Record<string, unknown>, Array<{ type: string; fn: (event: Record<string, unknown>) => void }>>();
+  const appendChild = (parent: { children?: unknown[] }, child: unknown) => {
+    if (parent.children) parent.children.push(child);
+    const row = child as Record<string, unknown> | null;
+    if (row && typeof row.id === 'string' && row.id) elementsById.set(row.id, row);
+    return child;
+  };
+  const makeElement = (tag: string) => {
+    const row: Record<string, unknown> = {
+      tagName: tag.toUpperCase(),
+      style: {},
+      attributes: {} as Record<string, string>,
+      children: [] as unknown[],
+      isConnected: true,
+      setAttribute(name: string, value: unknown) {
+        (row.attributes as Record<string, string>)[name] = String(value);
+      },
+      getAttribute(name: string) {
+        return (row.attributes as Record<string, string>)[name] ?? null;
+      },
+      addEventListener(type: string, fn: (event: Record<string, unknown>) => void) {
+        const list = elementListeners.get(row) || [];
+        list.push({ type, fn });
+        elementListeners.set(row, list);
+      },
+      appendChild: (child: unknown) => appendChild(row as { children?: unknown[] }, child),
+      querySelector: () => null,
+      contains: () => false,
+    };
+    return row;
+  };
+  const classList = () => {
+    const values = new Set<string>();
+    return {
+      add: (name: string) => { values.add(name); },
+      remove: (name: string) => { values.delete(name); },
+      contains: (name: string) => values.has(name),
+    };
+  };
   const fakeDocument = {
-    querySelector: (selector: string) => selector === '#root' ? { __vue__: root } : null,
+    querySelector: (selector: string) => selector === '#root' && rootRef.current ? { __vue__: rootRef.current } : null,
     addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => { listeners.push({ type, fn }); },
-    getElementById: () => null,
-    createElement: () => ({ style: {}, appendChild: () => undefined }),
-    body: { appendChild: () => undefined },
-    documentElement: { appendChild: () => undefined },
+    getElementById: (id: string) => elementsById.get(id) ?? null,
+    createElement: makeElement,
+    body: { appendChild: (child: unknown) => appendChild({}, child), classList: classList() },
+    head: { appendChild: (child: unknown) => appendChild({}, child) },
+    documentElement: { appendChild: (child: unknown) => appendChild({}, child), classList: classList() },
   };
   const fakeWindow: Record<string, unknown> = {
     addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => { listeners.push({ type, fn }); },
@@ -291,8 +359,14 @@ function installFakePage(options: { mapId?: number; paused?: boolean; withFilter
   const bridge = (fakeWindow as { __genshinOverlayHoyolab?: Record<string, (...args: unknown[]) => unknown> }).__genshinOverlayHoyolab;
   if (!bridge) throw new Error('bridge not installed');
   return {
-    bridge, listeners, posts, setView, replace, router, panel, toggleLayer, watchCallbacks, pinStore,
-    marker, markerState, marker2, marker2State, window: fakeWindow,
+    bridge, listeners, posts, setView, closePopup, replace, router, panel, toggleLayer, watchCallbacks, pinStore,
+    marker, markerState, marker2, marker2State, window: fakeWindow, document: fakeDocument,
+    mapHandlers,
+    fireMap: (type: string, event: Record<string, unknown>) => {
+      for (const fn of mapHandlers[type] ?? []) fn(event);
+    },
+    elementListeners: (el: Record<string, unknown>) => elementListeners.get(el) || [],
+    mountRoot: () => { rootRef.current = root; },
   };
 }
 
@@ -307,6 +381,63 @@ describe('HoYoLAB 페이지 브리지 스크립트', () => {
     const { bridge, replace } = installFakePage({ mapId: 2 });
     expect(bridge.setCenter(7, 100, 200)).toEqual({ ok: true, via: 'router', switched: true });
     expect(replace).toHaveBeenCalledWith({ path: '/map/7', query: { shown_types: '', center: '200,100' } });
+  });
+
+  it('위쪽에 반투명 접기/펼치기 버튼을 주입하고 클릭 시 collapse_toggle을 보내며 상태에 따라 모양/표시를 바꾼다', () => {
+    expect(HOYOLAB_MAP_COLLAPSED_HEIGHT).toBe(72);
+    expect(HOYOLAB_MAP_COLLAPSED_WIDTH).toBe(18);
+    const { bridge, listeners, posts, document: fakeDocument, window: fakeWindow, elementListeners } = installFakePage({ mapId: 2 });
+    expect((bridge as { version?: unknown }).version).toBe(21);
+    const button = fakeDocument.getElementById('genshin-overlay-map-collapse') as Record<string, unknown> | null;
+    expect(button).toBeTruthy();
+    const style = button!.style as Record<string, unknown>;
+    expect(String(style.cssText)).toContain('position:fixed');
+    expect(String(style.cssText)).toContain('top:50%');
+    expect(String(style.cssText)).toContain('left:0');
+    expect(String(style.cssText)).toContain('transform:translateY(-50%)');
+    expect(String(style.cssText)).not.toContain('left:50%');
+    expect(String(style.cssText)).toContain('border-radius:0 7px 7px 0');
+    expect(String(style.cssText)).toContain('width:18px');
+    expect(String(style.cssText)).toContain('height:44px');
+    expect(String(style.cssText)).toContain('display:flex');
+    expect(String(style.cssText)).toContain('rgba(15,18,22,.5)');
+    expect(button!.textContent).toBe('◀');
+    expect(style.display).toBe('flex');
+    const collapseStyle = fakeDocument.getElementById('genshin-overlay-map-collapse-style') as Record<string, unknown> | null;
+    expect(collapseStyle).toBeTruthy();
+    expect(String(collapseStyle!.textContent)).toContain('html.genshin-overlay-map-collapsed body{visibility:hidden!important;}');
+    expect(String(collapseStyle!.textContent)).toContain('body>*:not(#genshin-overlay-map-collapse){visibility:hidden!important;opacity:0!important');
+    expect(String(collapseStyle!.textContent)).toContain('#genshin-overlay-map-collapse{visibility:visible!important;opacity:1!important');
+    expect(String(collapseStyle!.textContent)).toContain('top:14px!important;transform:none!important;');
+    expect(String(collapseStyle!.textContent)).toContain('border-left:0!important;border-right:1px solid rgba(125,238,192,.45)!important;border-radius:0 7px 7px 0!important;');
+
+    const click = elementListeners(button!).find((row) => row.type === 'click');
+    expect(click).toBeTruthy();
+    const clickEvent = { preventDefault: vi.fn(), stopPropagation: vi.fn(), stopImmediatePropagation: vi.fn() };
+    click!.fn(clickEvent);
+    expect(clickEvent.preventDefault).toHaveBeenCalled();
+    expect(posts).toContainEqual({ __genshinOverlayHoyolab: true, type: 'collapse_toggle' });
+
+    const message = listeners.find((row) => row.type === 'message');
+    expect(message).toBeTruthy();
+    const dispatch = (data: Record<string, unknown>) => message!.fn({
+      origin: 'https://act.hoyolab.com',
+      source: fakeWindow,
+      data: { __genshinOverlayHoyolab: true, ...data },
+    });
+    dispatch({ type: 'collapse_state', collapsed: true, hidden: false });
+    expect(button!.textContent).toBe('▶');
+    expect(button!.title).toBe('지도 창 펼치기');
+    expect(style.display).toBe('flex');
+    expect(fakeDocument.documentElement.classList.contains('genshin-overlay-map-collapsed')).toBe(true);
+    // 관리 모드(hidden)에서는 접힘 스타일을 적용하지 않아 페이지 전체가 정상 표시된다.
+    dispatch({ type: 'collapse_state', collapsed: true, hidden: true });
+    expect(button!.textContent).toBe('◀');
+    expect(style.display).toBe('none');
+    expect(fakeDocument.documentElement.classList.contains('genshin-overlay-map-collapsed')).toBe(false);
+    dispatch({ type: 'collapse_state', collapsed: false, hidden: false });
+    expect(style.display).toBe('flex');
+    expect(fakeDocument.documentElement.classList.contains('genshin-overlay-map-collapsed')).toBe(false);
   });
 
   it('지도 컨테이너 중앙에 캐릭터 위치/방향 마커를 표시하고 숨긴다', () => {
@@ -341,6 +472,61 @@ describe('HoYoLAB 페이지 브리지 스크립트', () => {
     expect(pins().at(-1)).toMatchObject({ point_id: 104, marked: false });
     pinStore.commit('unrelatedMutation', [{ point_id: 999 }]);
     expect(pins()).toHaveLength(3);
+  });
+
+  it('페이지 Vue가 브리지 설치 뒤 늦게 마운트되어도 setCenter 추적 tick에서 구독을 설치한다', () => {
+    const { bridge, pinStore, posts, listeners, mountRoot } = installFakePage({
+      mapId: 2, withPinStore: true, rootInitiallyMissing: true,
+    });
+    const pins = () => posts.filter((p) => (p as { type?: string }).type === 'pin_changed') as Array<Record<string, unknown>>;
+    expect(pins()).toHaveLength(0);
+    // 사용자 입력 시각만 먼저 기록하고(설치 시점이라 루트 없음), 페이지가 마운트된 뒤
+    // 추적 tick이 호출하는 setCenter 경로에서 구독이 설치되는지 확인한다.
+    listeners.find((l) => l.type === 'pointerdown')!.fn({});
+    expect(pins()).toHaveLength(0);
+    mountRoot();
+    bridge.setCenter(2, 100, 200);
+    pinStore.commit('updateMarkPointList', [{ point_id: 101 }, { point_id: 102, label_id: 46, id: 9002 }]);
+    expect(pins()).toHaveLength(1);
+    expect(pins()[0]).toMatchObject({ map_id: 2, point_id: 102, marked: true });
+  });
+
+  it('페이지 Vue가 늦게 마운트되어도 핀 버튼 pointerdown 시점에 구독을 설치한다', () => {
+    const { pinStore, posts, listeners, mountRoot } = installFakePage({
+      mapId: 2, withPinStore: true, rootInitiallyMissing: true,
+    });
+    const pins = () => posts.filter((p) => (p as { type?: string }).type === 'pin_changed') as Array<Record<string, unknown>>;
+    mountRoot();
+    // 캡처 단계의 pointerdown이 사이트 클릭 핸들러보다 먼저 구독을 설치한다.
+    listeners.find((l) => l.type === 'pointerdown')!.fn({});
+    pinStore.commit('updateMarkPointList', [{ point_id: 101 }, { point_id: 102, label_id: 46, id: 9002 }]);
+    expect(pins()).toHaveLength(1);
+    expect(pins()[0]).toMatchObject({ map_id: 2, point_id: 102, marked: true });
+  });
+
+  it('지도 창에서 사용자가 마커를 핀/언핀하면 마커 투명도를 먼저 반영하고 말풍선을 닫는다', () => {
+    const { pinStore, listeners, closePopup, marker2, marker2State, window: fakeWindow } = installFakePage({ mapId: 2, withPinStore: true });
+    expect(closePopup).not.toHaveBeenCalled();
+    listeners.find((l) => l.type === 'pointerdown')!.fn({});
+    pinStore.commit('updateMarkPointList', [{ point_id: 101 }, { point_id: 102, label_id: 46, id: 9002 }]);
+    // 팝업은 닫히기 전에 Leaflet 마커가 marked 상태(투명)로 바뀌어야 한다.
+    expect(marker2.setMarkedState).toHaveBeenCalledWith('marked', 9002);
+    expect(marker2State.marked).toBe(true);
+    // 팝업이 열려 selected 상태면 setMarkedState만으로는 투명도가 바뀌지 않으므로 직접 반영한다.
+    expect(marker2.setOpacity).toHaveBeenCalledWith(0.3);
+    expect(closePopup).toHaveBeenCalledTimes(1);
+    listeners.find((l) => l.type === 'pointerdown')!.fn({});
+    pinStore.commit('updateMarkPointList', [{ point_id: 101 }]);
+    expect(marker2.setMarkedState).toHaveBeenCalledWith('default');
+    expect(marker2State.marked).toBe(false);
+    expect(marker2.setOpacity).toHaveBeenCalledWith(1);
+    expect(closePopup).toHaveBeenCalledTimes(2);
+    // 변경이 없는 커밋이나 앱이 적용한(억제된) 변경은 말풍선을 닫지 않는다.
+    pinStore.commit('updateMarkPointList', [{ point_id: 101 }]);
+    expect(closePopup).toHaveBeenCalledTimes(2);
+    (fakeWindow as Record<string, unknown>).__genshinOverlaySuppressPinWatch = true;
+    pinStore.commit('updateMarkPointList', [{ point_id: 101 }, { point_id: 103 }]);
+    expect(closePopup).toHaveBeenCalledTimes(2);
   });
 
   it('핀 변경 훅: 추가된 표시 기록의 label_id/record_id도 함께 보낸다', () => {
@@ -417,16 +603,18 @@ describe('HoYoLAB 페이지 브리지 스크립트', () => {
       { label_id: 32, visible: true },
       { label_id: 81, visible: true },
       { label_id: 99, visible: false },
+      { label_id: 33, visible: true },
     ]);
-    expect(result).toMatchObject({ ok: true, considered: 3, changed: 2, page_map_id: 2 });
-    expect(toggleLayer).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ ok: true, considered: 4, changed: 3, page_map_id: 2 });
+    expect(toggleLayer).toHaveBeenCalledTimes(3);
     expect(panel.filteredMarkerTypesData[0]!.children[0]!.layerVisible).toBe(false);
     expect(panel.filteredMarkerTypesData[0]!.children[1]!.layerVisible).toBe(true);
+    expect(panel.filteredMarkerTypesData[0]!.children[2]!.layerVisible).toBe(true);
     expect(panel.filteredMarkerTypesData[1]!.children[0]!.layerVisible).toBe(true);
 
     const invalid = await bridge.setLabels([{ label_id: -1, visible: true }]);
     expect(invalid).toMatchObject({ ok: false, reason: 'invalid-filters' });
-    expect(toggleLayer).toHaveBeenCalledTimes(2);
+    expect(toggleLayer).toHaveBeenCalledTimes(3);
   });
 
   it('표시 선택 변경 훅: 설치 시 베이스라인을 보내고 toggle 후 변경만 다시 보낸다', async () => {
@@ -486,6 +674,43 @@ describe('HoYoLAB 페이지 브리지 스크립트', () => {
     const { bridge } = installFakePage({ mapId: 2 });
     expect(bridge.labels()).toMatchObject({ ok: false, reason: 'no-filter-panel', labels: [] });
     expect(await bridge.setLabels([{ label_id: 31, visible: false }])).toMatchObject({ ok: false, reason: 'no-filter-panel' });
+  });
+
+  it('페이지가 늦게 준비되어 플레이어 마커가 숨겨진 상태여도 팝업 훅을 설치하고 늦게 마운트된 내용도 표시한다', async () => {
+    const { mapHandlers, fireMap, mountRoot } = installFakePage({ mapId: 2, rootInitiallyMissing: true });
+    expect(mapHandlers.popupopen).toBeUndefined();
+    mountRoot();
+    // 지도 컴포넌트가 브리지 설치 뒤에 나타나도 재시도로 팝업 훅이 설치된다.
+    await new Promise((resolve) => setTimeout(resolve, 560));
+    expect(mapHandlers.popupopen?.length).toBe(1);
+    expect(mapHandlers.popupclose?.length).toBe(1);
+
+    // popupopen 시점에는 사이트가 팝업 내용(.map-popup)을 아직 마운트하지 않았을 수 있다.
+    let contentReady = false;
+    const classSet = new Set<string>();
+    const style: Record<string, unknown> = {
+      setProperty(name: string, value: string) { style[name] = value; },
+    };
+    const container = {
+      isConnected: true,
+      style,
+      classList: {
+        add: (name: string) => classSet.add(name),
+        contains: (name: string) => classSet.has(name),
+      },
+      querySelector: (selector: string) => selector === '.map-popup' && contentReady ? { className: 'map-popup' } : null,
+      getBoundingClientRect: () => ({ left: 10, top: 10, right: 220, bottom: 110, width: 210, height: 100 }),
+    };
+    const popup = { options: {} as Record<string, unknown>, _container: container, isOpen: () => true, update: vi.fn() };
+    fireMap('popupopen', { popup });
+    await new Promise((resolve) => setTimeout(resolve, 70));
+    expect(classSet.has('genshin-overlay-map-popup')).toBe(false);
+    contentReady = true;
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    expect(classSet.has('genshin-overlay-map-popup')).toBe(true);
+    expect(style.display).toBe('block');
+    expect(popup.options.autoPan).toBe(false);
+    expect(popup.update).toHaveBeenCalled();
   });
 
   it('드래그/휠 직후에는 잠시 중심 이동을 멈춘다', () => {

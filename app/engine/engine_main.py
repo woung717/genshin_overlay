@@ -239,6 +239,9 @@ class Engine:
         self._tracking_abnormal_prev = False
         self._menu_was_open = False
         self._hud_was_present = True
+        # 마지막 전체 detect가 월드 HUD(나침반)를 확인했는지. 절전 합성
+        # 프레임에서도 이 값을 유지해 받침 검출 실패만으로 HUD를 숨기지 않는다.
+        self._hud_world_confirmed = False
         self._minimap_resume_at = 0.0
         # 지도창 모드에서 5초마다 미니맵 지형을 atlas 지도 이미지와 대조해
         # 누적 위치 오차를 절대 위치로 보정한다.
@@ -407,6 +410,7 @@ class Engine:
         self._tracking_abnormal_prev = False
         self._menu_was_open = False
         self._hud_was_present = True
+        self._hud_world_confirmed = False
         self._minimap_open_hold_logged = False
         self._minimap_close_guard = None
         self._minimap_close_verify = False
@@ -1686,6 +1690,14 @@ class Engine:
                 # 실제 열림 또는 precheck 힌트(오탐 포함) 후에는 0.25s 폴링으로 빠르게 수렴.
                 # 열림이 아니면 2초 후 다시 절전된다.
                 self._active_at = now_mono
+            _world_ev = (detection.get("evidence", {}) or {}).get("world_compass")
+            if _world_ev is not None:
+                _world_thr = max(float(getattr(self.detector, "world_score_required", 0.85)),
+                                 float(getattr(self.detector, "open_score_required", 0.78)))
+                self._hud_world_confirmed = float(_world_ev.get("score", 0.0) or 0.0) >= _world_thr
+            else:
+                # 월드 나침반 증거가 없는 전체 detect(메뉴·인벤토리 등)는 미확정.
+                self._hud_world_confirmed = False
         else:
             # 스트릭/상태를 건드리지 않는 합성 닫힘 결과 — 이 프레임은 detect를 돌리지 않았다.
             # 메뉴 상태는 마지막 실측값을 물려받는다(합성 프레임에서 메뉴 숨김이 풀리면 깜빡인다).
@@ -1718,6 +1730,7 @@ class Engine:
             self._guard_clean_streak = 0
             self._tracking_abnormal_prev = False
             self._hud_was_present = True
+            self._hud_world_confirmed = False
         if self.map_open and not detection["map_open"]:
             # 닫힘 애니메이션 프레임은 미니맵 추적·자동 보정 기준으로 쓰지 않는다.
             # step()이 강제 세션 리셋과 0.35초 유예를 시작한다.
@@ -1787,10 +1800,12 @@ class Engine:
                 )
                 return packet
             self._menu_was_open = False
-            if self._menu_verify_pending and detect_player_center(frame, minimap_circle(w, h)) is None:
+            if (self._menu_verify_pending and not self._hud_world_confirmed
+                    and detect_player_center(frame, minimap_circle(w, h)) is None):
                 # 복귀 대조 대기 중 받침이 없는 프레임(닫힘 페이드/블러)은
                 # step()에 넣지 않고 동결한다. 밟으면 failures/blank가 쌓여
-                # lost가 확정되고 대조가 무효화된다.
+                # lost가 확정되고 대조가 무효화된다. 월드 HUD가 확인된
+                # 프레임은 설원 받침 미검출이어도 정상 월드로 보고 진행한다.
                 self.minimap.hold(reason="메뉴 복귀 확인 중")
                 packet["minimap"] = self.minimap_message(
                     visible=False, lost=False, hud=False, circle=minimap_circle(w, h),
@@ -1798,7 +1813,7 @@ class Engine:
                     reason="메뉴 복귀 확인 중", captured_at=packet.get("captured_at"),
                 )
                 return packet
-            mm = self.minimap.step(frame)
+            mm = self.minimap.step(frame, hud_confirmed=self._hud_world_confirmed)
             mm_circle = mm.get("circle") or minimap_circle(w, h)
             # 깨끗한 프레임: 받침 검출 + 광류 성공 + (기준 프레임이거나 적용
             # 이동량이 작음). 메뉴 애니메이션 구간은 이 조건을 통과하지 못한다.
@@ -1809,6 +1824,7 @@ class Engine:
             # HUD 부재로 동결되는 전이(인벤토리·캐릭터·퀘스트창 등 menu_open이
             # 켜지지 않는 메뉴 화면)에서도 복귀 재대조를 예약한다.
             if (not mm.get("hud", True) and self._hud_was_present
+                    and not self._hud_world_confirmed
                     and self._menu_guard is not None and not self._menu_verify_pending
                     and not mm["lost"]):
                 self._menu_verify_pending = True
