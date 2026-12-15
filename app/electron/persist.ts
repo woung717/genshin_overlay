@@ -461,6 +461,28 @@ export class Persist {
       .run(state, error ?? null, requestId ?? null, Date.now(), this.profileId,id);
   }
 
+  /**
+   * 사이트 페이지에서 직접 바뀐 포인트와 같은 대기/오류 작업을 완료 처리한다.
+   * 이미 서버에 반영된 변경이므로 다시 보내지 않고, 반대 의도의 오래된 작업이
+   * 뒤늦게 전송되어 페이지·서버 상태를 덮어쓰지 않게 한다.
+   */
+  supersedePendingOps(accountId: string | null, mapId: number, pointIds: number[], reason = '최신 요청으로 대체됨'): number {
+    if (!accountId || this.profile().kind !== 'sync' || this.profile().account_id !== accountId) return 0;
+    const upd = this.db.prepare(`
+      UPDATE sync_queue SET state='done', last_error=?, updated_at=?
+      WHERE profile_id=? AND account_id=? AND map_id=? AND point_id=? AND state IN ('pending','error')
+    `);
+    let changed = 0;
+    this.atomic(() => {
+      const now = Date.now();
+      for (const pointId of pointIds) {
+        const info = upd.run(reason, now, this.profileId, accountId, mapId, pointId);
+        changed += Number(info.changes ?? 0);
+      }
+    });
+    return changed;
+  }
+
   setOpAction(id: number, action: 'mark' | 'unmark'): void {
     this.db
       .prepare('UPDATE sync_queue SET action=?, updated_at=? WHERE profile_id=? AND id=?')

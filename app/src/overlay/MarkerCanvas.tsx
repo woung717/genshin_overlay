@@ -64,7 +64,7 @@ export default function MarkerCanvas() {
   panelRef.current = panel;
   markersRef.current = markers;
 
-  // 마커 호버 말풍선: 상세는 HoYoLAB 지도 탭의 공개 상세 API를 확장으로 읽어 캐시한다.
+  // 마커 호버 말풍선: 상세는 HoYoLAB 관리 창의 공개 상세 API를 페이지 어댑터로 읽어 캐시한다.
   const labels = useApp((s) => s.labels);
   const mapOpen = useApp((s) => s.map.open);
   const inputState = useApp((s) => s.inputState);

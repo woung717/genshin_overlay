@@ -1,5 +1,5 @@
 // 앱 업데이트: GitHub Release의 최신 버전을 확인하고, 있으면 다운로드·적용한다.
-// 브라우저 확장은 자동 업데이트가 안 되므로(Sync 섹션에서 버전 일치만 표시) 여기서는
+// 앱 자체 업데이트 안내만 담당한다. HoYoLAB 관리 창은 앱과 함께 업데이트된다.
 // 앱 본체만 다룬다. 다운로드 진행 상태는 메인(update:status)을 폴링한다.
 import React, { useEffect, useRef, useState } from 'react';
 import { bridge } from '../bridge';

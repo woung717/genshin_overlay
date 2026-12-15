@@ -1,15 +1,16 @@
-// HoYoLAB 페이지 간 마커 표시 선택(종류 필터) 실시간 동기화 상태.
-// - 브라우저 탭(확장 경유)과 앱의 HoYoLAB 지도 창은 같은 사이트 페이지를 각자
-//   띄우므로 선택 상태가 따로 논다. 메인 프로세스가 두 페이지의 leaf 상태를
-//   주기적으로 읽어 diff를 감지하고, 한쪽의 변경을 다른 쪽에 적용한다.
-// - 이 동기화 기준(canonical)은 앱 오버레이 패널의 종류 필터(persist)와 별개다.
-//   오버레이 필터 ↔ 브라우저 페이지의 기존 수동 동기화(읽기/적용 버튼)는 그대로 둔다.
-// - 기준은 앱 세션 동안만 유지한다(영속 저장하지 않음). 앱을 다시 켜면 먼저
-//   살아 있는 페이지가 기준을 세우고, 나중에 열리는 페이지는 그 기준에 맞춘다.
-// - 페이지는 패널 훅 설치 직후 베이스라인 스냅샷을 한 번 보내고, 이후 사용자
-//   변경이 있을 때만 스냅샷을 다시 보낸다(메인 쪽 폴링 없음).
+// HoYoLAB 페이지와 앱 저장 필터 사이의 마커 표시 선택(종류 필터) 실시간 동기화 상태.
+// - 앱의 HoYoLAB 관리 창과 지도 표시 창은 같은 사이트 페이지를 각자 띄우므로
+//   선택 상태가 따로 논다. 페이지는 패널 훅 설치 직후 베이스라인 스냅샷을 한 번
+//   보내고, 이후 사용자 변경이 있을 때만 스냅샷을 다시 보낸다(메인 쪽 폴링 없음).
+// - 메인 프로세스는 페이지 변경을 앱 프로필의 label_filters에 즉시 저장하고,
+//   앱 오버레이에서 종류를 바꾸면 열려 있는 페이지에 곧바로 적용한다.
+//   페이지끼리도 같은 기준(canonical)으로 서로 맞춘다.
+// - 기준은 앱 시작/프로필 전환 때 저장 필터로 씨앗을 세운다. 저장되지 않은
+//   종류(기본 켜짐)는 페이지가 처음 보여 줄 때 페이지 값을 기준으로 삼는다.
+// - 기준 자체는 세션 동안만 유지한다(페이지 적용 대기 계산용). 영속 값은
+//   main이 label_filters에 기록한다.
 
-export type HoyolabFilterSource = 'browser' | 'mapWindow';
+export type HoyolabFilterSource = 'manager' | 'mapWindow';
 
 export interface HoyolabLabelVisibility {
   label_id: number;
@@ -36,6 +37,33 @@ export function sanitizeHoyolabLabelVisibilityRows(value: unknown): HoyolabLabel
   return [...byId.entries()].map(([label_id, visible]) => ({ label_id, visible }));
 }
 
+/**
+ * 페이지 변경분을 앱 저장 필터에 반영할 때 실제로 쓸 행만 고른다.
+ * - 저장된 값과 다르면 갱신한다.
+ * - 저장된 적 없는 종류의 기본값은 켜짐이므로, 꺼짐만 새로 저장한다.
+ * - 이미 같은 값이면 건드리지 않는다(에코 이벤트로 updated_at이 계속 바뀌지 않게).
+ */
+export function collectHoyolabLabelFilterChanges(
+  current: ReadonlyMap<number, boolean>,
+  labelsInput: unknown,
+  groupsInput?: unknown,
+): HoyolabLabelVisibility[] {
+  const rows: HoyolabLabelVisibility[] = [];
+  const seen = new Set<number>();
+  for (const row of [
+    ...sanitizeHoyolabLabelVisibilityRows(labelsInput),
+    ...sanitizeHoyolabLabelVisibilityRows(groupsInput),
+  ]) {
+    if (seen.has(row.label_id)) continue;
+    seen.add(row.label_id);
+    const stored = current.get(row.label_id);
+    if (stored === row.visible) continue;
+    if (stored === undefined && row.visible) continue;
+    rows.push(row);
+  }
+  return rows;
+}
+
 interface ObservedSnapshot {
   mapId: number | null;
   values: Map<number, boolean>;
@@ -46,7 +74,7 @@ export class HoyolabFilterSyncState {
   private canonical = new Map<number, boolean>();
   /** 각 페이지에서 마지막으로 관찰한 상태. 적용 성공분은 confirmApplied로 전진한다. */
   private observed: Record<HoyolabFilterSource, ObservedSnapshot | null> = {
-    browser: null,
+    manager: null,
     mapWindow: null,
   };
 
@@ -86,6 +114,26 @@ export class HoyolabFilterSyncState {
     }
     this.observed[source] = { mapId: mapId ?? prev?.mapId ?? null, values };
     return { changed };
+  }
+
+  /**
+   * 앱 프로필의 저장 필터로 기준을 다시 채운다(시작/프로필 전환).
+   * 관찰값은 유지하므로 다음 flush에서 열려 있는 페이지에 차이만 적용된다.
+   */
+  resetValues(values: Iterable<readonly [number, boolean]>): void {
+    this.canonical.clear();
+    for (const [labelId, visible] of values) {
+      if (!Number.isSafeInteger(labelId) || labelId <= 0 || typeof visible !== 'boolean') continue;
+      this.canonical.set(labelId, visible);
+    }
+  }
+
+  /** 앱에서 바꾼 값만 기준에 즉시 반영한다. 페이지가 적용 전의 값을 보내도 앱 변경이 유지된다. */
+  setValues(rows: readonly HoyolabLabelVisibility[]): void {
+    for (const row of rows) {
+      if (!Number.isSafeInteger(row.label_id) || row.label_id <= 0 || typeof row.visible !== 'boolean') continue;
+      this.canonical.set(row.label_id, row.visible);
+    }
   }
 
   /** 기준과 어긋나 있어 해당 페이지에 적용해야 할 행들. 적용 실패 시 다음 폴링에서 그대로 재시도된다. */

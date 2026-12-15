@@ -238,6 +238,35 @@ def test_user_supplied_map_file_detects_and_locates_teyvat():
     assert np.allclose(result['center_atlas'],[11562,9631],atol=4)
 
 
+def test_high_zoom_fallback_retries_smaller_queries():
+    # Close map zoom magnifies atlas art several times over the 1280px query,
+    # so base SIFT fails the inlier-ratio gate. The fallback must recover the
+    # exact pose from a downscaled query and convert it back to capture coords.
+    import json
+    import matcher as matcher_module
+    from fixture_source import FixtureSource
+
+    fixture = FixtureSource('', str(BASE / 'teyvat_full_map.png'), str(BASE / 'templates'), None)
+    frame = fixture.make_frame({'scene': 'map_open', 'w': 1920, 'h': 1080,
+                                'zoom': 5.4, 'center_atlas': [11575.0, 8706.0]})
+    regions = json.loads((Path(__file__).parents[1] / 'map_regions.json').read_text(encoding='utf-8'))['regions']
+    m = AtlasMatcher(BASE / 'data/map_index.npz', regions=regions, enable_flow=False)
+    try:
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(matcher_module, 'FALLBACK_QUERY_FACTORS', ())
+            assert m.match(frame, now=0) is None
+        m.reset()
+        result = m.match(frame, now=0)
+    finally:
+        m.close()
+    assert result is not None, 'high-zoom fallback must locate the map'
+    assert result['map_id'] == 2 and result['floor_id'] is None
+    assert result['mode'] == 'sift'
+    assert result['inliers'] >= 15 and result['ratio'] >= .45
+    assert np.allclose(result['center_atlas'], [11575.0, 8706.0], atol=3)
+    assert result['zoom'] == pytest.approx(5.4, abs=.05)
+
+
 def test_panel_signature_detects_only_full_height_right_panel():
     from engine_main import panel_signature
     assert panel_signature([{'x':2573,'y':0,'width':883,'height':2234}],3456,2234) is not None

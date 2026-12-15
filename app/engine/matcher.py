@@ -27,6 +27,10 @@ from detector import make_mask
 FLOOR_REFERENCE_MAX_SIDE = int(os.environ.get("GENSHIN_OVERLAY_FLOOR_MAX_SIDE", "480"))
 FLOOR_CACHE_MAX_ENTRIES = int(os.environ.get("GENSHIN_OVERLAY_FLOOR_CACHE_ENTRIES", "12"))
 FLOOR_CACHE_MAX_BYTES = int(os.environ.get("GENSHIN_OVERLAY_FLOOR_CACHE_BYTES", str(96 << 20)))
+# Close map zoom magnifies the atlas art several times over the 1280px query,
+# so SIFT matches the native-scale index poorly and fit_pairs rejects the low
+# inlier ratio. Retry SIFT on smaller queries only after the base attempt fails.
+FALLBACK_QUERY_FACTORS = (0.5625, 0.4, 0.28125, 0.2)
 
 
 def load_index(path):
@@ -494,66 +498,88 @@ class AtlasMatcher:
             if self.floor_resolver is not None and not surface_only and self.floor_tree is None and self._index_pool is not None:
                 self._floor_index_wanted = True
                 floor_load = self._index_pool.submit(self.ensure_floor_index, self._floor_release_epoch)
-            kp, des = self.sift.detectAndCompute(gray, mask)
-            if des is None or len(kp) < 12:
-                self.reset(); return None
-            qp = np.float32([k.pt for k in kp])
-            des = np.ascontiguousarray(des, dtype=np.float32)
-            if floor_load is not None:
-                try:
-                    floor_load.result()
-                except Exception:
-                    pass
+            # Try the base 1280px query first; only failures pay for the smaller
+            # fallback queries that align SIFT features with the native atlas.
+            queries = [(gray, mask)]
+            base_qw, base_qh = gray.shape[1], gray.shape[0]
+            seen_sizes = {(base_qw, base_qh)}
+            for factor in FALLBACK_QUERY_FACTORS:
+                tw, th = round(base_qw * factor), round(base_qh * factor)
+                if tw < 64 or th < 64 or (tw, th) in seen_sizes:
+                    continue
+                seen_sizes.add((tw, th))
+                scaled = cv2.resize(query, (tw, th), interpolation=cv2.INTER_AREA)
+                scaled_gray = cv2.createCLAHE(clipLimit=2, tileGridSize=(8, 8)).apply(
+                    cv2.cvtColor(scaled, cv2.COLOR_BGR2GRAY))
+                scaled_mask = cv2.resize(full_mask, (tw, th), interpolation=cv2.INTER_NEAREST)
+                queries.append((scaled_gray, scaled_mask))
+            for attempt_gray, attempt_mask in queries:
+                kp, des = self.sift.detectAndCompute(attempt_gray, attempt_mask)
+                if des is None or len(kp) < 12:
+                    continue
+                qp = np.float32([k.pt for k in kp])
+                des = np.ascontiguousarray(des, dtype=np.float32)
+                if floor_load is not None:
+                    try:
+                        floor_load.result()
+                    except Exception:
+                        pass
+                    floor_load = None
 
-            def match_map():
-                found = None
-                if self._local is not None:
-                    pts, tree = self._local
-                    found = self._match_index(qp, des, pts, tree, gray.shape[1], gray.shape[0])
-                if found is None:
-                    found = self._match_index(qp, des, self.map_pts, self.surface_tree,
-                                             gray.shape[1], gray.shape[0])
-                return found
+                def match_map():
+                    found = None
+                    if self._local is not None:
+                        pts, tree = self._local
+                        found = self._match_index(qp, des, pts, tree, attempt_gray.shape[1], attempt_gray.shape[0])
+                    if found is None:
+                        found = self._match_index(qp, des, self.map_pts, self.surface_tree,
+                                                 attempt_gray.shape[1], attempt_gray.shape[0])
+                    return found
 
-            if self.floor_tree and not surface_only:
-                # 전역 지도/층 후보는 같은 query descriptor를 읽기만 하므로
-                # 병렬 실행해도 결과가 같다. 층 판별이 지도 인식보다 오래
-                # 걸려도 첫 표시가 그만큼 늦어지지 않는다.
-                map_future = self._index_pool.submit(match_map)
-                floor_future = self._index_pool.submit(
-                    self._match_index, qp, des, self.floor_pts, self.floor_tree,
-                    gray.shape[1], gray.shape[0])
-                result, floor = map_future.result(), floor_future.result()
+                if self.floor_tree and not surface_only:
+                    # 전역 지도/층 후보는 같은 query descriptor를 읽기만 하므로
+                    # 병렬 실행해도 결과가 같다. 층 판별이 지도 인식보다 오래
+                    # 걸려도 첫 표시가 그만큼 늦어지지 않는다.
+                    map_future = self._index_pool.submit(match_map)
+                    floor_future = self._index_pool.submit(
+                        self._match_index, qp, des, self.floor_pts, self.floor_tree,
+                        attempt_gray.shape[1], attempt_gray.shape[0])
+                    attempt_result, floor = map_future.result(), floor_future.result()
+                else:
+                    attempt_result, floor = match_map(), None
+                hint = floor or attempt_result
+                resolved = self.floor_resolver.resolve(qp, des, hint, attempt_gray.shape[1], attempt_gray.shape[0], floor_hint) if self.floor_resolver and not surface_only else None
+                if floor_hint is not None:
+                    if not resolved or resolved.get("ambiguous"):
+                        continue
+                    attempt_result = resolved
+                elif resolved and not resolved.get("ambiguous"):
+                    # Keep the screen-wide pose; localized floor strokes only identify
+                    # its layer, rather than replacing a well-constrained full fit.
+                    attempt_result = dict(hint, floor_id=resolved["floor_id"], group_id=resolved["group_id"], layer_known=True)
+                elif resolved and resolved.get("ambiguous"):
+                    continue
+                elif attempt_result is None and floor is not None:
+                    continue  # underground-like, unidentified floor
+                if attempt_result is None:
+                    continue
+                result, gray, mask = attempt_result, attempt_gray, attempt_mask
+                result.setdefault("floor_id", None)
+                result.setdefault("layer_known", True)
+                result["map_id"] = self._map_id(result)
+                result["mode"] = "sift"
+                self._epoch += 1
+                self._last_anchor = now
+                center = np.array(result["center_atlas"])
+                # Local search is only an optimization; failure retries global in this
+                # same frame. Margin follows current view size, not a fixed region.
+                radius = max(gray.shape) / result["zoom"] * 1.5
+                keep = (np.abs(self.map_pts - center) < radius).all(axis=1)
+                self._local = (self.map_pts[keep], train(self.map_des[keep])) if keep.sum() >= 32 else None
+                break
             else:
-                result, floor = match_map(), None
-            hint = floor or result
-            resolved = self.floor_resolver.resolve(qp, des, hint, gray.shape[1], gray.shape[0], floor_hint) if self.floor_resolver and not surface_only else None
-            if floor_hint is not None:
-                if not resolved or resolved.get("ambiguous"):
-                    self.reset(); return None
-                result = resolved
-            elif resolved and not resolved.get("ambiguous"):
-                # Keep the screen-wide pose; localized floor strokes only identify
-                # its layer, rather than replacing a well-constrained full fit.
-                result = dict(hint, floor_id=resolved["floor_id"], group_id=resolved["group_id"], layer_known=True)
-            elif resolved and resolved.get("ambiguous"):
-                self.reset(); return None
-            elif result is None and floor is not None:
-                self.reset(); return None  # underground-like, unidentified floor
-            if result is None:
-                self.reset(); return None
-            result.setdefault("floor_id", None)
-            result.setdefault("layer_known", True)
-            result["map_id"] = self._map_id(result)
-            result["mode"] = "sift"
-            self._epoch += 1
-            self._last_anchor = now
-            center = np.array(result["center_atlas"])
-            # Local search is only an optimization; failure retries global in this
-            # same frame. Margin follows current view size, not a fixed region.
-            radius = max(gray.shape) / result["zoom"] * 1.5
-            keep = (np.abs(self.map_pts - center) < radius).all(axis=1)
-            self._local = (self.map_pts[keep], train(self.map_des[keep])) if keep.sum() >= 32 else None
+                self.reset()
+                return None
         if result["mode"]=="flow" and len(result["_src"])<160:
             # Absolute SIFT points disappear at viewport edges during a pan.
             # Replenish before the next LK step, inside the verified map hull.

@@ -103,11 +103,29 @@ describe('safe migration',()=>{
 
 describe('sync context fence',()=>{
   it('rejects local profile writes and ignores delayed response after switching',async()=>{
-    const {db,p}=fresh();const sync=new HoYoSync(p,db);const sent:any[]=[];sync.setBridge(m=>sent.push(m));
-    const request=sync.refreshRemote(2,null);const q=sent[0];sync.onBridgeMessage({v:1,type:'hoyolab.query_response',query_id:q.query_id,ok:true,markers:[],collected:[],complete:true,account:'a'});await request;
-    p.enqueue('a',2,[{point_id:1,action:'mark'}]);expect(await sync.flushPending()).toBe(0);expect(sent.filter(m=>m.type==='hoyolab.write')).toHaveLength(0);
-    const late=sync.refreshRemote(7,null);const old=sent.at(-1);const b=p.createProfile('B');sync.setProfile(b);expect(await late).toBeNull();
-    sync.onBridgeMessage({v:1,type:'hoyolab.query_response',query_id:old.query_id,ok:true,markers:[],collected:[1],complete:true,account:'other'});
+    const {db,p}=fresh();
+    const sync=new HoYoSync(p,db);
+    const writeInputs: unknown[]=[];
+    let queryCall=0;
+    let resolveLate: ((value: unknown)=>void) | null=null;
+    sync.setTransport({
+      account: async () => ({ok:true,account:'a',account_name:null}),
+      query: async (input) => {
+        queryCall += 1;
+        if (queryCall === 1) return {ok:true,markers:[],collected:[],complete:true,account:'a'};
+        return await new Promise((resolve)=>{ resolveLate=resolve; }) as never;
+      },
+      write: async (input) => { writeInputs.push(input); return {ok:true,verified:true}; },
+      focus: async () => ({ok:true}),
+      labels: async () => ({ok:true,labels:[]}),
+      labelsWrite: async () => ({ok:true}),
+      detail: async () => ({ok:true}),
+    });
+    const request=sync.refreshRemote(2,null);await request;
+    p.enqueue('a',2,[{point_id:1,action:'mark'}]);expect(await sync.flushPending()).toBe(0);expect(writeInputs).toHaveLength(0);
+    const late=sync.refreshRemote(7,null);const b=p.createProfile('B');sync.setProfile(b);
+    resolveLate!({ok:true,markers:[],collected:[1],complete:true,account:'other'});
+    expect(await late).toBeNull();
     expect(sync.status.account).toBeNull();expect(b.remoteSnapshotPoints(7,'other').size).toBe(0);db.close();
   });
 });

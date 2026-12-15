@@ -21,16 +21,24 @@ export function minimapMarkerMetrics(manualSize=1):{radius:number;hitHalf:number
   return {radius,hitHalf:Math.max(9,Math.ceil(radius*MINIMAP_ICON_FACTOR)),iconFactor:MINIMAP_ICON_FACTOR};
 }
 
+/**
+ * 가장 넓은(축소된) 일반 지도 화면의 DIP/atlas 기준값.
+ * 실촬영 로그의 지도 배율은 gameScale 보정 후 대략 1.4~4.8 DIP/atlas 범위였다.
+ * 처음 열린 지도가 이미 확대돼 있어도 최소 크기로 고정되지 않도록 이 값을
+ * 시작 기준으로 쓴다. 더 넓게 보면 그때 기준을 낮춰 실제 최소 보기를 따른다.
+ */
+export const DEFAULT_MARKER_ZOOM_REFERENCE_DIP_PER_ATLAS = 1.4;
+
 /** Capture zoom is physical px/atlas px; size must follow DIP/atlas px. */
 export class MarkerZoomSizer {
   private references=new Map<number,number>();
+  constructor(private readonly defaultReference=DEFAULT_MARKER_ZOOM_REFERENCE_DIP_PER_ATLAS) {}
   update(mapId:number,zoom:number,scale:Scale):number {
     if(![zoom,scale.x,scale.y].every(n=>Number.isFinite(n)&&n>0))return 1;
     const current=zoom/Math.sqrt(scale.x*scale.y);
-    // Starting already zoomed in must not pin every later view to the minimum.
-    // Rebase only when a wider view is actually observed; panning/reopening at
-    // the same zoom keeps the reference, and returning inwards grows the icons.
-    const reference=Math.min(this.references.get(mapId)??current,current);
+    // 첫 프레임부터 절대 배율에 맞는 크기로 그린다. 이후 더 넓은 화면을 보면
+    // 그 배율을 해당 지도의 새 기준으로 삼아 최소 크기를 다시 맞춘다.
+    const reference=Math.min(this.references.get(mapId)??this.defaultReference,current);
     this.references.set(mapId,reference);
     return Math.min(MAX_DIAMETER/MIN_DIAMETER,Math.max(1,current/reference));
   }

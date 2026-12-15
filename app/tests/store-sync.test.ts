@@ -80,7 +80,7 @@ function resetStore(): void {
     engine: { state: 'idle', detail: '' },
     map: { open: false, located: false, zoom: null, floor: null, map_id: null },
     sync: { state: 'disconnected', account: null, account_known: false, last_error: null, pending_writes: 0, interval_missing: null },
-    hoyolabMap: { enabled: false, open: false, visible: false, follow: true, extension_account: true, opacity: 0.8, account: null, account_name: null, session_source: null, page_ready: false, tracking: false, interaction: false, map_id: null, floor: null, last_center_at: null, last_error: null, bounds: null },
+    hoyolabMap: { enabled: false, open: false, visible: false, follow: true, manager_open: false, manager_visible: false, manager_ready: false, manager_loading: false, manager_error: null, opacity: 0.8, account: null, account_name: null, session_source: null, page_ready: false, tracking: false, interaction: false, map_id: null, floor: null, last_center_at: null, last_error: null, bounds: null },
     filters: {},
     labels: [],
     markers: [],

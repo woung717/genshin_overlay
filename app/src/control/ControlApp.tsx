@@ -51,10 +51,37 @@ export default function ControlApp(): React.ReactElement {
   }, []);
   const gameWindows = useApp((s) => s.gameWindows);
   const engine = useApp((s) => s.engine);
+  const sync = useApp((s) => s.sync);
   const setEngine = useApp((s) => s.setEngine);
   const setSync = useApp((s) => s.setSync);
   const clickChord = useApp((s) => s.clickChord);
   const [page, setPage] = useState<PageId>('start');
+  const [loginToast, setLoginToast] = useState(false);
+  const loginToastShownRef = useRef(false);
+
+  // 앱 시작 뒤 HoYoLAB 계정 확인이 끝났는데 로그인되어 있지 않으면 한 번만 안내한다.
+  useEffect(() => {
+    if (loginToastShownRef.current) return;
+    if (sync.state === 'account_unknown' && !sync.account_known && sync.last_error) {
+      loginToastShownRef.current = true;
+      setLoginToast(true);
+    }
+  }, [sync.state, sync.account_known, sync.last_error]);
+  useEffect(() => {
+    if (sync.account_known) setLoginToast(false);
+  }, [sync.account_known]);
+  useEffect(() => {
+    if (!loginToast) return;
+    const timer = setTimeout(() => setLoginToast(false), 12_000);
+    return () => clearTimeout(timer);
+  }, [loginToast]);
+  const openManagerFromToast = async (): Promise<void> => {
+    try {
+      const result = await bridge.invoke<{ ok?: boolean; error?: string }>('hoyolab_manager:open');
+      if (result?.error || result?.ok === false) return;
+      setLoginToast(false);
+    } catch { /* ignore */ }
+  };
 
   // storeSync 배선: 시작 snapshot(state:get)과 이벤트(filters/panel/collapsed 포함)를 여기에도 둔다.
   useEffect(() => wireStoreElectron(), []);
@@ -161,6 +188,46 @@ export default function ControlApp(): React.ReactElement {
           </>}
         </div>
       </main>
+      {loginToast && (
+        <div
+          role="status"
+          data-login-toast="1"
+          style={{
+            position: 'fixed', right: 20, bottom: 20, zIndex: 100,
+            display: 'flex', alignItems: 'center', gap: 10, maxWidth: 380,
+            padding: '12px 14px', borderRadius: 10,
+            background: '#182420', color: '#f2f7f4',
+            border: '1px solid rgba(125,238,192,0.45)',
+            boxShadow: '0 10px 28px rgba(24,36,32,0.28)',
+            fontSize: 12, lineHeight: 1.45,
+          }}
+        >
+          <span>HoYoLAB 연동하려면 로그인이 필요해요.</span>
+          <button
+            type="button"
+            onClick={() => void openManagerFromToast()}
+            style={{
+              flexShrink: 0, padding: '5px 10px', borderRadius: 6,
+              background: '#0e7a5f', color: '#ffffff', border: '1px solid #0b7a55',
+              cursor: 'pointer', fontSize: 12, fontWeight: 600,
+            }}
+          >
+            관리 창 열기
+          </button>
+          <button
+            type="button"
+            aria-label="알림 닫기"
+            onClick={() => setLoginToast(false)}
+            style={{
+              flexShrink: 0, width: 22, height: 22, borderRadius: 11,
+              background: 'transparent', color: '#bfe9d7',
+              border: '1px solid rgba(255,255,255,0.18)', cursor: 'pointer', lineHeight: 1,
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -377,7 +444,6 @@ function MinimapSection(): React.ReactElement {
 
 function HoyolabMapSection(): React.ReactElement {
   const status = useApp((s) => s.hoyolabMap);
-  const sync = useApp((s) => s.sync);
   const captureStarted = useApp((s) => s.capture.requested);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -464,32 +530,14 @@ function HoyolabMapSection(): React.ReactElement {
     } finally { setBusy(false); }
   };
 
-  const toggleExtensionAccount = async (enabled: boolean): Promise<void> => {
+  const openManager = async (): Promise<void> => {
     setBusy(true); setFailed(false);
     try {
-      const r = await bridge.invoke<{ ok?: boolean; extension_account?: boolean; error?: string }>('hoyolab_map:extension_account', { enabled });
-      if (r?.error || r?.ok === false) { setFailed(true); setMessage(r?.error ?? '확장 계정 설정 실패'); return; }
-      setMessage(r?.extension_account
-        ? '이제 확장 프로그램을 켜 두면 지도 창도 자동으로 로그인돼요.'
-        : '자동 로그인을 껐어요. 지도 창에서 직접 로그인해 주세요.');
+      const r = await bridge.invoke<{ ok?: boolean; open?: boolean; error?: string }>('hoyolab_manager:open');
+      if (r?.error || r?.ok === false) { setFailed(true); setMessage(r?.error ?? 'HoYoLAB 관리 창을 열지 못했습니다.'); return; }
+      setMessage('HoYoLAB 지도 페이지를 일반 관리 창으로 열었어요. 같은 페이지라 로그인 상태와 지도가 그대로 이어져요.');
     } catch (error) {
-      setFailed(true); setMessage('확장 계정 설정 실패: ' + String(error));
-    } finally { setBusy(false); }
-  };
-
-  const importSession = async (): Promise<void> => {
-    setBusy(true); setFailed(false);
-    try {
-      const r = await bridge.invoke<{ ok?: boolean; skipped?: boolean; cookies?: number; account?: string | null; error?: string }>('hoyolab_map:import_session');
-      if (r?.ok) {
-        setMessage(r.skipped
-          ? '이미 같은 계정으로 로그인되어 있어요.'
-          : `로그인했어요${r.account ? ` (${r.account})` : ''}. 지도 창을 다시 불러올게요.`);
-      } else {
-        setFailed(true); setMessage(r?.error ?? '확장 계정 세션을 가져오지 못했습니다.');
-      }
-    } catch (error) {
-      setFailed(true); setMessage('확장 계정 세션 실패: ' + String(error));
+      setFailed(true); setMessage('HoYoLAB 관리 창 열기 실패: ' + String(error));
     } finally { setBusy(false); }
   };
 
@@ -498,7 +546,7 @@ function HoyolabMapSection(): React.ReactElement {
     try {
       const r = await bridge.invoke<{ ok?: boolean; enabled?: boolean; error?: string }>('hoyolab_map:toggle', { enabled });
       if (r?.error) { setFailed(true); setMessage(r.error); return; }
-      setMessage(r?.enabled ? 'HoYoLAB 지도 창을 켰어요. 켜져 있는 동안에는 미니맵 마커 대신 이 지도 창이 보여요.' : 'HoYoLAB 지도 창을 껐어요. 미니맵 마커가 다시 보여요.');
+      setMessage(r?.enabled ? '지도 창을 열었어요. 켜져 있는 동안에는 미니맵 마커 대신 이 지도 창이 보여요.' : 'HoYoLAB 지도 창을 껐어요. 미니맵 마커가 다시 보여요.');
     } catch (error) {
       setFailed(true); setMessage('설정 실패: ' + String(error));
     } finally { setBusy(false); }
@@ -569,7 +617,7 @@ function HoyolabMapSection(): React.ReactElement {
     : !status.open
       ? '아직 안 열림'
       : !status.visible
-        ? (captureStarted ? '큰 지도 보는 중이라 숨김' : '캡처를 켜면 보여요')
+        ? (captureStarted ? '큰 지도 보는 중이라 숨김' : '지도창 열기를 누르거나 캡처를 시작하면 보여요')
         : status.tracking
           ? (status.page_ready ? '내 위치를 따라가는 중' : '지도 준비 중')
           : '내 위치 찾는 중';
@@ -579,14 +627,16 @@ function HoyolabMapSection(): React.ReactElement {
   const lastCenter = status.last_center_at ? new Date(status.last_center_at).toLocaleTimeString() : '-';
   const mapAccount = status.account
     ? `${status.account_name ? `${status.account_name} (${status.account})` : status.account}`
-    : (status.session_source === 'extension' ? '확장 계정 확인 중' : '로그인 미확인');
-  const extensionAccount = sync.account
-    ? `${sync.account_name ? `${sync.account_name} (${sync.account})` : sync.account}`
-    : '연결 계정 없음';
+    : (status.session_source === 'manager' ? '관리 창 로그인 확인 중' : '로그인 미확인');
+  const managerLabel = status.manager_ready
+    ? (status.manager_visible ? '열림 · 사용 가능' : '숨김 · 사용 가능')
+    : status.manager_open
+      ? (status.manager_loading ? '여는 중…' : '준비 중')
+      : '닫힘';
 
   return <section style={{ padding: 18, border: '1px solid #dde3df', borderRadius: 12, background: '#ffffff', marginBottom: 20, fontSize: 12 }}>
-    <h2 style={{ fontSize: 15, margin: '0 0 4px' }}>HoYoLAB 지도 창<HelpTip text="지도 가운데에 내 위치와 가는 방향이 화살표로 보여요. 게임에서 큰 지도를 열면 지도 창은 숨고, 닫으면 다시 나타나요. 지도 창을 눌러도 게임 화면이 벗어나지 않고, 마커를 오른쪽 클릭하면 즐겨찾기가 바뀌어요. 확장 프로그램으로 자동 로그인할 수 있고, 로그인 정보는 이 앱에 저장하지 않아요. 이 창에서 바꾼 수집 상태는 HoYoLAB 계정 기록이라, 앱 기록과는 HoYoLAB 연동에서 맞출 수 있어요." /></h2>
-    <p style={{ color: '#5b6b63', margin: '0 0 8px' }}>게임 옆에 HoYoLAB 지도를 작은 창으로 띄워요. 켜면 미니맵 마커 대신 이 창이 보여요.</p>
+    <h2 style={{ fontSize: 15, margin: '0 0 4px' }}>HoYoLAB 지도 창<HelpTip text="앱을 켜면 지도 창은 숨긴 채 미리 불러와요. 지도창 열기를 누르면 바로 보여요. 지도 가운데에 내 위치와 가는 방향이 화살표로 보여요. 게임에서 큰 지도를 열면 지도 창은 숨고, 닫으면 다시 나타나요. 지도 창을 눌러도 게임 화면이 벗어나지 않고, 마커를 오른쪽 클릭하면 즐겨찾기가 바뀌어요. HoYoLAB 관리 창에서 로그인하면 같은 로그인 세션을 지도 창과 함께 사용해요. 이 창에서 바꾼 수집 상태는 HoYoLAB 계정 기록이라, 앱 기록과는 HoYoLAB 연동에서 맞출 수 있어요." /></h2>
+    <p style={{ color: '#5b6b63', margin: '0 0 8px' }}>게임 옆에 HoYoLAB 지도를 작은 창으로 띄워요. 앱을 켜면 숨김 상태로 미리 불러오고, <b>지도창 열기</b>를 누르면 보여요. 켜면 미니맵 마커 대신 이 창이 보여요.</p>
     <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
       <input type="checkbox" checked={status.enabled} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
       HoYoLAB 지도 창 띄우기
@@ -612,25 +662,23 @@ function HoyolabMapSection(): React.ReactElement {
       <span style={{ minWidth: 86, color: '#0b7a55' }}>{sizeValue} × {sizeHeight}</span>
       <span style={{ color: '#5b6b63' }}>조절하는 동안 미리 보여요.</span>
     </label>
-    <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
-      <input type="checkbox" checked={status.extension_account} disabled={busy} onChange={(e) => void toggleExtensionAccount(e.target.checked)} />
-      브라우저 확장 계정으로 자동 로그인
-    </label>
     <div style={{ marginTop: 6, color: failed ? '#b42318' : '#5b6b63' }}>
       상태: {stateLabel} · {mapLabel} · 로그인: {mapAccount} · 마지막으로 내 위치로 옮긴 시간: {lastCenter}
       {status.interaction ? ' · 지금은 지도 만지는 중' : ''}
     </div>
     <div style={{ marginTop: 2, color: '#5b6b63' }}>
-      브라우저 확장 계정: {extensionAccount}
+      HoYoLAB 관리 창: {managerLabel}
+      {status.manager_error ? ` · ${status.manager_error}` : ''}
     </div>
     {status.last_error && <div style={{ color: '#92580a', marginTop: 4 }}>{status.last_error}</div>}
     <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+      <button disabled={busy || status.visible} onClick={() => void toggle(true)} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>지도창 열기</button>
+      <button disabled={busy} onClick={() => void openManager()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>HoYoLAB 로그인/관리 창 열기</button>
       <button disabled={busy || !status.open || !status.visible} onClick={() => void interaction()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: status.interaction ? '#92400e' : '#0e7a5f', color: '#ffffff', border: `1px solid ${status.interaction ? '#b54708' : 'rgba(14,122,95,0.45)'}` }}>
-        {status.interaction ? '지도 만지기 끄기' : '지도 만지기 (로그인·검색)'}
+        {status.interaction ? '지도 만지기 끄기' : '지도 만지기 (직접 조작)'}
       </button>
-      <button disabled={busy || !status.open} onClick={() => void importSession()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>확장 프로그램 계정으로 로그인</button>
       <button disabled={busy || !status.open || !status.visible} onClick={() => void focusNow()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>내 위치로 지도 옮기기</button>
-      <button disabled={busy || !status.open} onClick={() => void account()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>로그인 확인</button>
+      <button disabled={busy} onClick={() => void account()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>로그인 확인</button>
       <button disabled={busy || !status.open} onClick={() => void reload()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>지도 새로고침</button>
       <button disabled={busy} onClick={() => void resetBounds()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>창 위치·크기 기본값으로</button>
     </div>
@@ -745,6 +793,7 @@ function MapCalibrationSection({ state, onRefresh }: {
 
 function SyncSection(): React.ReactElement {
   const sync = useApp((s) => s.sync);
+  const managerStatus = useApp((s) => s.hoyolabMap);
   const profile = useApp((s) => s.profile);
   const setSync = useApp((s) => s.setSync);
   const [busy, setBusy] = useState(false);
@@ -758,21 +807,6 @@ function SyncSection(): React.ReactElement {
 
   useEffect(() => {
     void bridge.invoke<{ browserFollow?: boolean }>('state:get').then((state) => setFollow(Boolean(state?.browserFollow))).catch(() => undefined);
-  }, []);
-
-  // 확장 버전 일치 표시: 앱이 제공하는 확장과 브라우저에 설치된 확장의 pong 보고 버전을 비교한다.
-  // 확장은 자동 업데이트가 안 되므로, 다르면 수동으로 다시 로드하라고 안내만 한다.
-  const [extStatus, setExtStatus] = useState<{ bundledVersion?: string | null; installedVersion?: string | null; match?: boolean | null } | null>(null);
-  useEffect(() => {
-    let disposed = false;
-    const loadExt = (): void => {
-      void bridge.invoke<{ bundledVersion?: string | null; installedVersion?: string | null; match?: boolean | null }>('extension:status')
-        .then((s) => { if (!disposed) setExtStatus(s); })
-        .catch(() => undefined);
-    };
-    loadExt();
-    const t = setInterval(loadExt, 5000);
-    return () => { disposed = true; clearInterval(t); };
   }, []);
 
   // 대기 중에는 경과 시간을 세서 보여준다 — 통신이 진행 중인지 사용자가 알 수 있게.
@@ -877,7 +911,7 @@ function SyncSection(): React.ReactElement {
     } else { setFailed(true); setMessage(String(result.reason ?? '지도 이동 실패')); }
   };
   // 지도 표시 항목 ↔ 앱 종류 필터. 수동 버튼이며 로그인·프로필 연결이 필요 없다.
-  // HoYoLAB 지도는 한 번에 한 지역만 보므로, 지도 탭에 열린 지역 기준으로 각각 적용한다.
+  // HoYoLAB 지도는 한 번에 한 지역만 보므로, 관리 창에 열린 지역 기준으로 각각 적용한다.
   const pullFilters = async (): Promise<void> => {
     const result = await run('sync:filters_pull');
     if (!result) return;
@@ -890,22 +924,12 @@ function SyncSection(): React.ReactElement {
     const mapLabel = typeof result.mapId === 'number' ? '이 지도에서는 ' : '';
     setMessage(`${mapLabel}앱에서 켜 둔 마커 종류를 HoYoLAB 지도에도 적용했어요: ${String(result.changed ?? 0)}개를 바꿨어요.`);
   };
-  const installExtension = async (): Promise<void> => {
-    setBusy(true); setFailed(false); setMessage('확장 프로그램 연결을 준비하는 중…');
-    try {
-      const result = await bridge.invoke<{ ok: boolean; message?: string; error?: string }>('extension:install');
-      if (result.ok) setMessage('준비가 됐어요. 아래 안내대로 확장 프로그램을 불러와 주세요.');
-      else { setFailed(true); setMessage(String(result.error ?? '브라우저 확장 설치에 실패했습니다.')); }
-    } catch (error) {
-      setFailed(true); setMessage('실패: ' + String(error));
-    } finally { setBusy(false); }
-  };
-  const openExtensionFolder = async (): Promise<void> => {
+  const openManager = async (): Promise<void> => {
     setBusy(true); setFailed(false);
     try {
-      const result = await bridge.invoke<{ ok: boolean; path?: string; error?: string }>('extension:open_folder');
-      if (result.ok) setMessage(`확장 폴더를 열었습니다: ${result.path ?? ''}`);
-      else { setFailed(true); setMessage(String(result.error ?? '확장 폴더를 열 수 없습니다.')); }
+      const result = await bridge.invoke<{ ok?: boolean; open?: boolean; error?: string }>('hoyolab_manager:open');
+      if (result?.error || result?.ok === false) { setFailed(true); setMessage(String(result.error ?? 'HoYoLAB 관리 창을 열지 못했습니다.')); return; }
+      setMessage('HoYoLAB 지도 페이지를 일반 관리 창으로 열었어요. 로그인한 뒤 계정 연결이나 기록 동기화를 눌러 주세요.');
     } catch (error) {
       setFailed(true); setMessage('실패: ' + String(error));
     } finally { setBusy(false); }
@@ -927,12 +951,13 @@ function SyncSection(): React.ReactElement {
 
   return <section style={{ fontSize: 12, marginBottom: 20, padding: 18, border: '1px solid #dde3df', borderRadius: 12, background: '#ffffff' }}>
     <div>
-      확장 프로그램: <span style={{ color: sync.state === 'disconnected' ? '#92580a' : '#0b7a55' }}>{sync.state === 'disconnected' ? '연결 안 됨' : '연결됨'}</span>
+      HoYoLAB 관리 창: <span style={{ color: managerStatus.manager_ready ? '#0b7a55' : '#92580a' }}>{managerStatus.manager_ready ? (managerStatus.manager_visible ? '열림 · 연결됨' : '숨김 · 사용 가능') : managerStatus.manager_open ? (managerStatus.manager_loading ? '여는 중…' : '준비 중') : '닫힘'}</span>
       {' · '}HoYoLAB 계정: {sync.account_name ? `${sync.account_name}` : (sync.account ?? '아직 확인 안 됨')}
       {' · '}보낼 변경: {sync.pending_writes}개
       {linked ? <span style={{ color: '#0b7a55' }}> · 지금 쓰는 기록이 연결돼 있어요</span> : <span style={{ color: '#92580a' }}> · 지금 쓰는 기록이 아직 연결되지 않았어요</span>}
     </div>
-    <p style={{ color: '#5b6b63', margin: '6px 0 0' }}>아래 버튼으로 HoYoLAB 기록을 가져오거나, 내 기록을 HoYoLAB에 보낼 수 있어요. 바꾸기 전에는 항상 확인을 받아요.</p>
+    {managerStatus.manager_error && <div style={{ color: '#92580a' }}>{managerStatus.manager_error}</div>}
+    <p style={{ color: '#5b6b63', margin: '6px 0 0' }}>HoYoLAB 관리 창에서 로그인한 뒤 아래 버튼으로 계정을 연결하고, HoYoLAB 기록을 가져오거나 내 기록을 보낼 수 있어요. 바꾸기 전에는 항상 확인을 받아요.</p>
     {sync.last_error && <div style={{ color: '#92580a' }}>{sync.last_error}</div>}
     {sync.interval_missing && <div style={{ color: '#92580a' }}>{sync.interval_missing}</div>}
     {!sync.account_known && <div style={{ color: '#92580a' }}>{ko.status.accountUnknown}</div>}
@@ -941,15 +966,17 @@ function SyncSection(): React.ReactElement {
       게임 위치를 HoYoLAB 지도에 자동으로 따라가기
     </label>
     <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+      <button disabled={busy} onClick={() => void openManager()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>HoYoLAB 로그인/관리 창 열기</button>
       <button disabled={busy || linked} onClick={() => void connect()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>HoYoLAB 계정 연결</button>
       <button disabled={busy} onClick={() => void refresh()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>{ko.settings.syncRefresh}</button>
       <button disabled={busy} onClick={() => void focusNow()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>지금 위치로 HoYoLAB 지도 옮기기</button>
       <button disabled={busy || !linked || pending !== null} onClick={() => void pull()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>HoYoLAB 기록 가져오기</button>
       <button disabled={busy || !linked || pending !== null} onClick={() => void push()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>내 기록을 HoYoLAB에 보내기</button>
       <button disabled={busy || !linked || sync.pending_writes === 0} title={sync.pending_writes === 0 ? '지금 보낼 변경이 없어요.' : '남은 변경을 HoYoLAB에 보내요.'} onClick={() => void flush()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>{ko.settings.syncFlush}</button>
-      <button disabled={busy} onClick={() => void pullFilters()} title="HoYoLAB 지도 탭에서 '표시하기'로 체크한 마커 종류만 앱 오버레이에 표시합니다. 지도 탭에 열린 지역 기준이며, 다른 지역은 그 지역을 열고 다시 눌러 주세요." style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>지도 표시 → 앱 필터</button>
-      <button disabled={busy} onClick={() => void pushFilters()} title="앱의 마커 종류 체크 상태를 HoYoLAB 지도 탭의 '표시하기' 항목에 적용합니다. 지도 탭에 열린 지역 기준입니다." style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>앱 필터 → 지도 표시</button>
+      <button disabled={busy} onClick={() => void pullFilters()} title="자동 동기화가 안 됐을 때 HoYoLAB 관리 창의 '표시하기' 체크를 앱 오버레이 필터로 한 번 더 맞춥니다." style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>지도 표시 → 앱 필터</button>
+      <button disabled={busy} onClick={() => void pushFilters()} title="자동 동기화가 안 됐을 때 앱의 마커 종류 체크를 HoYoLAB 관리 창의 '표시하기' 항목에 한 번 더 적용합니다." style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>앱 필터 → 지도 표시</button>
     </div>
+    <p style={{ color: '#5b6b63', margin: '6px 0 0' }}>마커 종류 표시 필터는 HoYoLAB 관리 창·지도 창의 <b>표시하기</b>와 앱의 종류 필터가 바뀔 때마다 실시간으로 서로 맞춰져요. 자동 반영이 안 될 때만 위 두 버튼으로 한 번 더 맞춰 주세요.</p>
     {pending && (
       <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 6, border: '1px solid rgba(181,71,8,0.35)', background: '#fff6e5' }}>
         <div style={{ color: '#92580a', fontWeight: 600 }}>
@@ -965,36 +992,6 @@ function SyncSection(): React.ReactElement {
         </div>
       </div>
     )}
-    <details style={{ marginTop: 8, color: '#5b6b63' }}>
-      <summary style={{ cursor: 'pointer' }}>처음 한 번만: 브라우저 확장 프로그램 연결하기</summary>
-      <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
-        <button disabled={busy} onClick={() => void installExtension()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>연결 준비하고 폴더 열기</button>
-        <button disabled={busy} onClick={() => void openExtensionFolder()} style={{ cursor: 'pointer', padding: '5px 10px', borderRadius: 6, background: '#0e7a5f', color: '#ffffff', border: '1px solid rgba(14,122,95,0.45)' }}>확장 프로그램 폴더 열기</button>
-      </div>
-      <p style={{ color: '#5b6b63', marginBottom: 0 }}>
-        자동으로 설치되지는 않아요. <b>연결 준비하고 폴더 열기</b>를 누른 뒤, Chrome은 chrome://extensions, Edge는 edge://extensions에서
-        개발자 모드를 켜고 그 폴더를 <b>압축해제된 확장 프로그램 로드</b>로 선택하세요. 브라우저를 완전히 껐다 켜야 적용돼요.
-      </p>
-      <p style={{
-        marginTop: 6, marginBottom: 0, fontWeight: 600,
-        color: extStatus?.match === true ? '#0b7a55' : extStatus?.match === false ? '#b54708' : '#5b6b63',
-      }}>
-        확장 버전 확인:{' '}
-        {extStatus?.installedVersion
-          ? `설치됨 v${extStatus.installedVersion}`
-          : sync.state === 'disconnected'
-            ? '브라우저 확장 미연결'
-            : '설치 버전 확인 불가 (구버전 확장일 수 있어요)'}
-        {extStatus?.bundledVersion ? ` · 앱 포함 v${extStatus.bundledVersion}` : ''}
-        {extStatus?.match === true
-          ? ' — 버전 일치 ✓'
-          : extStatus?.match === false
-            ? ' — 버전이 달라요. 위 폴더의 확장을 새로 로드해 주세요.'
-            : extStatus?.installedVersion
-              ? ' — 앱 포함 버전과 비교할 수 없어요.'
-              : ''}
-      </p>
-    </details>
     <details style={{ marginTop: 8, color: '#5b6b63' }}>
       <summary style={{ cursor: 'pointer' }}>문제가 있을 때 보낼 로그 (진단 로그)</summary>
       <DiagnosticsSection />

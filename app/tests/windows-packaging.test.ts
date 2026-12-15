@@ -39,7 +39,7 @@ describe('Windows portable packaging', () => {
     expect(gameData).toBeTruthy();
     expect(gameData?.filter).toContain('!teyvat_full_map.png');
     expect(pkg.build.win.extraResources).toContainEqual({ from: 'runtime', to: 'runtime' });
-    expect(pkg.build.win.extraFiles).toContainEqual({ from: 'dist-extension', to: 'extension' });
+    expect(pkg.build.win.extraFiles).toBeUndefined();
     expect(pkg.build.files).toContain('!runtime/**');
     // Vite copies public/ into dist/renderer, so shipping public/ again is waste.
     expect(pkg.build.files).toContain('!public/**');
@@ -52,18 +52,18 @@ describe('Windows portable packaging', () => {
     expect(pkg.devDependencies.ws).toBeUndefined();
   });
 
-  it('prepares the app build, bundled runtime, and extension before local Windows dist scripts', () => {
+  it('prepares the app build and bundled runtime before local Windows dist scripts', () => {
     for (const script of ['predist:win', 'predist:win:zip']) {
       expect(pkg.scripts[script]).toContain('npm run build');
       expect(pkg.scripts[script]).toContain('node scripts/build-win-runtime.mjs');
-      expect(pkg.scripts[script]).toContain('node scripts/pack-extension.mjs');
+      expect(pkg.scripts[script]).not.toContain('pack-extension');
     }
   });
 
-  it('does not auto-register the Native Host during npm start', () => {
+  it('does not package or build the retired browser extension during npm start', () => {
     const prepare = read('scripts/prepare-start.mjs');
     expect(prepare).not.toContain('native-host/install.mjs');
-    expect(prepare).toContain('pack-extension.mjs');
+    expect(prepare).not.toContain('pack-extension');
   });
 
   it('extracts the embeddable Python with zipfile instead of PowerShell Expand-Archive', () => {
@@ -97,10 +97,11 @@ describe('Windows portable packaging', () => {
     }
   });
 
-  it('CI builds the bundled runtime and extension before packaging and uploads the zip', () => {
+  it('CI builds the bundled runtime before packaging and uploads the zip', () => {
     const workflow = read(path.join('..', '.github', 'workflows', 'windows-portable.yml'));
     expect(workflow).toContain('node scripts/build-win-runtime.mjs');
-    expect(workflow).toContain('npm run ext:pack');
+    expect(workflow).not.toContain('npm run ext:pack');
+    expect(workflow).not.toContain('test:nmh-launcher');
     expect(workflow).toContain('npm run test:overlay-helper');
     expect(workflow).toContain('npm run test:modifiers');
     expect(workflow).toContain('electron-builder --win zip --x64');
@@ -120,7 +121,7 @@ describe('Windows portable packaging', () => {
     expect(workflow).not.toContain('Get-ChildItem app/release');
   });
 
-  it('ships the Windows overlay helper, portal extension registrar, and an app icon', () => {
+  it('ships the Windows overlay helper and an app icon', () => {
     expect(existsSync(path.join(ROOT, 'native', 'overlay-windows.ps1'))).toBe(true);
     expect(existsSync(path.join(ROOT, 'native', 'overlay-windows.cs'))).toBe(true);
     expect(existsSync(path.join(ROOT, 'native', 'modifiers-windows.cs'))).toBe(true);
@@ -131,7 +132,7 @@ describe('Windows portable packaging', () => {
     const helperBuild = read('scripts/build-windows-helper.mjs');
     expect(helperBuild).toContain('modifiers-windows.cs');
     expect(helperBuild).toContain('overlay-windows.cs');
-    expect(existsSync(path.join(ROOT, 'electron', 'portable-extension.ts'))).toBe(true);
+    expect(existsSync(path.join(ROOT, 'electron', 'portable-extension.ts'))).toBe(false);
     expect(existsSync(path.join(ROOT, 'build', 'icon.png'))).toBe(true);
     expect(existsSync(path.join(ROOT, 'build', 'icon.ico'))).toBe(true);
     expect(pkg.build.win.icon).toBe('build/icon.ico');

@@ -98,13 +98,12 @@ const API = {
     const allowed = new Set([
       'profiles:create', 'profiles:switch', 'profiles:rename', 'profiles:backup', 'profiles:export_file', 'profiles:import_file',
       'game:preview_enabled', 'game:thumbnails', 'capture:status', 'overlay:test', 'app:quit', 'app:info', 'state:get', 'debug:capture_overlay', 'filters:set', 'filters:set_all', 'panel:collapse', 'panel:settings', 'minimap:settings', 'minimap:anchor_now', 'minimap:place_cache_clear', 'map_calibration:settings', 'map_calibration:clear',
-      'extension:install', 'extension:open_folder', 'extension:status',
       'update:check', 'update:download', 'update:status', 'update:cancel', 'update:apply', 'update:open_release',
       'collected:set', 'collected:batch', 'favorites:set', 'undo',
       'game:window_select', 'game:window_list', 'capture:start', 'capture:stop', 'capture:source',
       'recognition:catalog', 'recognition:layer', 'floor:set', 'map:select', 'logs:recent',
       'performance:rendered', 'markers:current', 'markers:input', 'hoyolab:detail', 'labels:list', 'sync:connect', 'sync:refresh', 'sync:diff', 'sync:apply_remote', 'sync:push_all', 'sync:flush', 'sync:follow', 'sync:focus_now', 'sync:filters_pull', 'sync:filters_push',
-      'hoyolab_map:status', 'hoyolab_map:toggle', 'hoyolab_map:interaction', 'hoyolab_map:focus_now', 'hoyolab_map:follow', 'hoyolab_map:extension_account', 'hoyolab_map:opacity', 'hoyolab_map:size', 'hoyolab_map:size_preview', 'hoyolab_map:import_session', 'hoyolab_map:reset_bounds', 'hoyolab_map:account', 'hoyolab_map:reload',
+      'hoyolab_manager:open', 'hoyolab_map:status', 'hoyolab_map:toggle', 'hoyolab_map:interaction', 'hoyolab_map:focus_now', 'hoyolab_map:follow', 'hoyolab_map:opacity', 'hoyolab_map:size', 'hoyolab_map:size_preview', 'hoyolab_map:reset_bounds', 'hoyolab_map:account', 'hoyolab_map:reload',
       'import:progress', 'export:progress', 'panel:input', 'shortcuts:set', 'input:set_click_mode',
     ]);
     if (!allowed.has(channel)) return Promise.reject(new Error(`허용되지 않은 IPC 채널: ${channel}`));

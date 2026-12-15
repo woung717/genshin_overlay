@@ -6,8 +6,9 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "strict": true,
     "skipLibCheck": true,
-    "outDir": "dist",
-    "types": ["chrome"]
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "isolatedModules": true
   },
-  "include": ["src"]
+  "include": ["hoyolab-page"]
 }

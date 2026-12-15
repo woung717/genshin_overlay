@@ -8,7 +8,6 @@ import type { Affine6 } from './projection';
 
 export const HOYOLAB_MAP_SETTING = 'hoyolab.map_window';
 export const HOYOLAB_MAP_FOLLOW_SETTING = 'hoyolab.map_window_follow';
-export const HOYOLAB_MAP_EXTENSION_ACCOUNT_SETTING = 'hoyolab.map_window_extension_account';
 export const HOYOLAB_MAP_BOUNDS_SETTING = 'hoyolab.map_window_bounds';
 export const HOYOLAB_MAP_OPACITY_SETTING = 'hoyolab.map_window_opacity';
 export const HOYOLAB_MAP_URL = 'https://act.hoyolab.com/ys/app/interactive-map/index.html?lang=ko-kr';
@@ -42,6 +41,23 @@ export interface WindowBounds {
   y: number;
   width: number;
   height: number;
+}
+
+export interface HoyolabMapVisibilityInput {
+  enabled: boolean;
+  captureStarted: boolean;
+  /** 사용자가 이번 세션에 지도 창 열기를 눌렀는가. */
+  explicitOpen: boolean;
+  mapOpen: boolean;
+  /** 크기 슬라이더 조절 중 임시 표시. */
+  preview: boolean;
+}
+
+/** 지도 창 표시 규칙: 시작 시에는 숨김, 열기 버튼·캡처 시작·크기 미리보기만 표시한다. */
+export function shouldShowHoyolabMapWindow(input: HoyolabMapVisibilityInput): boolean {
+  if (input.preview) return true;
+  if (!input.enabled || input.mapOpen) return false;
+  return input.captureStarted || input.explicitOpen;
 }
 
 export interface HoyolabMapPoseInput {
@@ -357,7 +373,7 @@ export function isAllowedHoyolabUrl(value: unknown): boolean {
   }
 }
 
-/** HoYoLAB 로그인 페이지가 여는 외부 OAuth 제공자. 지도 창의 로그인 팝업에만 쓴다. */
+/** HoYoLAB 로그인 페이지가 여는 외부 OAuth 제공자. 지도/관리 창의 로그인 팝업에만 쓴다. */
 export function isAllowedHoyolabAuthUrl(value: unknown): boolean {
   if (typeof value !== 'string' || value.length > 4096) return false;
   try {
@@ -367,74 +383,6 @@ export function isAllowedHoyolabAuthUrl(value: unknown): boolean {
   } catch {
     return false;
   }
-}
-
-export interface ImportedHoyolabCookie {
-  name: string;
-  value: string;
-  domain: string;
-  path: string;
-  secure: boolean;
-  httpOnly: boolean;
-  expirationDate?: number;
-  sameSite?: 'unspecified' | 'no_restriction' | 'lax' | 'strict';
-}
-
-const AUTH_COOKIE_NAME = /^(ltoken|ltuid|ltmid|cookie_token|account_id|account_mid|login_ticket|stoken|stuid)(_v2)?$/i;
-const AUTH_COOKIE_DOMAIN = /(^|\.)(hoyolab\.com|hoyoverse\.com|mihoyo\.com)$/i;
-const SAME_SITE_VALUES = new Set(['unspecified', 'no_restriction', 'lax', 'strict']);
-
-/**
- * 확장이 보낸 쿠키 목록에서 HoYoLAB 지도 로그인에 필요한 최소 집합만 검증해 남긴다.
- * 쿠키 값은 로그/DB에 남기지 않고 Electron 세션에만 넣는다.
- */
-export function sanitizeHoyolabSessionCookies(value: unknown): ImportedHoyolabCookie[] {
-  if (!Array.isArray(value)) return [];
-  const seen = new Set<string>();
-  const out: ImportedHoyolabCookie[] = [];
-  for (const raw of value) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
-    const c = raw as Record<string, unknown>;
-    const name = typeof c.name === 'string' ? c.name.trim() : '';
-    const cookieValue = typeof c.value === 'string' ? c.value : '';
-    const domain = typeof c.domain === 'string' ? c.domain.trim() : '';
-    const path = typeof c.path === 'string' && c.path.startsWith('/') ? c.path : '/';
-    if (!name || name.length > 64 || !AUTH_COOKIE_NAME.test(name)) continue;
-    if (cookieValue.length > 4096 || !AUTH_COOKIE_DOMAIN.test(domain) || domain.length > 255 || path.length > 255) continue;
-    if (typeof c.secure !== 'boolean' || typeof c.httpOnly !== 'boolean') continue;
-    const sameSite = typeof c.sameSite === 'string' && SAME_SITE_VALUES.has(c.sameSite)
-      ? c.sameSite as ImportedHoyolabCookie['sameSite']
-      : undefined;
-    const expirationDate = typeof c.expirationDate === 'number' && Number.isFinite(c.expirationDate) && c.expirationDate > 0
-      ? c.expirationDate
-      : undefined;
-    const key = `${domain}|${path}|${name}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({
-      name, value: cookieValue, domain, path,
-      secure: c.secure, httpOnly: c.httpOnly,
-      ...(expirationDate === undefined ? {} : { expirationDate }),
-      ...(sameSite === undefined ? {} : { sameSite }),
-    });
-    if (out.length >= 64) break;
-  }
-  return out;
-}
-
-/** Electron cookies.set에 넘길 URL. 허용된 HoYoLAB 계열 도메인만 만든다. */
-export function hoyolabCookieUrl(domain: string, path: string): string | null {
-  const clean = typeof domain === 'string' ? domain.trim() : '';
-  if (!AUTH_COOKIE_DOMAIN.test(clean)) return null;
-  const host = clean.startsWith('.') ? clean.slice(1) : clean;
-  if (!host || host.length > 255) return null;
-  const cleanPath = typeof path === 'string' && path.startsWith('/') ? path : '/';
-  return `https://${host}${cleanPath}`;
-}
-
-/** 지도 창 세션에서 지워도 되는 HoYoLAB 인증 쿠키 이름인가. */
-export function isHoyolabAuthCookieName(name: unknown): boolean {
-  return typeof name === 'string' && name.length <= 64 && AUTH_COOKIE_NAME.test(name);
 }
 
 /**
@@ -447,7 +395,7 @@ export function buildHoyolabPageBridgeScript(): string {
   return String.raw`(() => {
   const KEY = '__genshinOverlayHoyolab';
   if (window[KEY]) {
-    if (window[KEY].version === 9) return true;
+    if (window[KEY].version === 11) return true;
     // 구버전 브리지는 이벤트 리스너를 깔끔히 제거할 수 없다. 페이지를 다시
     // 읽어 새 브리지만 설치되게 한다(앱은 로드 후 다시 주입한다).
     try { location.reload(); } catch (e) {}
@@ -455,6 +403,69 @@ export function buildHoyolabPageBridgeScript(): string {
   }
   const post = (payload) => {
     try { window.postMessage(Object.assign({ __genshinOverlayHoyolab: true }, payload), location.origin); } catch (e) {}
+  };
+  // 숨김 로딩된 지도 창에서도 마커 말풍선 상세를 읽을 수 있게 공개 상세 API를
+  // 페이지 컨텍스트에서 호출한다. 쿠키/토큰은 페이지 밖으로 내보내지 않는다.
+  const DETAIL_API_BASE = 'https://sg-public-api-static.hoyolab.com/common/map_user/ys_obc';
+  const DETAIL_APP_SN = 'ys_obc';
+  const DETAIL_LANG = 'ko-kr';
+  const DETAIL_CACHE_TTL_MS = 5 * 60 * 1000;
+  const DETAIL_CACHE_MAX = 300;
+  const detailCache = new Map();
+  const fetchPointDetail = async (pointId) => {
+    const cached = detailCache.get(pointId);
+    if (cached && Date.now() - cached.at < DETAIL_CACHE_TTL_MS) return cached.value;
+    const url = DETAIL_API_BASE + '/v1/map/point/info?app_sn=' + DETAIL_APP_SN
+      + '&lang=' + DETAIL_LANG + '&point_id=' + encodeURIComponent(String(pointId));
+    const controller = new AbortController();
+    const timer = setTimeout(() => { try { controller.abort(); } catch (e) {} }, 6000);
+    try {
+      const response = await window.fetch(url, { credentials: 'include', signal: controller.signal });
+      if (!response || !response.ok) throw new Error('HoYoLAB HTTP ' + (response ? response.status : 'error'));
+      const data = await response.json();
+      if (!data || data.retcode !== 0) throw new Error('HoYoLAB ' + (data ? data.retcode : 'error'));
+      const info = data.data && data.data.info;
+      if (!info || typeof info !== 'object' || Number(info.id) !== pointId) {
+        throw new Error('HoYoLAB 마커 상세 응답이 비어 있음');
+      }
+      const labelId = Number(info.label_id);
+      const content = typeof info.content === 'string' ? info.content.slice(0, 20000) : '';
+      const rawImg = typeof info.img === 'string' ? info.img.trim() : '';
+      const img = rawImg.length > 0 && rawImg.length <= 2048 && rawImg.toLowerCase().startsWith('https://')
+        ? rawImg : null;
+      const value = {
+        point_id: pointId,
+        label_id: Number.isSafeInteger(labelId) && labelId > 0 ? labelId : null,
+        content,
+        img,
+        last_update_time: typeof data.data.last_update_time === 'string'
+          ? data.data.last_update_time.slice(0, 80) : null,
+      };
+      detailCache.set(pointId, { at: Date.now(), value });
+      if (detailCache.size > DETAIL_CACHE_MAX) {
+        const oldest = detailCache.keys().next().value;
+        if (oldest !== undefined) detailCache.delete(oldest);
+      }
+      return value;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const detail = async (pointIdInput) => {
+    const pointId = Number(pointIdInput);
+    try {
+      if (!Number.isSafeInteger(pointId) || pointId <= 0) throw new Error('마커 ID 오류');
+      const value = await fetchPointDetail(pointId);
+      return Object.assign({ ok: true }, value);
+    } catch (error) {
+      return {
+        ok: false,
+        ...(Number.isSafeInteger(pointId) && pointId > 0 ? { point_id: pointId } : {}),
+        content: '',
+        img: null,
+        error: String(error),
+      };
+    }
   };
   const findRoot = () => {
     for (const selector of ['#root', '#app']) {
@@ -663,29 +674,48 @@ export function buildHoyolabPageBridgeScript(): string {
       return true;
     } catch (e) { return false; }
   };
-  // 사이트 핀/언핀(즐겨찾기) 변경 훅: Vuex markPointList 커밋을 구독해
-  // 추가/제거된 point_id만 메인에 알린다(앱 마커 favorite 동기화용).
-  // 설치 시점 목록은 베이스라인으로 삼아 보내지 않는다.
+  // 사이트 핀/언핀(수집 marked) 변경 훅: Vuex markPointList 커밋을 구독해
+  // 추가/제거된 point_id만 메인에 알린다(앱 수집 기록 동기화 및 다른 페이지 반영용).
+  // 설치 시점 목록은 베이스라인으로 삼아 보내지 않는다. 앱이 적용한 변경은 suppress로 제외한다.
   let pinWatchStore = null;
   let pinSnapshot = null;
-  const snapshotPinIds = (list) => {
-    const ids = new Set();
+  let suppressPinWatch = false;
+  let lastUserInputAt = 0;
+  const snapshotPinRecords = (list) => {
+    const map = new Map();
     if (Array.isArray(list)) {
       for (const row of list) {
-        const id = Number(row && row.point_id);
-        if (Number.isSafeInteger(id) && id > 0) ids.add(id);
+        if (!row || typeof row !== 'object') continue;
+        const id = Number(row.point_id);
+        if (!Number.isSafeInteger(id) || id <= 0) continue;
+        const labelId = Number(row.label_id);
+        const recordId = Number(row.id);
+        map.set(id, {
+          point_id: id,
+          ...(Number.isSafeInteger(labelId) && labelId > 0 ? { label_id: labelId } : {}),
+          ...(Number.isSafeInteger(recordId) && recordId > 0 ? { id: recordId } : {}),
+        });
       }
     }
-    return ids;
+    return map;
   };
   const emitPinDiff = (root, next) => {
     if (!pinSnapshot) { pinSnapshot = next; return; }
     const mapId = routeMapId(root);
     if (!Number.isSafeInteger(mapId) || mapId <= 0) { pinSnapshot = next; return; }
-    for (const id of next) {
-      if (!pinSnapshot.has(id)) post({ type: 'pin_changed', map_id: mapId, point_id: id, marked: true });
+    // 초기 지도 로딩/재조회로 전체 목록이 들어오는 커밋은 사용자 핀 변경이 아니다.
+    const recentInput = lastUserInputAt > 0 && Date.now() - lastUserInputAt < 15000;
+    if (!recentInput) { pinSnapshot = next; return; }
+    for (const [id, row] of next) {
+      if (!pinSnapshot.has(id)) {
+        post({
+          type: 'pin_changed', map_id: mapId, point_id: id, marked: true,
+          ...(row.label_id ? { label_id: row.label_id } : {}),
+          ...(row.id ? { record_id: row.id } : {}),
+        });
+      }
     }
-    for (const id of pinSnapshot) {
+    for (const id of pinSnapshot.keys()) {
       if (!next.has(id)) post({ type: 'pin_changed', map_id: mapId, point_id: id, marked: false });
     }
     pinSnapshot = next;
@@ -700,11 +730,14 @@ export function buildHoyolabPageBridgeScript(): string {
       if (pinWatchStore === store) return true;
       pinWatchStore = store;
       pinSnapshot = Array.isArray(store.state && store.state.markPointList)
-        ? snapshotPinIds(store.state.markPointList) : null;
+        ? snapshotPinRecords(store.state.markPointList) : null;
       store.subscribe((mutation, state) => {
         try {
           if (!mutation || mutation.type !== 'updateMarkPointList') return;
-          emitPinDiff(root, snapshotPinIds(state && state.markPointList));
+          const list = state && state.markPointList;
+          const next = snapshotPinRecords(list);
+          if (suppressPinWatch || window.__genshinOverlaySuppressPinWatch === true) { pinSnapshot = next; return; }
+          emitPinDiff(findRoot(), next);
         } catch (e) {}
       });
       return true;
@@ -1134,6 +1167,7 @@ export function buildHoyolabPageBridgeScript(): string {
     if (data.type === 'marker_state') toast(data.error === 'not_found' ? '앱 마커를 찾지 못했습니다' : (data.favorite ? '즐겨찾기 추가' : '즐겨찾기 해제'));
   });
   const onPointerDown = () => {
+    lastUserInputAt = Date.now();
     pause();
     // 창이 숨겨진 동안 크기가 바뀌어 resize 이벤트를 놓쳤을 수 있다.
     // 사용자가 패널을 건드리는 시점에 한 번 더 현재 폭으로 맞춘다.
@@ -1145,6 +1179,7 @@ export function buildHoyolabPageBridgeScript(): string {
   };
   document.addEventListener('pointerdown', onPointerDown, true);
   document.addEventListener('click', () => {
+    lastUserInputAt = Date.now();
     if (Date.now() - lastFilterEnsureAt >= 300) {
       lastFilterEnsureAt = Date.now();
       if (!ensureFilterPanelHook()) startFilterPanelObserver();
@@ -1171,7 +1206,8 @@ export function buildHoyolabPageBridgeScript(): string {
     }
   } catch (e) {}
   window[KEY] = {
-    version: 9,
+    version: 11,
+    detail,
     areas() {
       const root = findRoot();
       if (!root) return { ok: false, reason: 'no-root' };
@@ -1268,6 +1304,90 @@ export function buildHoyolabPageBridgeScript(): string {
         }
       }
       return { ok: true, considered, changed, page_map_id: routeMapId(root) };
+    },
+    applyMarkedChanges(mapId, changesInput) {
+      if (!Number.isSafeInteger(mapId) || mapId <= 0) return { ok: false, reason: 'invalid-map' };
+      if (!Array.isArray(changesInput) || changesInput.length > 5000) return { ok: false, reason: 'invalid-changes' };
+      const changes = [];
+      for (const raw of changesInput) {
+        if (!raw || typeof raw !== 'object') return { ok: false, reason: 'invalid-changes' };
+        const pointId = Number(raw.point_id);
+        if (!Number.isSafeInteger(pointId) || pointId <= 0 || typeof raw.marked !== 'boolean') {
+          return { ok: false, reason: 'invalid-changes' };
+        }
+        const recordId = Number(raw.id);
+        const labelId = Number(raw.label_id);
+        changes.push({
+          point_id: pointId,
+          marked: raw.marked,
+          ...(Number.isSafeInteger(recordId) && recordId > 0 ? { id: recordId } : {}),
+          ...(Number.isSafeInteger(labelId) && labelId > 0 ? { label_id: labelId } : {}),
+        });
+      }
+      try {
+        const root = findRoot();
+        if (!root) return { ok: false, reason: 'no-root', page_map_id: null };
+        const pageMapId = routeMapId(root);
+        if (pageMapId !== null && pageMapId !== mapId) {
+          return { ok: false, reason: 'map-mismatch', page_map_id: pageMapId };
+        }
+        const component = findMarkerComponent(root, mapId);
+        const store = (component && component.$store) || root.$store;
+        if (!store || typeof store.commit !== 'function' || !Array.isArray(store.state && store.state.markPointList)) {
+          return { ok: false, reason: 'no-store', page_map_id: pageMapId };
+        }
+        ensurePinWatch();
+        const byPoint = snapshotPinRecords(store.state.markPointList);
+        for (const change of changes) {
+          if (!change.marked) { byPoint.delete(change.point_id); continue; }
+          const existing = byPoint.get(change.point_id);
+          const markerItem = component && Array.isArray(component.markerList)
+            ? component.markerList.find((item) => Number(item && item.id) === change.point_id)
+            : null;
+          const markerLabel = Number(markerItem && markerItem.label_id);
+          const labelId = change.label_id !== undefined
+            ? change.label_id
+            : (existing && existing.label_id !== undefined
+              ? existing.label_id
+              : (Number.isSafeInteger(markerLabel) && markerLabel > 0 ? markerLabel : undefined));
+          const recordId = change.id !== undefined ? change.id : (existing && existing.id !== undefined ? existing.id : 1);
+          byPoint.set(change.point_id, {
+            point_id: change.point_id,
+            ...(labelId !== undefined ? { label_id: labelId } : {}),
+            id: recordId,
+          });
+        }
+        const next = Array.from(byPoint.values());
+        suppressPinWatch = true;
+        try {
+          store.commit('updateMarkPointList', next);
+        } finally {
+          suppressPinWatch = false;
+          pinSnapshot = snapshotPinRecords(store.state && store.state.markPointList);
+        }
+        const marked = new Map();
+        for (const row of next) {
+          const pointId = Number(row.point_id);
+          if (Number.isSafeInteger(pointId) && pointId > 0) marked.set(pointId, Number(row.id) || 1);
+        }
+        const markerList = component && Array.isArray(component.markerList) ? component.markerList : [];
+        for (const item of markerList) {
+          const marker = item && item.marker;
+          if (!marker || typeof marker.setMarkedState !== 'function') continue;
+          const pointId = Number(item.id);
+          if (marked.has(pointId)) {
+            if (!marker.marked) marker.setMarkedState('marked', marked.get(pointId));
+          } else if (marker.marked) {
+            marker.setMarkedState('default');
+          }
+        }
+        if (component && component.ciLayer && typeof component.ciLayer.throttleReset === 'function') component.ciLayer.throttleReset();
+        const gemit = (component && component.$gemit) || root.$gemit;
+        if (typeof gemit === 'function') gemit('updateMarkerCount');
+        return { ok: true, applied: changes.length, markers: markerList.length, page_map_id: pageMapId };
+      } catch (e) {
+        return { ok: false, reason: String(e).slice(0, 160), page_map_id: routeMapId(findRoot()) };
+      }
     },
     setCenter(mapId, x, y) {
       if (!Number.isSafeInteger(mapId) || mapId <= 0 || !Number.isFinite(x) || !Number.isFinite(y)) {

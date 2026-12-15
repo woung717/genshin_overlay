@@ -34,7 +34,6 @@ const allowedRuntimePatterns = [
   'native/modifiers-windows.exe',
   'native/modifiers.ps1',
   'native/overlay-windows.ps1',
-  'electron/native-host/host.mjs',
 ];
 
 describe('release packaging', () => {
@@ -47,13 +46,10 @@ describe('release packaging', () => {
     for (const pattern of runtimeFiles) {
       expect(pattern).not.toMatch(/^(src|tests|scripts|extension|benchmarks|debug)\//);
       expect(pattern).not.toMatch(/\/\*\.(ts|tsx|swift|mm)$/);
-      expect(pattern).not.toMatch(/^electron\/(?!native-host\/host\.mjs$)/);
+      expect(pattern).not.toMatch(/^electron\//);
     }
-    // Native Host는 런타임 의존성이므로 electron/ 안에서 이것만 허용한다.
-    expect(runtimeFiles).toContain('electron/native-host/host.mjs');
-    expect(runtimeFiles.filter((pattern) => pattern.startsWith('electron/'))).toEqual([
-      'electron/native-host/host.mjs',
-    ]);
+    // 소스 파일은 dist/main 번들에만 포함되고 electron/ 원본은 패키징하지 않는다.
+    expect(runtimeFiles.filter((pattern) => pattern.startsWith('electron/'))).toEqual([]);
     expect(pkg.build.files).toContain('!**/*.ts');
     expect(pkg.build.files).toContain('!**/*.tsx');
     expect(pkg.build.files).toContain('!**/*.map');
@@ -89,9 +85,11 @@ describe('release packaging', () => {
     }
   });
 
-  it('minifies main, renderer, and extension bundles without sourcemaps', () => {
+  it('minifies main, renderer, and page adapter bundles without sourcemaps', () => {
+    expect(pkg.scripts['build:main']).toContain('node scripts/build-page-adapter.mjs');
     expect(pkg.scripts['build:main']).toContain('node scripts/minify-main.mjs');
     expect(existsSync(path.join(ROOT, 'scripts', 'minify-main.mjs'))).toBe(true);
+    expect(existsSync(path.join(ROOT, 'scripts', 'build-page-adapter.mjs'))).toBe(true);
 
     const minifyMain = read('scripts/minify-main.mjs');
     expect(minifyMain).toContain('minify: true');
@@ -101,8 +99,9 @@ describe('release packaging', () => {
     expect(vite).toContain("minify: 'esbuild'");
     expect(vite).toContain('sourcemap: false');
 
-    const extension = read('scripts/build-extension.mjs');
-    expect(extension).toContain('minify: true');
-    expect(extension).toContain('sourcemap: false');
+    const adapter = read('scripts/build-page-adapter.mjs');
+    expect(adapter).toContain('minify: true');
+    expect(adapter).toContain('sourcemap: false');
+    expect(existsSync(path.join(ROOT, 'scripts', 'build-extension.mjs'))).toBe(false);
   });
 });

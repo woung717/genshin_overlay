@@ -90,11 +90,15 @@ export interface HoyolabMapState {
   open: boolean;
   visible: boolean;
   follow: boolean;
-  extension_account: boolean;
+  manager_open: boolean;
+  manager_visible: boolean;
+  manager_ready: boolean;
+  manager_loading: boolean;
+  manager_error: string | null;
   opacity: number;
   account: string | null;
   account_name: string | null;
-  session_source: 'extension' | 'manual' | null;
+  session_source: 'manager' | null;
   page_ready: boolean;
   tracking: boolean;
   interaction: boolean;
@@ -171,7 +175,7 @@ export const useApp = create<AppState>((set) => ({
   engine: { state: 'idle', detail: '' },
   map: { open: false, located: false, zoom: null, floor: null, map_id: null },
   minimap: { enabled: true, auto: true, calibration: { state: 'idle' }, active: false, anchored: false, anchor_map_id: null, anchor_floor: null, anchor_source: null, visible: false, lost: false, tracking: false, circle: null, scale: 1, dx: 0, dy: 0, visible_markers: 0, calibrating: false, pending: false },
-  hoyolabMap: { enabled: false, open: false, visible: false, follow: true, extension_account: true, opacity: 0.8, account: null, account_name: null, session_source: null, page_ready: false, tracking: false, interaction: false, map_id: null, area_id: null, area_name: null, floor: null, last_center_at: null, last_error: null, bounds: null, size_max_width: 720 },
+  hoyolabMap: { enabled: false, open: false, visible: false, follow: true, manager_open: false, manager_visible: false, manager_ready: false, manager_loading: false, manager_error: null, opacity: 0.8, account: null, account_name: null, session_source: null, page_ready: false, tracking: false, interaction: false, map_id: null, area_id: null, area_name: null, floor: null, last_center_at: null, last_error: null, bounds: null, size_max_width: 720 },
   sync: { state: 'disconnected', account: null, account_name: null, account_known: false, last_error: null, pending_writes: 0, interval_missing: null, page_map_id: null },
   gameWindows: [],
   filters: {},

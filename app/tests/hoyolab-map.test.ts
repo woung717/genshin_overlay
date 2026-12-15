@@ -8,14 +8,12 @@ import {
   hoyolabMapTarget,
   isAllowedHoyolabAuthUrl,
   isAllowedHoyolabUrl,
-  hoyolabCookieUrl,
   nextMinimapHeading,
   placeHoyolabMapWindow,
   sanitizeHoyolabMapOpacity,
-  sanitizeHoyolabSessionCookies,
-  type ImportedHoyolabCookie,
   sanitizeHoyolabMapBounds,
   shouldCenterHoyolabMap,
+  shouldShowHoyolabMapWindow,
   shrinkLegacyHoyolabMapBounds,
 } from '../electron/hoyolab-map';
 
@@ -38,6 +36,30 @@ describe('지도 전체 지역 고정', () => {
     expect(findWholeMapArea(areas, 0)).toBeNull();
     expect(findWholeMapArea(areas, -1)).toBeNull();
     expect(findWholeMapArea(areas, Number.NaN)).toBeNull();
+  });
+});
+
+describe('HoYoLAB 지도 창 표시 규칙', () => {
+  const base = {
+    enabled: true,
+    captureStarted: false,
+    explicitOpen: false,
+    mapOpen: false,
+    preview: false,
+  };
+  it('앱 시작 시 설정만 켜져 있고 열기를 누르지 않았으면 숨긴다', () => {
+    expect(shouldShowHoyolabMapWindow(base)).toBe(false);
+    expect(shouldShowHoyolabMapWindow({ ...base, enabled: false })).toBe(false);
+  });
+  it('지도창 열기를 누르면 캡처 전에도 보여 준다', () => {
+    expect(shouldShowHoyolabMapWindow({ ...base, explicitOpen: true })).toBe(true);
+  });
+  it('캡처 시작·미리보기·큰 지도·비활성 규칙을 지킨다', () => {
+    expect(shouldShowHoyolabMapWindow({ ...base, captureStarted: true })).toBe(true);
+    expect(shouldShowHoyolabMapWindow({ ...base, preview: true })).toBe(true);
+    expect(shouldShowHoyolabMapWindow({ ...base, captureStarted: true, mapOpen: true })).toBe(false);
+    expect(shouldShowHoyolabMapWindow({ ...base, explicitOpen: true, mapOpen: true })).toBe(false);
+    expect(shouldShowHoyolabMapWindow({ ...base, preview: true, enabled: false })).toBe(true);
   });
 });
 
@@ -168,30 +190,11 @@ describe('HoYoLAB 지도 창 좌표/스로틀', () => {
     expect(placeHoyolabMapWindow({ game: { x: 0, y: 0, width: 0, height: 0 }, mapOpen: false, size: { width: 500, height: 500 } })).toBeNull();
   });
 
-  it('확장 세션 쿠키는 HoYoLAB 인증 이름/도메인만 남기고 중복을 제거한다', () => {
-    const rows = [
-      { name: 'ltoken_v2', value: 'a', domain: '.hoyolab.com', path: '/', secure: true, httpOnly: true, sameSite: 'no_restriction', expirationDate: 123 },
-      { name: 'ltuid_v2', value: '42', domain: '.hoyolab.com', path: '/', secure: true, httpOnly: true },
-      { name: '_ga', value: 'x', domain: '.hoyolab.com', path: '/', secure: false, httpOnly: false },
-      { name: 'ltoken', value: 'bad-domain', domain: '.example.com', path: '/', secure: true, httpOnly: true },
-      { name: 'ltoken_v2', value: 'dup', domain: '.hoyolab.com', path: '/', secure: true, httpOnly: true },
-      { name: 'cookie_token_v2', value: 'b', domain: 'act.hoyolab.com', path: '/ys', secure: true, httpOnly: true, sameSite: 'lax' },
-    ];
-    const cookies = sanitizeHoyolabSessionCookies(rows);
-    expect(cookies.map((c: ImportedHoyolabCookie) => `${c.name}@${c.domain}`)).toEqual([
-      'ltoken_v2@.hoyolab.com',
-      'ltuid_v2@.hoyolab.com',
-      'cookie_token_v2@act.hoyolab.com',
-    ]);
-    expect(hoyolabCookieUrl('.hoyolab.com', '/')).toBe('https://hoyolab.com/');
-    expect(hoyolabCookieUrl('act.hoyolab.com', '/ys')).toBe('https://act.hoyolab.com/ys');
-    expect(hoyolabCookieUrl('example.com', '/')).toBeNull();
-  });
 });
 
 interface FakeListener { type: string; fn: (event: Record<string, unknown>) => void }
 
-function installFakePage(options: { mapId?: number; paused?: boolean; withFilterPanel?: boolean; withWatch?: boolean; throwingChild?: boolean; withPinStore?: boolean } = {}) {
+function installFakePage(options: { mapId?: number; paused?: boolean; withFilterPanel?: boolean; withWatch?: boolean; throwingChild?: boolean; withPinStore?: boolean; fetch?: (url: string, init?: RequestInit) => Promise<unknown> } = {}) {
   const listeners: FakeListener[] = [];
   const posts: unknown[] = [];
   const setView = vi.fn();
@@ -218,7 +221,18 @@ function installFakePage(options: { mapId?: number; paused?: boolean; withFilter
     });
   }
   const router = { currentRoute: { params: { mapId: String(options.mapId ?? 2) }, query: { shown_types: '' } }, replace };
-  const marker = { getLatLng: () => ({ lat: 300, lng: 400 }) };
+  const markerState = { marked: false };
+  const marker = {
+    getLatLng: () => ({ lat: 300, lng: 400 }),
+    get marked() { return markerState.marked; },
+    setMarkedState: vi.fn((kind: string) => { markerState.marked = kind === 'marked'; }),
+  };
+  const marker2State = { marked: false };
+  const marker2 = {
+    getLatLng: () => ({ lat: 0, lng: 0 }),
+    get marked() { return marker2State.marked; },
+    setMarkedState: vi.fn((kind: string) => { marker2State.marked = kind === 'marked'; }),
+  };
   const component = {
     currentMapId: options.mapId ?? 2,
     map: {
@@ -231,7 +245,7 @@ function installFakePage(options: { mapId?: number; paused?: boolean; withFilter
       }),
       latLngToContainerPoint: (ll: { lat: number; lng: number }) => ({ x: ll.lng, y: ll.lat }),
     },
-    markerList: [{ id: 101, marker }],
+    markerList: [{ id: 101, label_id: 1, marker }, { id: 102, label_id: 1, marker: marker2 }],
   };
   const throwingChild: Record<string, unknown> = {};
   if (options.throwingChild) {
@@ -266,16 +280,20 @@ function installFakePage(options: { mapId?: number; paused?: boolean; withFilter
     body: { appendChild: () => undefined },
     documentElement: { appendChild: () => undefined },
   };
-  const fakeWindow = {
+  const fakeWindow: Record<string, unknown> = {
     addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => { listeners.push({ type, fn }); },
     postMessage: (payload: unknown) => { posts.push(payload); },
+    ...(options.fetch ? { fetch: options.fetch } : {}),
   };
   const fakeLocation = { origin: 'https://act.hoyolab.com' };
   const run = new Function('window', 'document', 'location', buildHoyolabPageBridgeScript());
   run(fakeWindow, fakeDocument, fakeLocation);
   const bridge = (fakeWindow as { __genshinOverlayHoyolab?: Record<string, (...args: unknown[]) => unknown> }).__genshinOverlayHoyolab;
   if (!bridge) throw new Error('bridge not installed');
-  return { bridge, listeners, posts, setView, replace, router, panel, toggleLayer, watchCallbacks, pinStore };
+  return {
+    bridge, listeners, posts, setView, replace, router, panel, toggleLayer, watchCallbacks, pinStore,
+    marker, markerState, marker2, marker2State, window: fakeWindow,
+  };
 }
 
 describe('HoYoLAB 페이지 브리지 스크립트', () => {
@@ -309,16 +327,70 @@ describe('HoYoLAB 페이지 브리지 스크립트', () => {
   });
 
   it('핀 변경 훅: 베이스라인은 보내지 않고 markPointList 추가/제거만 pin_changed로 보낸다', () => {
-    const { posts, pinStore } = installFakePage({ mapId: 2, withPinStore: true });
+    const { posts, pinStore, listeners } = installFakePage({ mapId: 2, withPinStore: true });
     const pins = () => posts.filter((p) => (p as { type?: string }).type === 'pin_changed') as Array<Record<string, unknown>>;
     expect(pins()).toHaveLength(0);
+    // 사용자 조작 없이 전체 목록이 들어오는 초기 로딩 커밋은 전파하지 않는다.
+    pinStore.commit('updateMarkPointList', [{ point_id: 101 }, { point_id: 102 }, { point_id: 103 }]);
+    expect(pins()).toHaveLength(0);
+    listeners.find((l) => l.type === 'pointerdown')!.fn({});
+    pinStore.commit('updateMarkPointList', [{ point_id: 101 }, { point_id: 102 }, { point_id: 103 }, { point_id: 104 }]);
+    expect(pins()).toEqual([{ __genshinOverlayHoyolab: true, type: 'pin_changed', map_id: 2, point_id: 104, marked: true }]);
+    listeners.find((l) => l.type === 'pointerdown')!.fn({});
     pinStore.commit('updateMarkPointList', [{ point_id: 101 }, { point_id: 102 }]);
-    expect(pins()).toEqual([{ __genshinOverlayHoyolab: true, type: 'pin_changed', map_id: 2, point_id: 102, marked: true }]);
-    pinStore.commit('updateMarkPointList', [{ point_id: 101 }]);
-    expect(pins()).toHaveLength(2);
-    expect(pins()[1]).toMatchObject({ point_id: 102, marked: false });
+    expect(pins().at(-1)).toMatchObject({ point_id: 104, marked: false });
     pinStore.commit('unrelatedMutation', [{ point_id: 999 }]);
-    expect(pins()).toHaveLength(2);
+    expect(pins()).toHaveLength(3);
+  });
+
+  it('핀 변경 훅: 추가된 표시 기록의 label_id/record_id도 함께 보낸다', () => {
+    const { posts, pinStore, listeners } = installFakePage({ mapId: 2, withPinStore: true });
+    listeners.find((l) => l.type === 'pointerdown')!.fn({});
+    pinStore.commit('updateMarkPointList', [
+      { point_id: 101 },
+      { point_id: 102, label_id: 46, id: 9002 },
+    ]);
+    const added = posts.find((p) => (p as { type?: string }).type === 'pin_changed' && (p as { marked?: boolean }).marked === true);
+    expect(added).toMatchObject({ point_id: 102, marked: true, label_id: 46, record_id: 9002 });
+  });
+
+  it('같은 페이지의 관리 어댑터가 핀 상태를 갱신할 때는 pin_changed를 되돌려 보내지 않는다', () => {
+    const { window, posts, pinStore, listeners } = installFakePage({ mapId: 2, withPinStore: true });
+    listeners.find((l) => l.type === 'pointerdown')!.fn({});
+    (window as Record<string, unknown>).__genshinOverlaySuppressPinWatch = true;
+    pinStore.commit('updateMarkPointList', [{ point_id: 101 }, { point_id: 102, label_id: 1, id: 1102 }]);
+    const pins = () => posts.filter((p) => (p as { type?: string }).type === 'pin_changed');
+    expect(pins()).toHaveLength(0);
+    (window as Record<string, unknown>).__genshinOverlaySuppressPinWatch = false;
+    pinStore.commit('updateMarkPointList', [{ point_id: 101 }, { point_id: 102, label_id: 1, id: 1102 }, { point_id: 103 }]);
+    expect(pins()).toHaveLength(1);
+    expect(pins()[0]).toMatchObject({ point_id: 103, marked: true });
+  });
+
+  it('다른 페이지에서 온 핀 변경을 Vuex와 Leaflet 마커에 즉시 반영하고 자기 pin_changed는 보내지 않는다', () => {
+    const { bridge, pinStore, posts, marker, markerState, marker2, marker2State } = installFakePage({ mapId: 2, withPinStore: true });
+    markerState.marked = true;
+    const result = bridge.applyMarkedChanges(2, [
+      { point_id: 101, marked: false },
+      { point_id: 102, marked: true, id: 1102, label_id: 46 },
+    ]);
+    expect(result).toMatchObject({ ok: true, applied: 2, markers: 2, page_map_id: 2 });
+    expect(pinStore.state.markPointList).toEqual([{ point_id: 102, label_id: 46, id: 1102 }]);
+    expect(marker.setMarkedState).toHaveBeenCalledWith('default');
+    expect(marker2.setMarkedState).toHaveBeenCalledWith('marked', 1102);
+    expect(markerState.marked).toBe(false);
+    expect(marker2State.marked).toBe(true);
+    const pins = posts.filter((p) => (p as { type?: string }).type === 'pin_changed');
+    expect(pins).toHaveLength(0);
+  });
+
+  it('다른 지도를 보는 지도 창 페이지는 핀 변경을 거부하고 잘못된 형식도 막는다', () => {
+    const { bridge, pinStore } = installFakePage({ mapId: 2, withPinStore: true });
+    expect(bridge.applyMarkedChanges(7, [{ point_id: 101, marked: false }]))
+      .toMatchObject({ ok: false, reason: 'map-mismatch', page_map_id: 2 });
+    expect(bridge.applyMarkedChanges(2, [{ point_id: -1, marked: true }]))
+      .toMatchObject({ ok: false, reason: 'invalid-changes' });
+    expect(pinStore.state.markPointList).toEqual([{ point_id: 101 }]);
   });
 
   it('마커 표시 선택 읽기: leaf 상태와 그룹 AND를 돌려준다', () => {
@@ -423,5 +495,40 @@ describe('HoYoLAB 페이지 브리지 스크립트', () => {
     down!.fn({});
     expect(bridge.setCenter(2, 100, 200)).toEqual({ ok: true, paused: true });
     expect(bridge.setPlayerMarker(0, true)).toEqual({ ok: true, paused: true });
+  });
+
+  it('숨김 지도 창 페이지 브리지에서도 마커 상세를 읽고 캐시한다', async () => {
+    const fetch = vi.fn(async (url: string) => {
+      const pointId = Number(new URL(url).searchParams.get('point_id'));
+      if (pointId === 404) return { ok: true, json: async () => ({ retcode: -1, data: null }) };
+      return {
+        ok: true,
+        json: async () => ({
+          retcode: 0,
+          data: {
+            info: {
+              id: pointId,
+              label_id: 79,
+              content: '바위 슬라임 처치시 평범한 보물상자 획득',
+              img: 'https://upload-static.hoyoverse.com/wiki-ys-map/example.png',
+            },
+            last_update_time: '2026-12-09 12:00:00',
+          },
+        }),
+      };
+    });
+    const { bridge } = installFakePage({ mapId: 2, fetch });
+    const detail = await bridge.detail(4482);
+    expect(detail).toMatchObject({
+      ok: true, point_id: 4482, label_id: 79,
+      content: '바위 슬라임 처치시 평범한 보물상자 획득',
+      img: 'https://upload-static.hoyoverse.com/wiki-ys-map/example.png',
+      last_update_time: '2026-12-09 12:00:00',
+    });
+    await bridge.detail(4482);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const missing = await bridge.detail(404);
+    expect(missing).toMatchObject({ ok: false, point_id: 404, img: null });
+    expect(String(missing.error)).toContain('HoYoLAB');
   });
 });

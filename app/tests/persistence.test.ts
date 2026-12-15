@@ -106,6 +106,30 @@ describe('SQLite persistence', () => {
     expect(pending[0]).toMatchObject({ point_id: 9, attempts: 0 });
   });
 
+  it('사이트에서 직접 바꾼 포인트의 대기 작업은 다른 포인트를 건드리지 않고 완료 처리된다', () => {
+    const db = openDb(TMP + '_site-supersede.sqlite3', 'test-app-root');
+    const p = new Persist(db);
+    db.prepare("UPDATE profiles SET kind='sync',account_id='acct-site' WHERE id=?").run(p.profileId);
+    p.enqueue('acct-site', 2, [
+      { point_id: 7, action: 'mark' },
+      { point_id: 8, action: 'mark' },
+    ]);
+    const pending = p.pendingOps('acct-site');
+    p.setOpState(pending[1].id, 'error', '일시 오류');
+    expect(p.supersedePendingOps('acct-site', 2, [7], 'HoYoLAB 지도에서 직접 변경됨')).toBe(1);
+    const remaining = p.pendingOps('acct-site');
+    expect(remaining).toHaveLength(0);
+    const rows = db
+      .prepare('SELECT point_id,state,last_error FROM sync_queue ORDER BY id')
+      .all() as Array<{ point_id: number; state: string; last_error: string | null }>;
+    expect(rows[0]).toMatchObject({ point_id: 7, state: 'done', last_error: 'HoYoLAB 지도에서 직접 변경됨' });
+    expect(rows[1]).toMatchObject({ point_id: 8, state: 'error', last_error: '일시 오류' });
+    // 다른 계정/잘못된 맵은 건드리지 않는다.
+    expect(p.supersedePendingOps('other', 2, [8])).toBe(0);
+    expect(p.supersedePendingOps('acct-site', 7, [8])).toBe(0);
+    db.close();
+  });
+
   it('같은 포인트의 이전 pending/error 작업은 최신 토글로 대체한다', () => {
     const db = openDb(TMP + '_supersede.sqlite3', 'test-app-root');
     const p = new Persist(db);

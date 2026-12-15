@@ -17,8 +17,4 @@ await import('./ensure-native.mjs');
 if(!process.env.npm_execpath)fail('npm start로 실행해 주세요.');
 const build=spawnSync(process.execPath,[process.env.npm_execpath,'run','build'],{cwd:appRoot,stdio:'inherit'});
 if(build.status!==0)fail('앱 빌드 실패. 위 오류를 확인해 주세요.');
-const pack=spawnSync(process.execPath,[path.join(appRoot,'scripts','pack-extension.mjs')],{cwd:appRoot,stdio:'inherit'});
-if(pack.status!==0)fail('확장 패키징 실패. 위 오류를 확인해 주세요.');
-// Native Host 등록은 자동으로 하지 않는다. 설정 창 또는 트레이 메뉴의
-// '브라우저 확장 설치'에서 사용자가 선택할 때만 실행한다(수동: npm run ext:install).
-console.log('\n준비 완료. 설정 창에서 게임 창을 선택하고 캡처 시작을 누르세요. 브라우저 확장은 설정 창 또는 트레이 메뉴에서 선택 설치할 수 있습니다.');
+console.log('\n준비 완료. 설정 창에서 게임 창을 선택하고 캡처 시작을 누르세요. HoYoLAB 로그인·관리는 설정 창의 HoYoLAB 관리 창에서 할 수 있습니다.');

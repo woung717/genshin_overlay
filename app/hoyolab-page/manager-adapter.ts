@@ -1,17 +1,20 @@
-// MAIN world 어댑터. HoYoLAB 지도 페이지 컨텍스트 안에서 로그인 세션으로
-// 상태 읽기/쓰기를 수행한다. 쿠키·토큰은 이 페이지 컨텍스트 안에만 존재한다.
-// 앱(Native Host)에는 상태·좌표·표시용 계정 ID만 전달한다.
+// HoYoLAB 관리 창의 MAIN world에 주입되는 페이지 어댑터.
+// 앱이 executeJavaScript로 직접 메서드를 호출하며, 로그인 세션으로 상태 읽기/쓰기를 수행한다.
+// 쿠키·토큰은 이 페이지 컨텍스트 안에만 존재하고 앱으로 내보내지 않는다.
 //
 // 인증 경계(research/LIVE_PIN_AND_MAPPING.md §3, §4):
 //   - 공개 문서화 API가 없으므로 사용자의 로그인된 페이지 fetch(credentials: include) 경로를 사용.
-//   - 쿠키/토큰/비밀번호는 window.postMessage로도 내보내지 않는다.
 //   - 쓰기는 페이지가 확인한 계정이 있을 때만 허용하고, 서버 재조회로 검증한다.
 //   - 지도 좌표는 공개 point/list를 메모리 캐시한 뒤 현재 bbox로 필터링한다.
 (() => {
   if (window.top !== window) return;
   if (location.origin !== 'https://act.hoyolab.com') return;
+  const existing = (window as unknown as Record<string, unknown>).__genshinOverlayHoyolabManager as { version?: unknown } | undefined;
+  if (existing && existing.version === 1) return;
+  // 같은 창에 지도 브리지(__genshinOverlayHoyolab)가 먼저 설치되어 있으면
+  // 핀/필터 패널 이벤트 훅과 페이지 이벤트 전송은 브리지 하나만 담당한다.
+  const mapBridgePresent = Boolean((window as unknown as Record<string, unknown>).__genshinOverlayHoyolab);
 
-  const V = 1;
   const APP_SN = 'ys_obc';
   const LANG = 'ko-kr';
   const BASE = 'https://sg-public-api-static.hoyolab.com/common/map_user/ys_obc';
@@ -56,6 +59,7 @@
     $store?: {
       state?: { markPointList?: MarkedPointState[] };
       commit?: (type: string, payload: unknown) => void;
+      subscribe?: (fn: (mutation: { type?: string }, state: { markPointList?: MarkedPointState[] }) => void) => unknown;
     };
     $gemit?: (event: string, payload?: unknown) => void;
     $route?: { params?: Record<string, string> };
@@ -91,15 +95,18 @@
     children?: FilterLayerNode[];
   }
 
-  const token = new URL((document.currentScript as HTMLScriptElement | null)?.src ?? '', location.href).searchParams.get('bridge') ?? '';
-  if (token.length < 8) return;
-
   const cache = new Map<number, PointCache>();
   const markedCache = new Map<number, MarkedCache>();
   const detailCache = new Map<number, { at: number; value: PointDetail }>();
   let accountCache: { at: number; value: Account | null } | null = null;
   let accountDiagnostic = '';
   let pageResyncTimer: ReturnType<typeof setTimeout> | undefined;
+  // ---- 핀/언핀(수집 marked) 변경 감지 + 페이지 간 실시간 동기화 ----
+  let pinWatchStore: VueLike['$store'] | null = null;
+  let pinSnapshot: Map<number, MarkedPointState> | null = null;
+  let suppressPinWatch = false;
+  let lastUserInputAt = 0;
+  interface MarkedChange { point_id: number; marked: boolean; id?: number; label_id?: number }
 
   function summarizePayload(payload: unknown): string {
     if (!isRecord(payload)) return typeof payload;
@@ -121,7 +128,7 @@
   }
 
   function post(payload: Record<string, unknown>): void {
-    window.postMessage({ v: V, genshin_overlay_bridge_token: token, ...payload }, location.origin);
+    try { window.postMessage({ __genshinOverlayHoyolab: true, ...payload }, location.origin); } catch { /* ignore */ }
   }
 
   function isRecord(value: unknown): value is Record<string, unknown> {
@@ -135,6 +142,7 @@
     if (isRecord(payload.data)) {
       candidates.push(payload.data);
       if (isRecord(payload.data.user_info)) candidates.push(payload.data.user_info);
+      if (isRecord(payload.data.user)) candidates.push(payload.data.user);
     }
     candidates.push(payload);
     for (const item of candidates) {
@@ -150,7 +158,9 @@
   }
 
   async function getAccount(force = false): Promise<Account | null> {
-    if (!force && accountCache && Date.now() - accountCache.at < ACCOUNT_TTL_MS) return accountCache.value;
+    // 로그인 직후(팝업 OAuth 등) 캐시된 null이 오래 남지 않도록 빈 결과는 짧게만 캐시한다.
+    const ttl = accountCache?.value ? ACCOUNT_TTL_MS : 2000;
+    if (!force && accountCache && Date.now() - accountCache.at < ttl) return accountCache.value;
     let found: Account | null = null;
     const diag: string[] = [];
 
@@ -308,26 +318,22 @@
     return value;
   }
 
-  async function handleDetail(msg: Record<string, unknown>): Promise<void> {
-    const queryId = String(msg.query_id ?? '');
-    const pointId = Number(msg.point_id ?? 0);
+  async function detail(pointIdInput: unknown): Promise<Record<string, unknown>> {
+    const pointId = Number(pointIdInput);
     try {
       if (!Number.isSafeInteger(pointId) || pointId <= 0) throw new Error('마커 ID 오류');
-      const detail = await getPointDetail(pointId);
-      post({ type: 'hoyolab.detail_response', query_id: queryId, ok: true, ...detail });
+      const value = await getPointDetail(pointId);
+      return { ok: true, ...value };
     } catch (error) {
-      post({
-        type: 'hoyolab.detail_response',
-        query_id: queryId,
+      return {
         ok: false,
-        point_id: Number.isSafeInteger(pointId) && pointId > 0 ? pointId : undefined,
+        ...(Number.isSafeInteger(pointId) && pointId > 0 ? { point_id: pointId } : {}),
         content: '',
         img: null,
         error: String(error),
-      });
+      };
     }
   }
-
   async function ensureCache(mapId: number): Promise<PointCache> {
     const cached = cache.get(mapId);
     if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached;
@@ -346,7 +352,7 @@
     return null;
   }
 
-  /** HoYoLAB 탭이 실제로 보고 있는 지도 ID. 앱이 게임 지도 없이도 원격 상태를 읽을 때 사용한다. */
+  /** HoYoLAB 관리 창이 실제로 보고 있는 지도 ID. 앱이 게임 지도 없이도 원격 상태를 읽을 때 사용한다. */
   function currentPageMapId(): number | null {
     const root = findVueRoot();
     const routeId = Number(root?.$router?.currentRoute?.params?.mapId);
@@ -366,7 +372,7 @@
     return null;
   }
 
-  /** 표면(0)은 층 없음으로 정규화한다. 앱과 확장의 응답 스키마가 0을 거부하기 때문이다. */
+  /** 표면(0)은 층 없음으로 정규화한다. 앱 응답 스키마가 0을 거부하기 때문이다. */
   function normalizeFloorId(value: unknown): number | null {
     return Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : null;
   }
@@ -552,7 +558,7 @@
     const baseline = lastEmittedFilterSignature === null;
     lastEmittedFilterSignature = signature;
     post({
-      type: 'hoyolab.labels_changed',
+      type: 'labels_changed',
       labels: snapshot.labels,
       groups: snapshot.groups,
       page_map_id: currentPageMapId(),
@@ -586,6 +592,7 @@
   }
 
   function ensureFilterPanelHook(): boolean {
+    if (mapBridgePresent) return true;
     // 설치/이벤트 경로에서 호출되므로 어떤 예외도 밖으로 내보내지 않는다.
     try {
       if (hookedFilterPanel) {
@@ -613,8 +620,8 @@
     } catch { return false; }
   }
 
-  /** 지도 탭이 현재 보고 있는 지도의 마커 종류 표시 상태(체크)를 그대로 돌려준다. */
-  async function handleLabels(queryId: string): Promise<void> {
+  /** HoYoLAB 관리 창이 현재 보고 있는 지도의 마커 종류 표시 상태(체크)를 그대로 돌려준다. */
+  async function labels(): Promise<Record<string, unknown>> {
     try {
       const component = findFilterPanelComponent(findVueRoot());
       if (!component || !Array.isArray(component.filteredMarkerTypesData)) {
@@ -623,18 +630,17 @@
       ensureFilterPanelHook();
       const snapshot = readFilterPanelLabels(component);
       if (!snapshot) throw new Error('지도 페이지에서 표시 항목을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.');
-      post({ type: 'hoyolab.labels_response', query_id: queryId, ok: true, labels: snapshot.labels, groups: snapshot.groups, page_map_id: currentPageMapId() });
+      return { ok: true, labels: snapshot.labels, groups: snapshot.groups, page_map_id: currentPageMapId() };
     } catch (error) {
-      post({ type: 'hoyolab.labels_response', query_id: queryId, ok: false, error: String(error), labels: [], groups: [], page_map_id: currentPageMapId() });
+      return { ok: false, error: String(error), labels: [], groups: [], page_map_id: currentPageMapId() };
     }
   }
 
-  /** 앱이 보낸 종류별 표시 여부를 현재 지도 탭의 체크 상태에 적용한다.
+  /** 앱이 보낸 종류별 표시 여부를 현재 지도 페이지의 체크 상태에 적용한다.
    * 앱이 알지 못하는 종류는 건드리지 않는다(사용자가 페이지에서 따로 설정한 값 보존). */
-  async function handleLabelsWrite(msg: Record<string, unknown>): Promise<void> {
-    const requestId = String(msg.request_id ?? '');
+  async function labelsWrite(filtersInput: unknown): Promise<Record<string, unknown>> {
     try {
-      const rows = Array.isArray(msg.filters) ? msg.filters : [];
+      const rows = Array.isArray(filtersInput) ? filtersInput : [];
       const wanted = new Map<number, boolean>();
       for (const row of rows) {
         if (!isRecord(row)) throw new Error('표시 항목 형식 오류');
@@ -665,19 +671,121 @@
           try { await component.toggleLayer(child, desired); changed += 1; } catch { /* 개별 항목 실패는 나머지를 막지 않는다 */ }
         }
       }
-      post({ type: 'hoyolab.labels_write_response', request_id: requestId, ok: true, considered, changed, page_map_id: currentPageMapId() });
+      return { ok: true, considered, changed, page_map_id: currentPageMapId() };
     } catch (error) {
-      post({ type: 'hoyolab.labels_write_response', request_id: requestId, ok: false, error: String(error), considered: 0, changed: 0, page_map_id: currentPageMapId() });
+      return { ok: false, error: String(error), considered: 0, changed: 0, page_map_id: currentPageMapId() };
     }
   }
-
   /**
    * 앱이 서버에 직접 Pin/Unpin한 뒤 페이지의 로컬 상태를 같이 갱신한다.
    * 사이트의 individualMark는 쓰기 응답 후 Vuex markPointList를 고치고
    * 해당 마커의 불투명도를 바꾼다. 그 경로를 그대로 재현해 새로고침 없이
-   * 인터랙티브 지도 아이콘이 바뀌게 한다. 현재 탭이 다른 지도면 건너뛴다.
+   * 인터랙티브 지도 아이콘이 바뀌게 한다. 현재 페이지가 다른 지도를 보고 있으면 건너뛴다.
    */
   interface PageSyncResult { ok: boolean; reason?: string; markers?: number }
+
+  function snapshotMarkedState(list: unknown): Map<number, MarkedPointState> {
+    const map = new Map<number, MarkedPointState>();
+    if (!Array.isArray(list)) return map;
+    for (const row of list) {
+      if (!isRecord(row)) continue;
+      const pointId = Number(row.point_id);
+      if (!Number.isSafeInteger(pointId) || pointId <= 0) continue;
+      const labelId = Number(row.label_id);
+      const recordId = Number(row.id);
+      map.set(pointId, {
+        point_id: pointId,
+        ...(Number.isSafeInteger(labelId) && labelId > 0 ? { label_id: labelId } : {}),
+        ...(Number.isSafeInteger(recordId) && recordId > 0 ? { id: recordId } : {}),
+      });
+    }
+    return map;
+  }
+
+  function emitPinDiff(next: Map<number, MarkedPointState>): void {
+    if (!pinSnapshot) { pinSnapshot = next; return; }
+    const mapId = currentPageMapId();
+    if (mapId === null || !Number.isSafeInteger(mapId) || mapId <= 0) { pinSnapshot = next; return; }
+    // 페이지 초기 로딩/재조회로 전체 목록이 들어오는 커밋은 사용자 핀 변경이 아니다.
+    // 사용자 클릭 직후의 변경만 다른 페이지에 전파한다(쓰기 어댑터의 갱신은 suppress로 제외).
+    const recentInput = lastUserInputAt > 0 && Date.now() - lastUserInputAt < 15000;
+    if (!recentInput) { pinSnapshot = next; return; }
+    for (const [pointId, row] of next) {
+      if (pinSnapshot.has(pointId)) continue;
+      post({
+        type: 'pin_changed',
+        map_id: mapId,
+        point_id: pointId,
+        marked: true,
+        ...(row.label_id ? { label_id: row.label_id } : {}),
+        ...(row.id ? { record_id: row.id } : {}),
+      });
+    }
+    for (const pointId of pinSnapshot.keys()) {
+      if (!next.has(pointId)) post({ type: 'pin_changed', map_id: mapId, point_id: pointId, marked: false });
+    }
+    pinSnapshot = next;
+  }
+
+  function ensurePinWatch(): boolean {
+    if (mapBridgePresent) return true;
+    try {
+      const root = findVueRoot();
+      const store = root?.$store;
+      if (!store || typeof store.subscribe !== 'function') return false;
+      if (pinWatchStore === store) return true;
+      pinWatchStore = store;
+      const initial = store.state?.markPointList;
+      pinSnapshot = Array.isArray(initial) ? snapshotMarkedState(initial) : null;
+      store.subscribe((mutation, state) => {
+        try {
+          if (!mutation || mutation.type !== 'updateMarkPointList') return;
+          const list = Array.isArray(state?.markPointList) ? state.markPointList : pinWatchStore?.state?.markPointList;
+          const next = snapshotMarkedState(list);
+          if (suppressPinWatch) { pinSnapshot = next; return; }
+          emitPinDiff(next);
+        } catch { /* 페이지 이벤트 실패는 무시 */ }
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function applyMarkedListToComponent(component: VueLike | null, next: MarkedPointState[]): number {
+    const marked = new Map<number, number>();
+    for (const row of next) {
+      const pointId = Number(row.point_id);
+      if (Number.isSafeInteger(pointId) && pointId > 0) marked.set(pointId, Number(row.id) || 1);
+    }
+    const markerList = component?.markerList ?? [];
+    for (const item of markerList) {
+      const marker = item.marker;
+      if (!marker || typeof marker.setMarkedState !== 'function') continue;
+      const pointId = Number(item.id);
+      if (marked.has(pointId)) {
+        if (!marker.marked) marker.setMarkedState('marked', marked.get(pointId));
+      } else if (marker.marked) {
+        marker.setMarkedState('default');
+      }
+    }
+    component?.ciLayer?.throttleReset?.();
+    component?.$gemit?.('updateMarkerCount');
+    return markerList.length;
+  }
+
+  function commitMarkedState(store: NonNullable<VueLike['$store']>, next: MarkedPointState[]): void {
+    suppressPinWatch = true;
+    const previousSuppress = (window as unknown as Record<string, unknown>).__genshinOverlaySuppressPinWatch;
+    (window as unknown as Record<string, unknown>).__genshinOverlaySuppressPinWatch = true;
+    try {
+      store.commit?.('updateMarkPointList', next);
+    } finally {
+      suppressPinWatch = false;
+      (window as unknown as Record<string, unknown>).__genshinOverlaySuppressPinWatch = previousSuppress;
+      pinSnapshot = snapshotMarkedState(next);
+    }
+  }
 
   function syncPageMarkedState(
     mapId: number,
@@ -697,7 +805,7 @@
         ? current
         : (Number.isSafeInteger(routeMapId) && routeMapId > 0 ? routeMapId : currentPageMapId());
       if (pageMapId !== null && pageMapId !== mapId) {
-        return { ok: false, reason: `HoYoLAB 탭이 다른 지도를 보고 있음(${pageMapId} != ${mapId})` };
+        return { ok: false, reason: `HoYoLAB 관리 창이 다른 지도를 보고 있음(${pageMapId} != ${mapId})` };
       }
       if (!Array.isArray(store.state?.markPointList)) return { ok: false, reason: 'markPointList 상태를 찾지 못함' };
 
@@ -708,29 +816,68 @@
         ...(record.label_id !== null ? { label_id: record.label_id } : {}),
         ...(record.id !== null ? { id: record.id } : {}),
       }));
-      store.commit('updateMarkPointList', next);
-
-      const marked = new Map<number, number>();
-      for (const row of next) {
-        const pointId = Number(row.point_id);
-        if (Number.isSafeInteger(pointId) && pointId > 0) marked.set(pointId, Number(row.id) || 1);
-      }
-      const markerList = component.markerList ?? [];
-      for (const item of markerList) {
-        const marker = item.marker;
-        if (!marker || typeof marker.setMarkedState !== 'function') continue;
-        const pointId = Number(item.id);
-        if (marked.has(pointId)) {
-          if (!marker.marked) marker.setMarkedState('marked', marked.get(pointId));
-        } else if (marker.marked) {
-          marker.setMarkedState('default');
-        }
-      }
-      component.ciLayer?.throttleReset?.();
-      component.$gemit?.('updateMarkerCount');
-      return { ok: true, markers: markerList.length };
+      ensurePinWatch();
+      commitMarkedState(store, next);
+      const markers = applyMarkedListToComponent(component, next);
+      return { ok: true, markers };
     } catch (error) {
       return { ok: false, reason: `페이지 상태 갱신 예외: ${String(error).slice(0, 160)}` };
+    }
+  }
+
+  /** 표시 선택/핀 변경을 현재 페이지의 로컬 Vuex·Leaflet 아이콘에 즉시 반영한다(서버 쓰기 없음). */
+  async function applyMarkedChanges(input: unknown): Promise<Record<string, unknown>> {
+    const msg = isRecord(input) ? input : {};
+    try {
+      const mapId = Number(msg.mapId ?? 0);
+      if (!Number.isSafeInteger(mapId) || mapId <= 0) throw new Error('map_id 오류');
+      if (!Array.isArray(msg.changes) || msg.changes.length > 5000) throw new Error('핀 변경 형식 오류');
+      const changes: MarkedChange[] = [];
+      for (const raw of msg.changes) {
+        if (!isRecord(raw)) throw new Error('핀 변경 형식 오류');
+        const pointId = Number(raw.point_id);
+        if (!Number.isSafeInteger(pointId) || pointId <= 0 || typeof raw.marked !== 'boolean') throw new Error('핀 변경 형식 오류');
+        const recordId = Number(raw.id);
+        const labelId = Number(raw.label_id);
+        changes.push({
+          point_id: pointId,
+          marked: raw.marked,
+          ...(Number.isSafeInteger(recordId) && recordId > 0 ? { id: recordId } : {}),
+          ...(Number.isSafeInteger(labelId) && labelId > 0 ? { label_id: labelId } : {}),
+        });
+      }
+      const root = findVueRoot();
+      if (!root) return { ok: false, reason: 'no-root', page_map_id: currentPageMapId() };
+      const pageMapId = currentPageMapId();
+      if (pageMapId !== null && pageMapId !== mapId) {
+        return { ok: false, reason: `map-mismatch:${pageMapId}`, page_map_id: pageMapId };
+      }
+      const component = findMarkStatusComponent(root, mapId, changes.map((c) => c.point_id)) ?? findMapComponent(root, mapId);
+      const store = component?.$store ?? root.$store;
+      if (!store || typeof store.commit !== 'function' || !Array.isArray(store.state?.markPointList)) {
+        return { ok: false, reason: 'no-store', page_map_id: pageMapId };
+      }
+      const byPoint = snapshotMarkedState(store.state.markPointList);
+      for (const change of changes) {
+        if (!change.marked) { byPoint.delete(change.point_id); continue; }
+        const existing = byPoint.get(change.point_id);
+        const markerItem = component?.markerList?.find((item) => Number(item.id) === change.point_id);
+        const markerLabel = Number(markerItem?.label_id);
+        const labelId = change.label_id ?? existing?.label_id ?? (Number.isSafeInteger(markerLabel) && markerLabel > 0 ? markerLabel : undefined);
+        const recordId = change.id ?? existing?.id ?? 1;
+        byPoint.set(change.point_id, {
+          point_id: change.point_id,
+          ...(labelId !== undefined ? { label_id: labelId } : {}),
+          id: recordId,
+        });
+      }
+      const next = [...byPoint.values()];
+      ensurePinWatch();
+      commitMarkedState(store, next);
+      const markers = applyMarkedListToComponent(component, next);
+      return { ok: true, applied: changes.length, markers, page_map_id: pageMapId };
+    } catch (error) {
+      return { ok: false, reason: String(error).slice(0, 160), page_map_id: currentPageMapId() };
     }
   }
 
@@ -745,9 +892,9 @@
     }, PAGE_RESYNC_MS);
   }
 
-  async function handleFocus(msg: Record<string, unknown>): Promise<void> {
-    const requestId = String(msg.request_id ?? '');
-    const mapId = Number(msg.map_id ?? 0);
+  async function focus(input: unknown): Promise<Record<string, unknown>> {
+    const msg = isRecord(input) ? input : {};
+    const mapId = Number(msg.mapId ?? 0);
     const x = Number(msg.x);
     const y = Number(msg.y);
     try {
@@ -767,8 +914,7 @@
       if (component?.map) {
         const zoom = component.map.getZoom();
         component.map.setView([y, x], Number.isFinite(zoom) ? zoom : undefined, { animate: true });
-        post({ type: 'hoyolab.focus_response', request_id: requestId, ok: true, via: 'map' });
-        return;
+        return { ok: true, via: 'map' };
       }
       const router = root?.$router;
       if (!router || typeof router.replace !== 'function') {
@@ -790,62 +936,69 @@
           }
         }, 800);
       }
-      post({ type: 'hoyolab.focus_response', request_id: requestId, ok: true, via: 'router' });
+      return { ok: true, via: 'router' };
     } catch (error) {
-      post({ type: 'hoyolab.focus_response', request_id: requestId, ok: false, error: String(error) });
+      return { ok: false, error: String(error) };
     }
   }
 
-  async function handleAccount(queryId: string): Promise<void> {
+  async function account(): Promise<Record<string, unknown>> {
     try {
-      const account = await getAccountReliable(true);
-      post({
-        type: 'hoyolab.account_response',
-        query_id: queryId,
+      const info = await getAccountReliable(true);
+      return {
         ok: true,
-        account: account?.account ?? null,
-        account_name: account?.account_name ?? null,
+        account: info?.account ?? null,
+        account_name: info?.account_name ?? null,
         page_map_id: currentPageMapId(),
-        ...(account ? {} : { diagnostic: accountDiagnostic }),
-      });
+        ...(info ? {} : { diagnostic: accountDiagnostic }),
+      };
     } catch (error) {
-      post({
-        type: 'hoyolab.account_response',
-        query_id: queryId,
+      return {
         ok: false,
         error: String(error),
         account: null,
+        account_name: null,
         page_map_id: currentPageMapId(),
         diagnostic: accountDiagnostic || String(error),
-      });
+      };
     }
   }
 
-  async function handleQuery(msg: Record<string, unknown>): Promise<void> {
-    const queryId = String(msg.query_id ?? '');
-    const mapId = Number(msg.map_id ?? 0);
-    const bbox = isRecord(msg.bbox) ? msg.bbox as { x0: number; y0: number; x1: number; y1: number } : null;
-    const labelIds = Array.isArray(msg.label_ids) ? msg.label_ids.filter((id): id is number => Number.isSafeInteger(id)) : null;
-    const floorId = Number.isSafeInteger(msg.floor_id) ? Number(msg.floor_id) : null;
-    const includeMarkers = msg.include_markers !== false;
+  async function query(input: unknown): Promise<Record<string, unknown>> {
+    const msg = isRecord(input) ? input : {};
+    const mapId = Number(msg.mapId ?? 0);
+    let bbox: { x0: number; y0: number; x1: number; y1: number } | null = null;
+    const labelIds = Array.isArray(msg.labelIds)
+      ? msg.labelIds.filter((id): id is number => Number.isSafeInteger(id) && Number(id) > 0)
+      : null;
+    const floorId = Number.isSafeInteger(msg.floorId) && Number(msg.floorId) > 0 ? Number(msg.floorId) : null;
+    const includeMarkers = msg.includeMarkers !== false;
 
     try {
+      if (!Number.isSafeInteger(mapId) || mapId <= 0) throw new Error('map_id 오류');
+      if (msg.bbox !== undefined && msg.bbox !== null) {
+        if (!isRecord(msg.bbox)) throw new Error('bbox 오류');
+        const raw = msg.bbox;
+        const x0 = Number(raw.x0), y0 = Number(raw.y0), x1 = Number(raw.x1), y1 = Number(raw.y1);
+        if (![x0, y0, x1, y1].every(Number.isFinite) || x1 < x0 || y1 < y0) throw new Error('bbox 오류');
+        bbox = { x0, y0, x1, y1 };
+      }
       // 좌표(markers)를 쓰는 조회만 공개 포인트 목록(지도 전체 수천 건)을 내려받는다.
-      // 계정·수집 확인과 병렬로 미리 받아 두고, include_markers=false면 아예 요청하지
+      // 계정·수집 확인과 병렬로 미리 받아 두고, includeMarkers=false면 아예 요청하지
       // 않는다. 수집 목록·계정 확인만으로 끝나야 느린 회선에서 첫 읽기가 25초 대기로 보이지 않는다.
       const cachedPromise: Promise<PointCache> | null = includeMarkers ? ensureCache(mapId) : null;
       const accountInfo = await getAccountReliable();
-      let account = accountInfo;
+      let activeAccount = accountInfo;
       let markedIds: number[] | null = null;
       let collectionComplete = false;
-      if (account) {
+      if (activeAccount) {
         try {
           markedIds = await getMarkedList(mapId);
           collectionComplete = true;
         } catch {
           // 세션 만료·일시 오류를 '수집 0개' 또는 계정 확인 성공으로 해석하지 않는다.
           invalidateAccount();
-          account = null;
+          activeAccount = null;
         }
       }
 
@@ -871,23 +1024,19 @@
         }));
       }
 
-      post({
-        type: 'hoyolab.query_response',
-        query_id: queryId,
+      return {
         ok: true,
         markers,
         markers_truncated: truncated,
         collected: markedIds ?? [],
         complete: collectionComplete,
-        account: account?.account ?? null,
-        account_name: account?.account_name ?? null,
+        account: activeAccount?.account ?? null,
+        account_name: activeAccount?.account_name ?? null,
         page_map_id: currentPageMapId(),
-        ...(account ? {} : { account_diagnostic: accountDiagnostic }),
-      });
+        ...(activeAccount ? {} : { account_diagnostic: accountDiagnostic }),
+      };
     } catch (error) {
-      post({
-        type: 'hoyolab.query_response',
-        query_id: queryId,
+      return {
         ok: false,
         error: String(error),
         markers: [],
@@ -896,34 +1045,33 @@
         account: null,
         page_map_id: currentPageMapId(),
         account_diagnostic: accountDiagnostic,
-      });
+      };
     }
   }
 
-  async function handleWrite(msg: Record<string, unknown>): Promise<void> {
-    const requestId = String(msg.request_id ?? '');
-    const mapId = Number(msg.map_id ?? 0);
+  async function write(input: unknown): Promise<Record<string, unknown>> {
+    const msg = isRecord(input) ? input : {};
+    const mapId = Number(msg.mapId ?? 0);
     const ops = Array.isArray(msg.ops) ? msg.ops : [];
 
-    let account: Account | null = null;
+    let activeAccount: Account | null = null;
     try {
-      account = await getAccount(true);
+      activeAccount = await getAccount(true);
     } catch {
-      account = null;
+      activeAccount = null;
     }
-    if (!account) {
-      post({
-        type: 'hoyolab.write_response',
-        request_id: requestId,
+    if (!activeAccount) {
+      return {
         ok: false,
         verified: false,
         account: null,
-        unverified_reason: 'HoYoLAB 계정을 확인하지 못했습니다. 지도 페이지에서 로그인한 뒤 다시 시도해 주세요.',
-      });
-      return;
+        unverified_reason: 'HoYoLAB 계정을 확인하지 못했습니다. 관리 창에서 로그인한 뒤 다시 시도해 주세요.',
+      };
     }
 
     try {
+      if (!Number.isSafeInteger(mapId) || mapId <= 0) throw new Error('map_id 오류');
+      if (!ops.length || ops.length > 100) throw new Error('쓰기 작업 형식 오류');
       // 앱 큐에 같은 포인트의 mark/unmark가 함께 들어와도 서버에는 마지막
       // 의도만 보낸다. 두 작업을 모두 보내면 최종 상태와 각 작업을 따로
       // 검증할 수 없어 재조회가 항상 실패한다.
@@ -955,11 +1103,18 @@
       let afterRecords = await getMarkedRecords(mapId, true);
       const checkAfter = (records: MarkedRecord[]) => {
         const after = new Set(records.map((record) => record.point_id));
-        return validOps.map((op) => ({
-          point_id: op.point_id,
-          action: op.action,
-          ok: op.action === 'mark' ? after.has(op.point_id) : !after.has(op.point_id),
-        }));
+        const byPoint = new Map(records.map((record) => [record.point_id, record]));
+        return validOps.map((op) => {
+          const ok = op.action === 'mark' ? after.has(op.point_id) : !after.has(op.point_id);
+          const record = op.action === 'mark' && ok ? byPoint.get(op.point_id) : undefined;
+          return {
+            point_id: op.point_id,
+            action: op.action,
+            ok,
+            ...(record && record.id !== null ? { record_id: record.id } : {}),
+            ...(record && record.label_id !== null ? { label_id: record.label_id } : {}),
+          };
+        });
       };
       let results = checkAfter(afterRecords);
       // 서버 반영이 한 박자 늦는 경우가 있어 불일치 항목만 짧게 재조회한다.
@@ -972,91 +1127,60 @@
       const verifiedOps = results
         .filter((row) => row.ok)
         .map((row) => ({ point_id: row.point_id, action: row.action }));
-      // 서버 재조회로 확인된 항목이 하나라도 있으면 현재 탭의 아이콘을 실제
+      // 서버 재조회로 확인된 항목이 하나라도 있으면 현재 페이지의 아이콘을 실제
       // 목록에 맞춘다. 일부만 실패해도 성공한 항목은 즉시 반영된다.
       const pageSync = verifiedOps.length
         ? syncPageMarkedState(mapId, verifiedOps, afterRecords)
         : { ok: false, reason: '서버 재조회 검증 실패' };
       if (verifiedOps.length) schedulePageResync(mapId);
-      post({
-        type: 'hoyolab.write_response',
-        request_id: requestId,
+      return {
         ok: true,
         verified,
         results,
         page_synced: pageSync.ok,
         ...(pageSync.ok ? {} : { page_sync_reason: pageSync.reason ?? '페이지 상태 갱신 실패' }),
-        account: account.account,
-        account_name: account.account_name,
+        account: activeAccount.account,
+        account_name: activeAccount.account_name,
         ...(verified ? {} : { unverified_reason: '쓰기 후 재조회 결과가 요청과 일치하지 않습니다.' }),
-      });
+      };
     } catch (error) {
       invalidateAccount();
-      post({
-        type: 'hoyolab.write_response',
-        request_id: requestId,
+      return {
         ok: false,
         verified: false,
-        account: account.account,
-        account_name: account.account_name,
+        account: activeAccount.account,
+        account_name: activeAccount.account_name,
         error: String(error),
+      };
+    }
+  }
+
+  const api = { version: 1, account, query, write, focus, labels, labelsWrite, detail, applyMarkedChanges };
+  (window as unknown as Record<string, unknown>).__genshinOverlayHoyolabManager = api;
+  if (!mapBridgePresent) {
+    ensurePinWatch();
+
+    // 표시 선택 변경 훅 설치: 설치 시점에 바로 찾고, 이후에는 지도 전환
+    // (hashchange)과 사용자 조작(pointerdown/click) 때만 다시 확인한다.
+    // 아직 패널이 없으면 MutationObserver로 등장을 지켜보다 설치한다(주기 탐색 없음).
+    if (!ensureFilterPanelHook()) startFilterPanelObserver();
+    try {
+      window.addEventListener('hashchange', () => {
+        hookedFilterPanel = null;
+        lastEmittedFilterSignature = null;
+        lastFilterEnsureAt = 0;
+        if (!ensureFilterPanelHook()) startFilterPanelObserver();
       });
+    } catch { /* 해시 리스너가 없어도 클릭으로 발견한다 */ }
+    if (typeof document.addEventListener === 'function') {
+      const ensureOnInteraction = (): void => {
+        lastUserInputAt = Date.now();
+        if (Date.now() - lastFilterEnsureAt < 300) return;
+        lastFilterEnsureAt = Date.now();
+        if (!ensureFilterPanelHook()) startFilterPanelObserver();
+      };
+      document.addEventListener('pointerdown', ensureOnInteraction, true);
+      document.addEventListener('click', ensureOnInteraction, true);
     }
   }
-
-  window.addEventListener('message', (event: MessageEvent) => {
-    if (event.origin !== location.origin || event.source !== window) return;
-    const msg = event.data as Record<string, unknown>;
-    if (!isRecord(msg) || msg.v !== V || msg.genshin_overlay_bridge_token !== token) return;
-    if (msg.type !== 'hoyolab.query' && msg.type !== 'hoyolab.write' && msg.type !== 'hoyolab.account' && msg.type !== 'hoyolab.focus' && msg.type !== 'hoyolab.labels' && msg.type !== 'hoyolab.labels_write' && msg.type !== 'hoyolab.detail') return;
-    if (msg.type === 'hoyolab.account') {
-      if (typeof msg.query_id === 'string') void handleAccount(msg.query_id);
-      return;
-    }
-    if (msg.type === 'hoyolab.detail') {
-      if (typeof msg.query_id === 'string') void handleDetail(msg);
-      return;
-    }
-    if (msg.type === 'hoyolab.query') {
-      if (typeof msg.query_id === 'string') void handleQuery(msg);
-      return;
-    }
-    if (msg.type === 'hoyolab.focus') {
-      if (typeof msg.request_id === 'string') void handleFocus(msg);
-      return;
-    }
-    if (msg.type === 'hoyolab.labels') {
-      if (typeof msg.query_id === 'string') void handleLabels(msg.query_id);
-      return;
-    }
-    if (msg.type === 'hoyolab.labels_write') {
-      if (typeof msg.request_id === 'string') void handleLabelsWrite(msg);
-      return;
-    }
-    if (typeof msg.request_id === 'string') void handleWrite(msg);
-  });
-
-  // 표시 선택 변경 훅 설치: 설치 시점에 바로 찾고, 이후에는 지도 전환
-  // (hashchange)과 사용자 조작(pointerdown/click) 때만 다시 확인한다.
-  // 아직 패널이 없으면 MutationObserver로 등장을 지켜보다 설치한다(주기 탐색 없음).
-  if (!ensureFilterPanelHook()) startFilterPanelObserver();
-  try {
-    window.addEventListener('hashchange', () => {
-      hookedFilterPanel = null;
-      lastEmittedFilterSignature = null;
-      lastFilterEnsureAt = 0;
-      if (!ensureFilterPanelHook()) startFilterPanelObserver();
-    });
-  } catch { /* 해시 리스너가 없어도 클릭으로 발견한다 */ }
-  if (typeof document.addEventListener === 'function') {
-    const ensureOnInteraction = (): void => {
-      if (Date.now() - lastFilterEnsureAt < 300) return;
-      lastFilterEnsureAt = Date.now();
-      if (!ensureFilterPanelHook()) startFilterPanelObserver();
-    };
-    document.addEventListener('pointerdown', ensureOnInteraction, true);
-    document.addEventListener('click', ensureOnInteraction, true);
-  }
-
-  post({ type: 'genshinoverlay.adapter_ready' });
 })();

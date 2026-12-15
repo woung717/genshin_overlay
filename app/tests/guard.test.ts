@@ -22,20 +22,18 @@ describe('FixtureGuard (fixture에서 원격·캡처 경로 하드 잠금)', () 
     ]);
   });
 
-  it('fixture 모드: 원격 브라우저 쿼리/쓰기와 NMH 브리지 연결을 거부한다', () => {
+  it('fixture 모드: 원격 HoYoLAB 관리 창 쿼리/쓰기를 거부한다', () => {
     const { guard, breaches } = makeGuard(true);
     expect(guard.denyRemote('hoyolab.query')).toBe(true);
     expect(guard.denyRemote('hoyolab.write')).toBe(true);
-    expect(guard.denyBridge('NMH 연결')).toBe(true);
-    expect(breaches.some((b) => b.startsWith('remote:'))).toBe(true);
-    expect(breaches.some((b) => b.startsWith('bridge:'))).toBe(true);
+    expect(breaches).toEqual(['remote:hoyolab.query', 'remote:hoyolab.write']);
   });
 
   it('일반 모드: 어떤 경로도 잠글 수 없다(위반 콜백 미호출)', () => {
     const { guard, breaches } = makeGuard(false);
     expect(guard.denyCapture('capture:start(window)')).toBe(false);
     expect(guard.denyRemote('hoyolab.query')).toBe(false);
-    expect(guard.denyBridge('NMH 연결')).toBe(false);
+    expect(guard.denyRemote('hoyolab.write')).toBe(false);
     expect(breaches.length).toBe(0);
   });
 
@@ -45,7 +43,6 @@ describe('FixtureGuard (fixture에서 원격·캡처 경로 하드 잠금)', () 
     const guard = new FixtureGuard(false, () => { calls += 1; });
     void guard.denyRemote('x');
     void guard.denyCapture('y');
-    void guard.denyBridge('z');
     expect(calls).toBe(0);
   });
 });
