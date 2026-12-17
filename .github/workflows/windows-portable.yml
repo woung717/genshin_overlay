@@ -36,6 +36,18 @@ jobs:
       - name: Install app dependencies
         run: npm ci
 
+      - name: Set up Python test environment
+        run: |
+          python -m venv ../.venv
+          ../.venv/Scripts/python.exe -m pip install --upgrade pip
+          ../.venv/Scripts/python.exe -m pip install -r engine/requirements.txt
+
+      - name: Run TypeScript tests
+        run: npm test
+
+      - name: Run engine tests
+        run: npm run test:engine
+
       - name: Build bundled Python runtime
         run: node scripts/build-win-runtime.mjs
 

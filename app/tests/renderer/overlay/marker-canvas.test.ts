@@ -1,0 +1,140 @@
+// MarkerCanvas 직접 테스트: 추출된 순수 기하/상태 로직과 DOM 히트 레이어 렌더링.
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../../src/bridge', () => ({
+  bridge: {
+    invoke: vi.fn(async () => null),
+    input: { onMarkersShift: vi.fn(() => () => undefined), setReady: vi.fn(), setTargets: vi.fn() },
+  },
+}));
+
+import MarkerCanvas from '../../../src/overlay/MarkerCanvas';
+import { useApp, type AppState, type MarkerItem } from '../../../src/store';
+import {
+  computeMarkerVisibility, detailErrorText, markerDisplayMetrics, markerFrameColor, markerHitLayout,
+  markerKey, markerStyleKey, nextBrokenImages, parseMarkersShift, pickClickedMarker,
+  sanitizeDetailResult, shiftedHoverMarker, tooltipImageUrl, tooltipLabel,
+} from '../../../src/overlay/model/markerCanvasModel';
+
+const TOOLTIP_IMAGE_URL = 'https://x/a.png';
+
+const marker = (over: Partial<MarkerItem> = {}): MarkerItem => ({
+  map_id: 2, point_id: 10, label_id: 4, x: 100, y: 50, collected: false, favorite: false, ...over,
+});
+
+function setStore(patch: Partial<AppState>): void {
+  Object.assign(useApp.getInitialState(), patch);
+  useApp.setState(patch);
+}
+
+beforeEach(() => {
+  const s = useApp.getInitialState();
+  setStore({
+    markers: [],
+    panel: { ...s.panel, opacity: 0.9, markerSize: 1, hideCollected: false },
+    map: { ...s.map, open: true, marker_zoom_scale: 1 },
+    minimap: { ...s.minimap, active: false },
+  });
+});
+
+describe('markerCanvasModel', () => {
+  it('builds keys, parses shift payloads and derives frame colors/styles', () => {
+    expect(markerKey({ map_id: 2, point_id: 7 })).toBe('2:7');
+    expect(parseMarkersShift({ x: 3, y: -4 })).toEqual({ x: 3, y: -4 });
+    expect(parseMarkersShift({ x: 3, y: Number.NaN })).toBeNull();
+    expect(parseMarkersShift({ x: '3', y: 4 })).toBeNull();
+    expect(parseMarkersShift(null)).toBeNull();
+    expect(markerFrameColor(marker({ favorite: true }))).toBe(0xf5ce71);
+    expect(markerFrameColor(marker({ collected: true }))).toBe(0x8b969c);
+    expect(markerFrameColor(marker())).toBe(0xe5efeb);
+    expect(markerStyleKey(13, marker({ collected: true }), true)).toBe('13:true:false:true');
+    expect(markerStyleKey(13, marker({ collected: true }), false)).not.toBe(markerStyleKey(13, marker({ collected: true }), true));
+  });
+
+  it('computes map/minimap metrics and anchored hit rectangles', () => {
+    expect(markerDisplayMetrics(false, 1, 1)).toEqual({ radius: 12.5, hitHalf: 13, iconFactor: 1.65 });
+    expect(markerDisplayMetrics(true, 1, 1)).toEqual({ radius: 8.5, hitHalf: 14, iconFactor: 1.6 });
+    const pin = marker({ label_id: 2, x: 200, y: 80 });
+    expect(markerHitLayout(pin, false, 1, 1, 12.5)).toEqual({ left: 187, top: 54.5, width: 26, height: 26 });
+    expect(markerHitLayout(pin, true, 1, 1, 12.5)).toEqual({ left: 186, top: 66, width: 28, height: 28 });
+    const item = marker({ label_id: 4, x: 100, y: 50 });
+    expect(markerHitLayout(item, false, 1, 1, 12.5)).toEqual({ left: 87, top: 37, width: 26, height: 26 });
+  });
+
+  it('hides markers outside the minimap circle and nulls them without a circle', () => {
+    const markers = [marker({ point_id: 1, x: 0, y: 0 }), marker({ point_id: 2, x: 100, y: 0 })];
+    const mapVisible = computeMarkerVisibility(markers, { x: 5, y: 5 }, false, null, 1);
+    expect([...mapVisible.values()]).toEqual([true, true]);
+    const circle = { x: 0, y: 0, radius: 50 };
+    const miniVisible = computeMarkerVisibility(markers, { x: 0, y: 0 }, true, circle, 1);
+    expect(miniVisible.get('2:1')).toBe(true);
+    expect(miniVisible.get('2:2')).toBe(false);
+    const noCircle = computeMarkerVisibility(markers, { x: 0, y: 0 }, true, null, 1);
+    expect([...noCircle.values()]).toEqual([false, false]);
+  });
+
+  it('picks the nearest visible minimap marker to the click point', () => {
+    const a = marker({ point_id: 1, x: 0, y: 0 });
+    const b = marker({ point_id: 2, x: 10, y: 0 });
+    const visibility = new Map([['2:1', true], ['2:2', true]]);
+    expect(pickClickedMarker(a, [a, b], false, { x: 0, y: 0 }, 1, visibility, { x: 9, y: 0 })).toBe(a);
+    expect(pickClickedMarker(a, [a, b], true, { x: 0, y: 0 }, 1, visibility, { x: 9, y: 0 })).toBe(b);
+    const onlyA = new Map([['2:1', true], ['2:2', false]]);
+    expect(pickClickedMarker(a, [a, b], true, { x: 0, y: 0 }, 1, onlyA, { x: 9, y: 0 })).toBe(a);
+    expect(pickClickedMarker(a, [a, b], true, { x: 0, y: 0 }, 1, visibility, { x: 500, y: 500 })).toBe(a);
+    expect(pickClickedMarker(a, [], true, { x: 0, y: 0 }, 1, visibility, { x: 0, y: 0 })).toBe(a);
+  });
+
+  it('normalizes detail responses, error text, hover anchors and tooltip data', () => {
+    const valid = sanitizeDetailResult({ ok: true, point_id: 1 });
+    expect(valid).toEqual({ ok: true, point_id: 1 });
+    expect(sanitizeDetailResult(null)).toEqual({ ok: false, error: 'HoYoLAB 응답 형식 오류' });
+    expect(sanitizeDetailResult({ ok: 'yes' })).toEqual({ ok: false, error: 'HoYoLAB 응답 형식 오류' });
+    expect(detailErrorText({})).toBe('HoYoLAB 마커 상세를 읽지 못했습니다.');
+    expect(detailErrorText({ error: 'x'.repeat(400) })).toHaveLength(300);
+
+    const current = { marker: marker({ point_id: 10, x: 10, y: 20 }), anchor: { x: 10, y: 20 } };
+    expect(shiftedHoverMarker(current, [marker({ point_id: 10, x: 30, y: 40 })], { x: 5, y: -2 }))
+      .toEqual({ marker: marker({ point_id: 10, x: 30, y: 40 }), anchor: { x: 35, y: 38 } });
+    expect(shiftedHoverMarker(current, [marker({ point_id: 99 })], { x: 0, y: 0 })).toBeNull();
+
+    const names = new Map([[4, '신상']]);
+    expect(tooltipLabel({ label_name: '서버 이름' }, names, marker())).toBe('서버 이름');
+    expect(tooltipLabel({ label_name: null }, names, marker())).toBe('신상');
+    expect(tooltipLabel(null, names, marker({ label_id: 7, point_id: 33 }))).toBe('HoYoLAB 마커 #33');
+    expect(tooltipImageUrl({ image_url: TOOLTIP_IMAGE_URL }, {})).toBe(TOOLTIP_IMAGE_URL);
+    expect(tooltipImageUrl({ image_url: TOOLTIP_IMAGE_URL }, { [TOOLTIP_IMAGE_URL]: true })).toBeNull();
+    expect(tooltipImageUrl({ image_url: null }, {})).toBeNull();
+    expect(nextBrokenImages({}, 'u')).toEqual({ u: true });
+    const prev = { u: true };
+    expect(nextBrokenImages(prev, 'u')).toBe(prev);
+  });
+});
+
+describe('MarkerCanvas rendering', () => {
+  it('renders hit targets with geometry matching the marker metrics', () => {
+    setStore({
+      markers: [
+        marker({ point_id: 10, label_id: 4, x: 100, y: 50 }),
+        marker({ point_id: 11, label_id: 2, x: 200, y: 80, collected: true, favorite: true }),
+      ],
+      panel: { ...useApp.getInitialState().panel, markerSize: 1, opacity: 0.9, hideCollected: false },
+      map: { ...useApp.getInitialState().map, open: true, marker_zoom_scale: 1 },
+      minimap: { ...useApp.getInitialState().minimap, active: false },
+    });
+    const html = renderToStaticMarkup(React.createElement(MarkerCanvas));
+    expect(html).toContain('data-marker-shift-layer="1"');
+    expect(html).toContain('data-marker-hit="1"');
+    expect(html).toContain('data-map-id="2"');
+    expect(html).toContain('data-point-id="10"');
+    expect(html).toContain('left:87px');
+    expect(html).toContain('top:37px');
+    expect(html).toContain('width:26px');
+    expect(html).toContain('height:26px');
+    expect(html).toContain('data-point-id="11"');
+    expect(html).toContain('left:187px');
+    expect(html).toContain('top:54.5px');
+  });
+});

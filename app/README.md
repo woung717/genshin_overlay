@@ -207,6 +207,11 @@ Python 3.12 인터프리터가 필요하며, 저장소 `.venv\\Scripts\\python.e
 - HoYoLAB 로그인·관리는 별도 브라우저 확장 설치 없이 앱 안의 **HoYoLAB 관리 창**에서 바로 합니다. 관리 창과 지도 창은 같은 `persist:hoyolab-map` 로그인 세션을 공유합니다.
 - Windows 캡처는 `PrintWindow`(선택 창만) 우선, 드라이버가 거부하면 화면 합성 캡처로 폴백합니다. 게임은 창 모드·테두리 없는 창 모드를 권장합니다(전용 전체화면은 OS 제약).
 
+## 코드 구조 규칙
+
+- `app/electron/`, `app/hoyolab-page/`: kebab-case 모듈 파일.
+- `app/src/`: React 컴포넌트는 PascalCase, 훅·모델·상태 helper는 camelCase(`control/model/controlSnapshot.ts`, `overlay/model/overlayGeometry.ts` 등). `i18n.ko.ts`와 기존 `overlay/icon-assets.ts`는 역사적 예외다.
+
 ## 자동 검증
 
 ```sh

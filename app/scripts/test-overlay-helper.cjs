@@ -5,8 +5,8 @@
 const { app, BrowserWindow, screen } = require('electron');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const { protectOverlayActivation, overlayWindowOptions } = require('../dist/main/overlay-window.js');
-const { windowsHwnd } = require('../dist/main/overlay-windows.js');
+const { protectOverlayActivation, overlayWindowOptions } = require('../dist/main/capture/overlay-window.js');
+const { windowsHwnd } = require('../dist/main/capture/overlay-windows.js');
 
 const root = path.resolve(__dirname, '..');
 const helper = path.join(root, 'native', 'overlay-windows.exe');

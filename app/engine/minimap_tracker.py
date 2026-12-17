@@ -748,7 +748,7 @@ def _scale_about_center(gray: np.ndarray, z: float) -> np.ndarray:
     return cv2.warpAffine(gray, matrix, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
 
 
-def ratio_good(pairs, ratio: float = 0.75):
+def filter_ratio_good_pairs(pairs, ratio: float = 0.75):
     """Lowe ratio test를 통과한 knnMatch 결과만 고른다."""
     return [a for pair in pairs if len(pair) == 2 for a, b in [pair] if a.distance < ratio * b.distance]
 
@@ -915,8 +915,8 @@ class MinimapScaleChecker:
     def _min_inliers(size: int) -> int:
         return 30 if size <= 240 else 40
 
-    def _ratio_good(self, pairs, ratio: float):
-        return ratio_good(pairs, ratio)
+    def _filter_ratio_good_pairs(self, pairs, ratio: float):
+        return filter_ratio_good_pairs(pairs, ratio)
 
     @staticmethod
     def _score(inliers: int, reproj: float, rotation: float) -> float:
@@ -953,7 +953,7 @@ class MinimapScaleChecker:
         if da is None or db is None or len(ka) < 12 or len(kb) < 12:
             return None
         pairs = cv2.BFMatcher(cv2.NORM_L2).knnMatch(db, da, k=2)
-        good = self._ratio_good(pairs, 0.75)
+        good = self._filter_ratio_good_pairs(pairs, 0.75)
         if len(good) < 10:
             return None
         src = np.float32([ka[m.trainIdx].pt for m in good]).reshape(-1, 2)
@@ -993,7 +993,7 @@ class MinimapScaleChecker:
             if da is None or len(ka) < 12:
                 continue
             pairs = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(db, da, k=2)
-            good = self._ratio_good(pairs, 0.75)
+            good = self._filter_ratio_good_pairs(pairs, 0.75)
             if len(good) < 10:
                 continue
             src = np.float32([ka[m.trainIdx].pt for m in good]).reshape(-1, 2)

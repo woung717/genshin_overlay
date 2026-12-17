@@ -1,0 +1,286 @@
+// 프로필·설정·필터·수집/즐겨찾기 상태의 SQLite 영속화 핵심 레이어.
+import type { Db } from '../db';
+import type { ProgressDocument } from './profile-types';
+
+export interface Profile { id: string; name: string; kind: 'local' | 'sync'; account_id: string | null; created_at: number }
+
+export interface GameWindowConfig {
+  title?: string;
+  pinned?: boolean;
+}
+export interface PanelSettings {
+  collapsed: boolean;
+  opacity: number; // 개별 마커 불투명도. 공통 오버레이 레이어의 88%와 별도 적용.
+  markerSize: number;
+  showCollected: boolean;
+  backend?: string;
+}
+
+export class PersistBase {
+  readonly profileId: string;
+  constructor(protected db: Db, profileId?: string) {
+    this.profileId = profileId ?? this.readActiveProfileId(db);
+    if (!this.profile()) throw new Error('프로필 없음: ' + this.profileId);
+  }
+  private readActiveProfileId(db: Db): string {
+    const row = db.prepare("SELECT value FROM settings WHERE key='profile.active'").get() as { value: string } | undefined;
+    try {
+      const parsed: unknown = JSON.parse(row?.value ?? '');
+      if (typeof parsed !== 'string' || !parsed) throw new Error('invalid active profile');
+      return parsed;
+    } catch (error) {
+      throw new Error('활성 프로필 설정을 읽을 수 없습니다', { cause: error });
+    }
+  }
+  profile(): Profile {
+    return this.db.prepare('SELECT * FROM profiles WHERE id=:id').get({ id: this.profileId }) as unknown as Profile;
+  }
+  profiles(): Profile[] {
+    return this.db.prepare("SELECT * FROM profiles WHERE id != 'legacy-quarantine' ORDER BY created_at,id").all() as unknown as Profile[];
+  }
+  renameProfile(name: string): void {
+    const clean = name?.trim();
+    if (!clean || clean.length > 80) throw new Error('프로필 이름은 1~80자');
+    this.db.prepare('UPDATE profiles SET name=:name WHERE id=:id').run({ name: clean, id: this.profileId });
+  }
+  /** 현재 로컬 프로필을 확인된 HoYoLAB 계정에 연결한다. 기록 자체는 덮어쓰지 않는다. */
+  linkProfile(accountId: string): Profile {
+    const account = accountId?.trim();
+    if (!account || account.length > 128) throw new Error('계정 ID 형식 오류');
+    const owner = this.db.prepare('SELECT id FROM profiles WHERE account_id=:account').get({ account }) as { id: string } | undefined;
+    if (owner && owner.id !== this.profileId) throw new Error('이 HoYoLAB 계정은 다른 프로필에 이미 연결되어 있습니다.');
+    if (this.profile().kind === 'sync' && this.profile().account_id !== account) {
+      throw new Error('이미 다른 계정에 연결된 프로필입니다. 새 로컬 프로필을 만든 뒤 연결해 주세요.');
+    }
+    this.db.prepare("UPDATE profiles SET kind='sync',account_id=:account WHERE id=:id").run({ account, id: this.profileId });
+    return this.profile();
+  }
+  /** Nested operations use SAVEPOINT so state, undo and queue either all commit or all roll back. */
+  atomic<T>(fn: () => T): T {
+    this.db.exec('SAVEPOINT profile_mutation');
+    try { const result = fn(); this.db.exec('RELEASE profile_mutation'); return result; }
+    catch (error) { this.db.exec('ROLLBACK TO profile_mutation; RELEASE profile_mutation'); throw error; }
+  }
+  private scopedSetting(key: string): boolean { return key === 'panel' || key === 'panel.collapsed'; }
+
+  exportProfile(): ProgressDocument {
+    const collected = this.db
+      .prepare('SELECT map_id,point_id,collected FROM collected_states WHERE profile_id=:profile_id ORDER BY map_id,point_id')
+      .all({ profile_id: this.profileId }) as Array<{ map_id: number; point_id: number; collected: number }>;
+    const favorites = this.db
+      .prepare('SELECT map_id,point_id,favorite,note FROM favorite_states WHERE profile_id=:profile_id ORDER BY map_id,point_id')
+      .all({ profile_id: this.profileId }) as Array<{ map_id: number; point_id: number; favorite: number; note: string | null }>;
+    return {
+      format: 'genshin-overlay-progress',
+      version: 2,
+      name: this.profile().name,
+      collected: collected.map((r) => ({ ...r, collected: r.collected === 1 })),
+      favorites: favorites.map((r) => ({
+        map_id: r.map_id,
+        point_id: r.point_id,
+        favorite: r.favorite === 1,
+        ...(r.note == null ? {} : { note: r.note }),
+      })),
+      filters: Object.fromEntries(this.getLabelFilters()),
+      display: {
+        ...this.getSetting('panel', { opacity: 0.9, markerSize: 1, hideCollected: false }),
+        collapsed: this.getSetting('panel.collapsed', false),
+      },
+    };
+  }
+
+  // ---- settings ----
+  private readonly loggedSettingParseFailures = new Set<string>();
+
+  getSetting<T>(key: string, fallback: T, parse = JSON.parse): T {
+    let row: { value: string } | undefined;
+    if (this.scopedSetting(key)) {
+      row = this.db
+        .prepare('SELECT value FROM profile_settings WHERE profile_id=:profile_id AND key=:key')
+        .get({ profile_id: this.profileId, key }) as { value: string } | undefined;
+    } else {
+      row = this.db
+        .prepare('SELECT value FROM settings WHERE key=:key')
+        .get({ key }) as { value: string } | undefined;
+    }
+    if (!row) return fallback;
+    try {
+      return parse(row.value) as T;
+    } catch (error) {
+      if (!this.loggedSettingParseFailures.has(key)) {
+        this.loggedSettingParseFailures.add(key);
+        console.warn(`persist: 설정 파싱 실패 key=${key}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      return fallback;
+    }
+  }
+
+  /** 저장된 JSON이 실제로 guard를 통과할 때만 값을 돌려주고, 아니면 fallback으로 대체한다. */
+  getSettingValidated<T>(key: string, fallback: T, guard: (value: unknown) => value is T, parse = JSON.parse): T {
+    const value = this.getSetting<unknown>(key, fallback, parse);
+    if (guard(value)) return value;
+    if (!this.loggedSettingParseFailures.has(key)) {
+      this.loggedSettingParseFailures.add(key);
+      console.warn(`persist: 설정 형식 불일치 key=${key}`);
+    }
+    return fallback;
+  }
+
+  setSetting(key: string, value: unknown): void {
+    const now = Date.now();
+    if (this.scopedSetting(key)) {
+      this.db
+        .prepare(`
+          INSERT INTO profile_settings (profile_id, key, value, updated_at)
+          VALUES (:profile_id, :key, :value, :updated_at)
+          ON CONFLICT(profile_id,key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+        `)
+        .run({ profile_id: this.profileId, key, value: JSON.stringify(value), updated_at: now });
+      return;
+    }
+    this.db
+      .prepare(`
+        INSERT INTO settings (key, value, updated_at)
+        VALUES (:key, :value, :updated_at)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+      `)
+      .run({ key, value: JSON.stringify(value), updated_at: now });
+  }
+
+  // ---- label filters ----
+  getLabelFilters(): Map<number, boolean> {
+    const rows = this.db
+      .prepare('SELECT label_id, enabled FROM label_filters WHERE profile_id=:profile_id')
+      .all({ profile_id: this.profileId }) as Array<{ label_id: number; enabled: number }>;
+    return new Map(rows.map((r) => [r.label_id, r.enabled === 1]));
+  }
+
+  setLabelFilter(labelId: number, enabled: boolean): void {
+    this.db
+      .prepare(`
+        INSERT INTO label_filters (profile_id,label_id, enabled, updated_at)
+        VALUES (:profile_id, :label_id, :enabled, :updated_at)
+        ON CONFLICT(profile_id,label_id) DO UPDATE SET enabled=excluded.enabled, updated_at=excluded.updated_at
+      `)
+      .run({ profile_id: this.profileId, label_id: labelId, enabled: enabled ? 1 : 0, updated_at: Date.now() });
+  }
+
+  /** 라벨과 그 자식들을 한 번에 설정. 자식 label 아이디 조회는 label_meta에 기반한다. */
+  childLabelIds(labelId: number): number[] {
+    return (this.db
+      .prepare('SELECT label_id FROM label_meta WHERE parent_id=:label_id')
+      .all({ label_id: labelId }) as Array<{ label_id: number }>).map((r) => r.label_id);
+  }
+
+  setAllLabelFilters(enabled: boolean): void {
+    // 모든 label_meta로 row를 확정해 존재한 것뿐 이닌 무기한 필터 업데이트가 동작하도록 한다.
+    this.db
+      .prepare(`
+        INSERT INTO label_filters (profile_id,label_id, enabled, updated_at)
+        SELECT :profile_id,label_id, :enabled, :updated_at FROM label_meta WHERE true
+        ON CONFLICT(profile_id,label_id) DO UPDATE SET enabled=excluded.enabled, updated_at=excluded.updated_at
+      `)
+      .run({ profile_id: this.profileId, enabled: enabled ? 1 : 0, updated_at: Date.now() });
+  }
+
+  // ---- collected ----
+  getCollected(mapId: number): Set<number> {
+    const rows = this.db
+      .prepare('SELECT point_id FROM collected_states WHERE profile_id=:profile_id AND map_id=:map_id AND collected=1')
+      .all({ profile_id: this.profileId, map_id: mapId }) as Array<{ point_id: number }>;
+    return new Set(rows.map((r) => r.point_id));
+  }
+  getFavorites(mapId: number): Set<number> {
+    const rows = this.db
+      .prepare('SELECT point_id FROM favorite_states WHERE profile_id=:profile_id AND map_id=:map_id AND favorite=1')
+      .all({ profile_id: this.profileId, map_id: mapId }) as Array<{ point_id: number }>;
+    return new Set(rows.map((r) => r.point_id));
+  }
+  /** 변경된 포인트들의 이전 값을 반환하는 트랜잭션. undo 보관용. 상태+undo+큐의 원자성을 위해 트랜잭션으로 감싼다. */
+  applyCollected(mapId: number, updates: Array<{ point_id: number; collected: boolean; source?: string; accountId?: string }>): {
+    previous: Array<{ point_id: number; collected: boolean; favorite: boolean; note?: string | null }>;
+  } {
+    const setCollected = this.db.prepare(`
+      INSERT INTO collected_states (profile_id,map_id, point_id, collected, updated_at, source, account_id)
+      VALUES (:profile_id, :map_id, :point_id, :collected, :updated_at, :source, :account_id)
+      ON CONFLICT(profile_id,map_id, point_id) DO UPDATE SET collected=excluded.collected,
+        updated_at=excluded.updated_at, source=excluded.source, account_id=excluded.account_id
+    `);
+    const getPrevC = this.db.prepare('SELECT collected FROM collected_states WHERE profile_id=:profile_id AND map_id=:map_id AND point_id=:point_id');
+    const prevs: Array<{ point_id: number; collected: boolean; favorite: boolean; note?: string | null }> = [];
+    this.db.exec('SAVEPOINT apply_collected');
+    try {
+      for (const u of updates) {
+        const prevRow = getPrevC.get({ profile_id: this.profileId, map_id: mapId, point_id: u.point_id }) as { collected: number } | undefined;
+        prevs.push({ point_id: u.point_id, collected: (prevRow?.collected ?? 0) === 1, favorite: this.getFavorite(mapId, u.point_id) });
+        setCollected.run({
+          profile_id: this.profileId,
+          map_id: mapId,
+          point_id: u.point_id,
+          collected: u.collected ? 1 : 0,
+          updated_at: Date.now(),
+          source: u.source ?? 'local',
+          account_id: u.accountId ?? null,
+        });
+      }
+      this.db.exec('RELEASE apply_collected');
+    } catch (error) {
+      this.db.exec('ROLLBACK TO apply_collected; RELEASE apply_collected');
+      throw error;
+    }
+    return { previous: prevs };
+  }
+
+  private getFavorite(mapId: number, pointId: number): boolean {
+    const row = this.db
+      .prepare('SELECT favorite FROM favorite_states WHERE profile_id=:profile_id AND map_id=:map_id AND point_id=:point_id')
+      .get({ profile_id: this.profileId, map_id: mapId, point_id: pointId }) as { favorite: number } | undefined;
+    return (row?.favorite ?? 0) === 1;
+  }
+
+  private favoriteNote(mapId: number, pointId: number): string | null {
+    const row = this.db
+      .prepare('SELECT note FROM favorite_states WHERE profile_id=:profile_id AND map_id=:map_id AND point_id=:point_id')
+      .get({ profile_id: this.profileId, map_id: mapId, point_id: pointId }) as { note: string | null } | undefined;
+    return row?.note ?? null;
+  }
+
+  private setFavorite(mapId: number, pointId: number, favorite: boolean, note?: string | null): void {
+    const nextNote = note === undefined ? this.favoriteNote(mapId, pointId) : note;
+    this.db
+      .prepare(`
+        INSERT INTO favorite_states (profile_id,map_id, point_id, favorite, updated_at, note)
+        VALUES (:profile_id, :map_id, :point_id, :favorite, :updated_at, :note)
+        ON CONFLICT(profile_id,map_id, point_id) DO UPDATE SET favorite=excluded.favorite,
+          updated_at=excluded.updated_at, note=excluded.note
+      `)
+      .run({
+        profile_id: this.profileId,
+        map_id: mapId,
+        point_id: pointId,
+        favorite: favorite ? 1 : 0,
+        updated_at: Date.now(),
+        note: nextNote,
+      });
+  }
+
+  applyFavorites(mapId: number, updates: Array<{ point_id: number; favorite: boolean; note?: string | null }>): {
+    previous: Array<{ point_id: number; collected: boolean; favorite: boolean; note?: string | null }>;
+  } {
+    const prevs: Array<{ point_id: number; collected: boolean; favorite: boolean; note?: string | null }> = [];
+    const getPrevC = this.db.prepare('SELECT collected FROM collected_states WHERE profile_id=:profile_id AND map_id=:map_id AND point_id=:point_id');
+    return this.atomic(() => {
+      for (const u of updates) {
+        const prevRow = getPrevC.get({ profile_id: this.profileId, map_id: mapId, point_id: u.point_id }) as { collected: number } | undefined;
+        prevs.push({
+          point_id: u.point_id,
+          collected: (prevRow?.collected ?? 0) === 1,
+          favorite: this.getFavorite(mapId, u.point_id),
+          note: this.favoriteNote(mapId, u.point_id),
+        });
+        this.setFavorite(mapId, u.point_id, u.favorite, u.note);
+      }
+      return { previous: prevs };
+    });
+  }
+}

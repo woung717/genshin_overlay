@@ -1,16 +1,11 @@
 import { create } from 'zustand';
-import {emptyCaptureDiagnostics,type CaptureDiagnostics} from '../electron/capture-status';
+import { emptyCaptureDiagnostics, type CaptureDiagnostics } from '../electron/capture/capture-status';
+import type { GameWindowEntry } from '../electron/capture/game-window';
+import type { StatusMessage } from '../electron/data/protocol/protocol-game';
+import type { SyncStatus } from '../electron/hoyolab/hoyolab-types';
+import type { MinimapSettingsState } from '../electron/main-types';
 
-export interface GameWindowEntry {
-  title: string;
-  process_name: string;
-  pid: number;
-  window_id?: string;
-  visible: boolean;
-  minimized: boolean;
-  active?:boolean;
-  content_rect: { x: number; y: number; width: number; height: number } | null;
-}
+export type { GameWindowEntry, MinimapSettingsState };
 
 export interface LabelMeta {
   label_id: number;
@@ -42,32 +37,30 @@ export interface MinimapCalibrationState {
   at?: number | null;
 }
 
-export interface MinimapState {
-  enabled: boolean;
-  /** 큰 지도 이미지로 배율·기준을 자동 보정할지. */
-  auto: boolean;
-  /** 표시 중 배율 변화/위치 오차를 주기 체커로 보정할지(기본 true). */
-  dynamicScale?: boolean;
-  /** 검증된 미니맵 장소 캐시로 lost 앵커를 복구할지. */
-  placeCache?: boolean;
-  /** 엔진 장소 캐시 진단(키프레임 수·조회/복구 횟수). */
-  place_cache?: {
-    entries: number;
-    lookups: number;
-    hits: number;
-    restores: number;
-    last_reason?: string;
-    disk?: boolean;
-  } | null;
-  calibration?: MinimapCalibrationState | null;
-  /** 미니맵 마커가 실제로 표시 중. */
-  active: boolean;
+/** 엔진 장소 캐시 진단(키프레임 수·조회/복구 횟수). */
+export interface MinimapPlaceCacheState {
+  entries: number;
+  lookups: number;
+  hits: number;
+  restores: number;
+  last_reason?: string;
+  disk?: boolean;
+}
+
+/** 미니맵 앵커(기준) 정보. */
+export interface MinimapAnchorState {
   anchored: boolean;
   anchor_map_id: number | null;
   /** 앵커를 잡은 지하층. null/없음 = 지상. */
   anchor_floor?: number | null;
   /** 앵커를 화면 중심/플레이어 마커/자동 보정 중 무엇으로 잡았는지. */
   anchor_source?: 'player' | 'center' | 'manual' | 'auto' | 'place' | null;
+}
+
+/** 미니맵 추적·표시 상태. */
+export interface MinimapTrackingState {
+  /** 미니맵 마커가 실제로 표시 중. */
+  active: boolean;
   visible: boolean;
   lost: boolean;
   tracking: boolean;
@@ -85,17 +78,39 @@ export interface MinimapState {
   captured_at?: number;
 }
 
-export interface HoyolabMapState {
+/** 미니맵 상태를 설정·앵커·진단·추적으로 나눈 합성 타입. */
+export type MinimapState =
+  & MinimapSettingsState
+  & MinimapAnchorState
+  & MinimapTrackingState
+  & {
+    /** 엔진 장소 캐시 진단(키프레임 수·조회/복구 횟수). */
+    place_cache?: MinimapPlaceCacheState | null;
+    calibration?: MinimapCalibrationState | null;
+  };
+
+/** HoYoLAB 지도 창의 창/표시 설정. */
+export interface HoyolabMapWindowState {
   enabled: boolean;
   open: boolean;
   visible: boolean;
   follow: boolean;
+  opacity: number;
+  bounds: { x: number; y: number; width: number; height: number } | null;
+  size_max_width: number;
+}
+
+/** HoYoLAB 관리 창 상태. */
+export interface HoyolabMapManagerState {
   manager_open: boolean;
   manager_visible: boolean;
   manager_ready: boolean;
   manager_loading: boolean;
   manager_error: string | null;
-  opacity: number;
+}
+
+/** HoYoLAB 계정 세션·지도 추적 상태. */
+export interface HoyolabMapSessionState {
   account: string | null;
   account_name: string | null;
   session_source: 'manager' | null;
@@ -108,37 +123,91 @@ export interface HoyolabMapState {
   floor: number | null;
   last_center_at: number | null;
   last_error: string | null;
-  bounds: { x: number; y: number; width: number; height: number } | null;
-  size_max_width: number;
 }
 
-export interface AppState {
+/** HoYoLAB 지도 상태를 창·관리창·세션으로 나눈 합성 타입. */
+export type HoyolabMapState =
+  & HoyolabMapWindowState
+  & HoyolabMapManagerState
+  & HoyolabMapSessionState;
+
+export type EngineStateName = StatusMessage['state'];
+
+export interface EngineState {
+  state: EngineStateName;
+  detail: string;
+  started?: boolean;
+  source?: string;
+}
+
+export interface MapViewState {
+  open: boolean;
+  located: boolean;
+  zoom: number | null;
+  floor: number | null;
+  map_id: number | null;
+  captured_at?: number;
+  marker_zoom_scale?: number;
+}
+
+export type SyncState = SyncStatus;
+
+export interface OverlayPanelState {
+  opacity: number;
+  markerSize: number;
+  hideCollected: boolean;
+  regionFilters?:Record<string,boolean>;
+  treeExpanded?:Record<string,boolean>;
+}
+
+/** 캡처 진단 상태. */
+export interface CaptureSlice {
   capture: CaptureDiagnostics;
+}
+
+/** 현재/저장된 프로필 정보. */
+export interface ProfileSlice {
   profile: ProfileInfo | null;
   profiles: ProfileInfo[];
   profileEpoch: number;
-  engine: { state: string; detail: string; started?: boolean; source?: string };
-  map: { open: boolean; located: boolean; zoom: number | null; floor: number | null; map_id: number | null; captured_at?:number;marker_zoom_scale?:number };
+}
+
+export interface EngineSlice {
+  engine: EngineState;
+}
+
+/** 지도·미니맵·HoYoLAB 지도 표시 상태. */
+export interface MapSlice {
+  map: MapViewState;
   minimap: MinimapState;
   hoyolabMap: HoyolabMapState;
-  sync: {
-    state: string;
-    account: string | null;
-    account_name?: string | null;
-    account_known: boolean;
-    last_error: string | null;
-    pending_writes: number;
-    interval_missing: string | null;
-    page_map_id?: number | null;
-  };
+}
+
+export interface SyncSlice {
+  sync: SyncState;
+}
+
+export interface WindowSlice {
   gameWindows: GameWindowEntry[];
+}
+
+/** 마커 종류 필터·목록 데이터. */
+export interface OverlayDataSlice {
   filters: Record<string, boolean>;
   labels: LabelMeta[];
   markers: MarkerItem[];
+}
+
+/** 패널/설정 창 UI 상태. */
+export interface PanelUiSlice {
   collapsed: boolean;
-  panel: { opacity: number; markerSize: number; hideCollected: boolean; regionFilters?:Record<string,boolean>; treeExpanded?:Record<string,boolean> };
+  panel: OverlayPanelState;
   panelTab: 'markers' | 'settings';
   counts: { total: number; collected: number } | null;
+}
+
+/** 입력 정책·조합키 상태. */
+export interface InputSlice {
   armed: boolean;
   /** 오버레이 클릭 수신 조합키 표시 이름(기본 Shift)과 상태 비트. */
   clickChord: string;
@@ -149,7 +218,9 @@ export interface AppState {
   clickMode: boolean;
   /** 네이티브 수식 키 상태 비트(입력 진단 표시용). */
   inputState: number;
+}
 
+export interface AppActions {
   setEngine: (e: AppState['engine']) => void;
   setMap: (m: AppState['map']) => void;
   setMinimap: (m: AppState['minimap']) => void;
@@ -169,12 +240,25 @@ export interface AppState {
   setInputState: (v: number) => void;
 }
 
+/** 평면 속성 접근을 유지하면서 응집된 하위 인터페이스로 합성한 앱 상태. */
+export type AppState =
+  & CaptureSlice
+  & ProfileSlice
+  & EngineSlice
+  & MapSlice
+  & SyncSlice
+  & WindowSlice
+  & OverlayDataSlice
+  & PanelUiSlice
+  & InputSlice
+  & AppActions;
+
 export const useApp = create<AppState>((set) => ({
   capture:emptyCaptureDiagnostics(),
   profile: null, profiles: [], profileEpoch: 0,
   engine: { state: 'idle', detail: '' },
   map: { open: false, located: false, zoom: null, floor: null, map_id: null },
-  minimap: { enabled: true, auto: true, calibration: { state: 'idle' }, active: false, anchored: false, anchor_map_id: null, anchor_floor: null, anchor_source: null, visible: false, lost: false, tracking: false, circle: null, scale: 1, dx: 0, dy: 0, visible_markers: 0, calibrating: false, pending: false },
+  minimap: { enabled: true, auto: true, dynamicScale: true, placeCache: false, scaleByMap: {}, calibration: { state: 'idle' }, active: false, anchored: false, anchor_map_id: null, anchor_floor: null, anchor_source: null, visible: false, lost: false, tracking: false, circle: null, scale: 1, dx: 0, dy: 0, visible_markers: 0, calibrating: false, pending: false },
   hoyolabMap: { enabled: false, open: false, visible: false, follow: true, manager_open: false, manager_visible: false, manager_ready: false, manager_loading: false, manager_error: null, opacity: 0.8, account: null, account_name: null, session_source: null, page_ready: false, tracking: false, interaction: false, map_id: null, area_id: null, area_name: null, floor: null, last_center_at: null, last_error: null, bounds: null, size_max_width: 720 },
   sync: { state: 'disconnected', account: null, account_name: null, account_known: false, last_error: null, pending_writes: 0, interval_missing: null, page_map_id: null },
   gameWindows: [],

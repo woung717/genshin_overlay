@@ -20,7 +20,8 @@ so a player can see what to collect nearby, mark items collected or favourite, a
 keep playing. Success means the pins are trustworthy: a pin is shown only at a
 confirmed position, and hidden rather than shown wrong when recognition is unsure.
 Progress is kept in separate local profiles (one person's save at a time), and can
-optionally sync with the player's HoYoLAB account through a browser extension.
+optionally sync with the player's HoYoLAB account through the app's built-in
+HoYoLAB manager window and logged-in map page session.
 
 ## Positioning
 
@@ -55,10 +56,11 @@ minimap view keeps tracking the player as they move through the world.
 - Pins hide while the map is being panned/zoomed until the view is stable, hide
   when map/floor/position recognition is uncertain, and are excluded where they
   would overlap game UI or the overlay panel.
-- HoYoLAB credentials never enter the app: the browser extension uses the HoYoLAB
-  login session in the page, and cookies, tokens, and passwords are never passed
-  to the app or stored by it. HoYoLAB sync is per local profile and never silently
-  overwrites local progress.
+- HoYoLAB login happens inside the app's dedicated HoYoLAB manager/map window,
+  which loads the official HoYoLAB page in an isolated app partition. The page
+  adapter runs inside that page; cookies, tokens, and passwords are never passed
+  to the renderer or stored by it. HoYoLAB sync is per local profile and never
+  silently overwrites local progress.
 - Core marking works without a network connection: HoYoLAB marker icons are bundled
   locally (prepared ahead of time, up to 128px) and shared per marker kind.
 - Map-icon calibration pairs are stored locally only and never sent over the network.
@@ -79,10 +81,9 @@ minimap view keeps tracking the player as they move through the world.
 ## Evidence on Hand
 
 - `app/README.md` — development runbook: how to start, capture, markers, minimap
-  tracking, profiles, HoYoLAB extension sync, and Windows/macOS caveats.
+  tracking, profiles, in-app HoYoLAB manager/map sync, and Windows/macOS caveats.
 - `app/package.json` — Electron + React + PixiJS renderer with a Python recognition
   engine; settings (control) and overlay windows under `app/src/`.
-- `app/extension/` — Chrome/Edge extension bridging HoYoLAB account state.
 - `app/engine/` and `app/game-data/` — map/floor recognition and bundled map data.
 - No testimonials, pricing, benchmarks, or deployment claims exist; do not invent any.
 

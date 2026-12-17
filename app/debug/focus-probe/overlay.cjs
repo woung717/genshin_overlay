@@ -1,7 +1,7 @@
 const {app,BrowserWindow,ipcMain}=require('electron');
 const fs=require('fs');const path=require('path');
 const dir=process.env.PROBE_DIR;
-const {overlayWindowOptions,protectOverlayActivation}=require('../../dist/main/overlay-window.js');
+const {overlayWindowOptions,protectOverlayActivation}=require('../../dist/main/capture/overlay-window.js');
 app.setPath('userData',path.join(dir,'userdata'));
 app.whenReady().then(async()=>{
  const host=JSON.parse(fs.readFileSync(path.join(dir,'host.json')));

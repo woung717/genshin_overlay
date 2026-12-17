@@ -23,10 +23,21 @@ from detector import make_mask
 # Floor references are rendered only to disambiguate overlapping layers, so a
 # small image is enough. SIFT allocates large pyramid buffers proportional to
 # the input image; 480px keeps the retained peak low without losing the tested
-# floor signatures.
-FLOOR_REFERENCE_MAX_SIDE = int(os.environ.get("GENSHIN_OVERLAY_FLOOR_MAX_SIDE", "480"))
-FLOOR_CACHE_MAX_ENTRIES = int(os.environ.get("GENSHIN_OVERLAY_FLOOR_CACHE_ENTRIES", "12"))
-FLOOR_CACHE_MAX_BYTES = int(os.environ.get("GENSHIN_OVERLAY_FLOOR_CACHE_BYTES", str(96 << 20)))
+# floor signatures. Env overrides are read in FloorResolver.__init__ so tests
+# and benchmarks can configure them after import.
+FLOOR_REFERENCE_MAX_SIDE = 480
+FLOOR_CACHE_MAX_ENTRIES = 12
+FLOOR_CACHE_MAX_BYTES = 96 << 20
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
 # Close map zoom magnifies the atlas art several times over the 1280px query,
 # so SIFT matches the native-scale index poorly and fit_pairs rejects the low
 # inlier ratio. Retry SIFT on smaller queries only after the base attempt fails.
@@ -97,9 +108,12 @@ class FloorResolver:
         self.images_path, self.sift = Path(images_path), sift
         self.cache = OrderedDict()
         self._cache_bytes = 0
-        self.max_entries = max(1, FLOOR_CACHE_MAX_ENTRIES if max_entries is None else int(max_entries))
-        self.max_bytes = max(1, FLOOR_CACHE_MAX_BYTES if max_bytes is None else int(max_bytes))
-        self.max_side = max(64, FLOOR_REFERENCE_MAX_SIDE if max_side is None else int(max_side))
+        env_entries = _env_int("GENSHIN_OVERLAY_FLOOR_CACHE_ENTRIES", FLOOR_CACHE_MAX_ENTRIES)
+        env_bytes = _env_int("GENSHIN_OVERLAY_FLOOR_CACHE_BYTES", FLOOR_CACHE_MAX_BYTES)
+        env_side = _env_int("GENSHIN_OVERLAY_FLOOR_MAX_SIDE", FLOOR_REFERENCE_MAX_SIDE)
+        self.max_entries = max(1, env_entries if max_entries is None else int(max_entries))
+        self.max_bytes = max(1, env_bytes if max_bytes is None else int(max_bytes))
+        self.max_side = max(64, env_side if max_side is None else int(max_side))
 
     def _resize_reference(self, img):
         """Bound the image passed to SIFT.

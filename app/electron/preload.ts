@@ -3,6 +3,18 @@ import { contextBridge, ipcRenderer } from 'electron';
 // 제한된 preload IPC: 정해진 채널만 노출, 임의 문자열 채널은 전달하지 않는다.
 let profileEpoch = 0;
 ipcRenderer.on('profile:changed', (_e, state) => { profileEpoch = state.profileEpoch; });
+
+export interface OverlayInputStatePayload {
+  armed: boolean;
+  healthy: boolean;
+  receiving: boolean;
+  chord?: string;
+  chordMask?: number;
+  clickMode?: boolean;
+  state: number;
+  protectionOk: boolean;
+}
+
 const INPUT_API = {
   onGameWindows: (cb:(v:unknown)=>void)=>{const l=(_e:unknown,v:unknown)=>cb(v);ipcRenderer.on('game:windows',l);return ()=>ipcRenderer.removeListener('game:windows',l);},
   onCapture: (cb: (v: unknown) => void) => {
@@ -23,8 +35,8 @@ const INPUT_API = {
   setTargets: (payload: { rects: Array<{ x: number; y: number; width: number; height: number }>; markerKeys: string[]; occlusions?: Array<{ x: number; y: number; width: number; height: number }> }) =>
     ipcRenderer.send('overlay:input_targets', payload),
   setReady: () => ipcRenderer.send('overlay:ready'),
-  onState: (cb: (s: { armed: boolean; healthy: boolean; receiving: boolean; chord?: string; chordMask?: number; clickMode?: boolean }) => void) => {
-    const l = (_e: unknown, s: { armed: boolean; healthy: boolean; receiving: boolean; chord?: string; chordMask?: number; clickMode?: boolean }) => cb(s);
+  onState: (cb: (s: OverlayInputStatePayload) => void) => {
+    const l = (_e: unknown, s: OverlayInputStatePayload) => cb(s);
     ipcRenderer.on('overlay:state', l);
     return () => ipcRenderer.removeListener('overlay:state', l);
   },
@@ -91,6 +103,8 @@ const INPUT_API = {
     return () => ipcRenderer.removeListener('hoyolab_map:state', l);
   },
 };
+
+export type InputApi = typeof INPUT_API;
 
 const API = {
   input: INPUT_API,
