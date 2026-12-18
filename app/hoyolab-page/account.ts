@@ -67,7 +67,7 @@ async function readAccountFromSdk(diag: string[]): Promise<Account | null> {
 
 async function readAccountFromApi(diag: string[]): Promise<Account | null> {
   try {
-    const data = await fetchJson<unknown>(`${USER_BASE}/v1/user/info?app_sn=${APP_SN}&lang=${LANG}`);
+    const data = await fetchJson(`${USER_BASE}/v1/user/info?app_sn=${APP_SN}&lang=${LANG}`);
     const found = extractAccount(data);
     diag.push(`api:${found ? 'ok' : 'null'}:${summarizePayload(data)}`);
     return found;

@@ -7,6 +7,7 @@ import { monitorModifiers } from '../../input/modifier-monitor';
 import { onNativeState } from './input-native-state';
 import { clearLocation } from '../runtime/calibration/location-apply';
 import { broadcastInputState, updateInput } from '../overlay/overlay-input';
+import { logFailure } from '../../support/errorhandler';
 import { S } from '../../main-state';
 
 function startNativeModifierMonitor(): void {
@@ -17,8 +18,8 @@ function startNativeModifierMonitor(): void {
       (m: string) => handleModifierMonitorFailure(m),
     );
     log(S.db, 'info', 'input', `수식 키 모니터 시작 (${process.platform === 'win32' ? 'modifiers-windows.exe/PS 폴백' : 'modifiers-macos'})`);
-  } catch (e) {
-    log(S.db, 'error', 'input', `수식 키 모니터 로드 실패: ${String(e)}`);
+  } catch (error) {
+    logFailure(S.db, 'error', 'input', '수식 키 모니터 로드 실패', error);
   }
 }
 

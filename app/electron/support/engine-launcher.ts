@@ -64,7 +64,18 @@ export function spawnEngineProcess(
   });
   child.stdout?.on('data', (d) => onLog('info', String(d).trim()));
   child.stderr?.on('data', (d) => onLog('warn', String(d).trim()));
-  child.on('exit', (code) => { try { onExit(code); } catch { /* noop */ } });
+  let settled = false;
+  const finish = (code: number | null): void => {
+    if (settled) return;
+    settled = true;
+    try { onExit(code); } catch { /* noop */ }
+  };
+  child.on('error', (error) => {
+    const detail = error instanceof Error ? (error.message || String(error)) : String(error);
+    try { onLog('error', `엔진 프로세스 실행 오류: ${detail}`); } catch { /* log failure must not block exit handling */ }
+    finish(null);
+  });
+  child.on('exit', (code) => { finish(code); });
   const client = new EngineClient({
     url: `ws://127.0.0.1:${opts.wsPort}`,
     token: opts.token,

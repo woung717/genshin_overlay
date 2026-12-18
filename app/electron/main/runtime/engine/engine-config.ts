@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import { calibrationEnabled } from '../calibration/calibration-apply';
 import { minimapSettings } from '../../minimap/minimap-runtime-state';
 import { S } from '../../../main-state';
+import type { ConfigureCommand } from '../../../data/protocol/protocol-commands';
 
-export function currentEngineConfig() {
+export function currentEngineConfig(): ConfigureCommand['config'] {
   return {
     template_dir: resolveDataPath('templates'),
     index_paths: {

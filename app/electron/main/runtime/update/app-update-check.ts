@@ -2,6 +2,7 @@
 import { app } from 'electron';
 import { fetchLatestRelease, ReleaseInfo, isUpdateAvailable } from '../../../support/updater';
 import { log } from '../../../data/db';
+import { logFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
 
 export async function checkForUpdate(force: boolean) {
@@ -20,7 +21,7 @@ export async function checkForUpdate(force: boolean) {
     return updateCheckPayload(current, info, null);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    log(S.db, 'warn', 'update', `업데이트 확인 실패: ${message}`);
+    logFailure(S.db, 'warn', 'update', '업데이트 확인 실패', error);
     return updateCheckPayload(current, S.updateCache?.info ?? null, message);
   }
 }

@@ -1,4 +1,5 @@
 // IPC 핸들러: 게임 창 선택/미리보기/오버레이 테스트 채널.
+import { isRecord } from '../../data/number-guards';
 import { screen } from 'electron';
 import { log } from '../../data/db';
 import { hideOverlay, raiseOverlay, showOverlay } from '../overlay/overlay-visibility';
@@ -11,6 +12,14 @@ import { syncHoyolabMapVisibility } from '../hoyolab/window/hoyolab-map-tracking
 import { S } from '../../main-state';
 
 const WINDOW_SELECT_TIMEOUT_MS = 10000;
+
+function parseWindowSelection(payload: unknown): { pid: number; title: string; window_id?: string } | null {
+  if (!isRecord(payload)) return null;
+  if (typeof payload.pid !== 'number' || !Number.isSafeInteger(payload.pid) || payload.pid <= 0) return null;
+  if (typeof payload.title !== 'string') return null;
+  if (payload.window_id !== undefined && typeof payload.window_id !== 'string') return null;
+  return { pid: payload.pid, title: payload.title, ...(payload.window_id !== undefined ? { window_id: payload.window_id } : {}) };
+}
 
 function finishOverlayTest(): void {
   S.overlayTestUntil = 0;
@@ -85,8 +94,8 @@ function selectGameWindow(p: { pid: number; title: string; window_id?: string })
 
 function handleGameWindowSelect(payload: unknown): unknown {
   if (!S.feedbackSelftest && S.fixtureGuard.denyCapture('game:window_select')) return { error: 'fixture 모드에서 게임 창 선택 금지' };
-  const p = payload as { pid: number; title: string; window_id?: string };
-  if (!isValidWindowSelection(p)) return { ok: false, error: '게임 창 목록을 새로 고친 뒤 다시 선택해 주세요.' };
+  const p = parseWindowSelection(payload);
+  if (!p || !isValidWindowSelection(p)) return { ok: false, error: '게임 창 목록을 새로 고친 뒤 다시 선택해 주세요.' };
   if (S.feedbackSelftest && p.window_id !== 'diagnostic-fixture') return { ok: false, error: '합성 창만 선택할 수 있습니다.' };
   return selectGameWindow(p);
 }

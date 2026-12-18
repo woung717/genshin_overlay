@@ -24,7 +24,7 @@ describe('sanitizePanelSettings', () => {
 
 describe('sanitizePanelActionPayload', () => {
   it('filters:set — 정수 label_id/boolean required', () => {
-    expect(sanitizePanelActionPayload('filters:set', { label_id: 1, enabled: true, with_children: true })).toEqual({ ok: true, value: { label_id: 1, enabled: true, with_children: true } });
+    expect(sanitizePanelActionPayload('filters:set', { label_id: 1, enabled: true, with_children: true })).toEqual({ ok: true, action: 'filters:set', value: { label_id: 1, enabled: true, with_children: true } });
     expect(sanitizePanelActionPayload('filters:set', { label_id: NaN, enabled: true }).ok).toBe(false);
     expect(sanitizePanelActionPayload('filters:set', { label_id: 1.5, enabled: true }).ok).toBe(false);
     expect(sanitizePanelActionPayload('filters:set', { label_id: 1, enabled: 'yes' }).ok).toBe(false);
@@ -32,18 +32,18 @@ describe('sanitizePanelActionPayload', () => {
   });
 
   it('filters:set_all_on/off — payload 없이 값 고정, filters:set_all은 boolean', () => {
-    expect(sanitizePanelActionPayload('filters:set_all_on', {})).toEqual({ ok: true, value: { value: true } });
-    expect(sanitizePanelActionPayload('filters:set_all', { value: false })).toEqual({ ok: true, value: { value: false } });
+    expect(sanitizePanelActionPayload('filters:set_all_on', {})).toEqual({ ok: true, action: 'filters:set_all_on', value: { value: true } });
+    expect(sanitizePanelActionPayload('filters:set_all', { value: false })).toEqual({ ok: true, action: 'filters:set_all', value: { value: false } });
     expect(sanitizePanelActionPayload('filters:set_all', { value: 'x' }).ok).toBe(false);
   });
 
   it('panel:collapse/hide_collected — boolean value 필수(토글 무주입 금지)', () => {
-    expect(sanitizePanelActionPayload('panel:collapse', { value: true })).toEqual({ ok: true, value: { value: true } });
+    expect(sanitizePanelActionPayload('panel:collapse', { value: true })).toEqual({ ok: true, action: 'panel:collapse', value: { value: true } });
     expect(sanitizePanelActionPayload('panel:hide_collected', {}).ok).toBe(false);
   });
 
   it('panel:tab — markers|settings만', () => {
-    expect(sanitizePanelActionPayload('panel:tab', { tab: 'settings' })).toEqual({ ok: true, value: { tab: 'settings' } });
+    expect(sanitizePanelActionPayload('panel:tab', { tab: 'settings' })).toEqual({ ok: true, action: 'panel:tab', value: { tab: 'settings' } });
     expect(sanitizePanelActionPayload('panel:tab', { tab: 'other' }).ok).toBe(false);
     expect(sanitizePanelActionPayload('panel:tab', {}).ok).toBe(false);
   });

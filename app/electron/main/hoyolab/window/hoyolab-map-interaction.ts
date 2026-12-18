@@ -1,11 +1,11 @@
 // HoYoLAB 지도 창 조작 모드(키보드/포커스) 전환.
 import { log } from '../../../data/db';
-import { setWindowActivationProtection } from '../../../capture/overlay-window';
-import path from 'node:path';
 import { hoyolabWebContents } from '../hoyolab-page-bridge';
 import { broadcastHoyolabMapState } from './hoyolab-map-state';
+import { setHoyolabActivationProtection } from './hoyolab-map-flags';
 import { clearHoyolabInteractionTimer, invalidateHoyolabAreaSelection, stopHoyolabMapInteraction } from './hoyolab-map-tracking';
 import type { HoyolabInteractionResult } from '../../../main-types';
+import { logFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
 
 const INTERACTION_TIMEOUT_MS = 120_000;
@@ -25,25 +25,18 @@ async function enableHoyolabMapInteraction(win: NonNullable<typeof S.hoyolabMapW
   win.setFocusable(true);
   win.setMovable(true);
   // macOS의 비활성 패널 태그를 먼저 풀어야 포커스/키보드 입력이 들어간다.
-  const protection = await setWindowActivationProtection(win, path.join(S.APP_ROOT, 'native'), false);
-  if (!protection.ok) log(S.db, 'warn', 'hoyolab-map', `지도 창 활성화 보호 해제 실패: ${protection.error ?? ''}`);
+  await setHoyolabActivationProtection(win, false);
   win.show();
   win.focus();
   hoyolabWebContents()?.focus();
   scheduleInteractionTimeout();
 }
 
-function reapplyProtectionAfterPlayMode(win: NonNullable<typeof S.hoyolabMapWin>): void {
-  void setWindowActivationProtection(win, path.join(S.APP_ROOT, 'native'), true).then((result) => {
-    if (!result.ok) log(S.db, 'warn', 'hoyolab-map', `지도 창 활성화 보호 재적용 실패: ${result.error ?? ''}`);
-  });
-}
-
 function disableHoyolabMapInteraction(win: NonNullable<typeof S.hoyolabMapWin>): void {
   win.setFocusable(false);
   win.setMovable(false);
   win.blur();
-  reapplyProtectionAfterPlayMode(win);
+  void setHoyolabActivationProtection(win, true);
 }
 
 export async function setHoyolabMapInteraction(enabled: boolean): Promise<HoyolabInteractionResult> {
@@ -66,6 +59,7 @@ export async function setHoyolabMapInteraction(enabled: boolean): Promise<Hoyola
     }
   } catch (error) {
     S.hoyolabMapInteraction = !next;
+    logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 조작 모드 전환 실패', error);
     return { ok: false, interaction: S.hoyolabMapInteraction, error: String(error) };
   }
   log(S.db, 'info', 'hoyolab-map', `지도 창 ${next ? '조작 모드(키보드 허용, 2분)' : '플레이 모드(비활성 클릭)'}`);

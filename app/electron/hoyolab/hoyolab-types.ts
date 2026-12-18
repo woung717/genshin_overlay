@@ -1,5 +1,6 @@
 // HoYoLAB 동기화 응답·트랜스포트 계약 타입.
-export type SyncState = 'disconnected' | 'reading' | 'ready' | 'writing' | 'error' | 'account_unknown';
+export const SYNC_STATES = ['disconnected', 'reading', 'ready', 'writing', 'error', 'account_unknown'] as const;
+export type SyncState = typeof SYNC_STATES[number];
 
 export interface SyncStatus {
   state: SyncState;

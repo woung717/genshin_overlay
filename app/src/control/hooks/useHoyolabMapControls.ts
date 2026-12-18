@@ -28,8 +28,10 @@ function initialSizeWidth(status: HoyolabMapState): number {
   return Number.isFinite(width) && width > 0 ? Math.round(width) : HOYOLAB_MAP_DEFAULT_WIDTH;
 }
 
-function requestHoyolabMapStatus(): void {
-  void bridge.invoke('hoyolab_map:status').catch(() => undefined);
+function requestHoyolabMapStatus(dispatch: Dispatch<SectionStatusAction>): void {
+  void bridge.invoke('hoyolab_map:status').catch((error) => {
+    dispatch({ type: 'fail', message: '지도 창 상태를 확인하지 못했습니다: ' + String(error) });
+  });
 }
 
 function syncSizeFromStatus(status: HoyolabMapState, setSizeWidth: Dispatch<React.SetStateAction<number>>): void {
@@ -63,8 +65,10 @@ function changeHoyolabSize(
     });
 }
 
-function previewHoyolabSize(): void {
-  void bridge.invoke('hoyolab_map:size_preview', { show: true }).catch(() => undefined);
+function previewHoyolabSize(dispatch: Dispatch<SectionStatusAction>): void {
+  void bridge.invoke('hoyolab_map:size_preview', { show: true }).catch((error) => {
+    dispatch({ type: 'fail', message: '지도 창 크기 미리보기 실패: ' + String(error) });
+  });
 }
 
 function changeHoyolabOpacity(value: number, dispatch: Dispatch<SectionStatusAction>): void {
@@ -111,7 +115,7 @@ export function useHoyolabMapControls(status: HoyolabMapState): HoyolabMapContro
   const [sizeWidth, setSizeWidth] = useState(() => initialSizeWidth(status));
   const sizeRequest = useRef(0);
 
-  useEffect(() => requestHoyolabMapStatus(), []);
+  useEffect(() => requestHoyolabMapStatus(dispatch), []);
   useEffect(() => syncSizeFromStatus(status, setSizeWidth), [status.bounds?.width]);
 
   const sizeMax = Math.max(HOYOLAB_MAP_MIN_WIDTH, Math.min(HOYOLAB_MAP_MAX_WIDTH, status.size_max_width || HOYOLAB_MAP_MAX_WIDTH));
@@ -126,7 +130,7 @@ export function useHoyolabMapControls(status: HoyolabMapState): HoyolabMapContro
     sizeValue,
     sizeHeight,
     changeSize: (value) => changeHoyolabSize(value, dispatch, sizeRequest, setSizeWidth),
-    previewSize: previewHoyolabSize,
+    previewSize: () => previewHoyolabSize(dispatch),
     changeOpacity: (value) => changeHoyolabOpacity(value, dispatch),
     toggleFollow: (enabled) => runBusyAction(dispatch, () => requestHoyolabFollow(invokeBridge, enabled)),
     openManager: () => runBusyAction(dispatch, () => requestHoyolabOpenManager(invokeBridge)),

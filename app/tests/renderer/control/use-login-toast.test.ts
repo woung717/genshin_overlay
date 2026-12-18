@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOGIN_TOAST_VISIBLE_MS } from '../../../src/time';
 
 const h = vi.hoisted(() => ({
-  state: undefined as { shown: boolean; visible: boolean } | undefined,
+  state: undefined as { shown: boolean; visible: boolean; error: string | null } | undefined,
   effects: [] as Array<() => void | (() => void)>,
   sync: { state: 'disconnected' as string, account_known: false, last_error: null as string | null },
   invoke: vi.fn(async () => ({ ok: true })),
@@ -13,9 +13,9 @@ vi.mock('react', async () => {
   const actual = await vi.importActual<typeof import('react')>('react');
   return {
     ...actual,
-    useReducer: (reducer: (state: { shown: boolean; visible: boolean }, action: { type: string }) => { shown: boolean; visible: boolean }, initial: { shown: boolean; visible: boolean }) => {
+    useReducer: (reducer: (state: { shown: boolean; visible: boolean; error: string | null }, action: { type: string; message?: string }) => { shown: boolean; visible: boolean; error: string | null }, initial: { shown: boolean; visible: boolean; error: string | null }) => {
       if (h.state === undefined) h.state = initial;
-      const dispatch = (action: { type: string }): void => { h.state = reducer(h.state as { shown: boolean; visible: boolean }, action); };
+      const dispatch = (action: { type: string; message?: string }): void => { h.state = reducer(h.state as { shown: boolean; visible: boolean; error: string | null }, action); };
       return [h.state, dispatch];
     },
     useEffect: (effect: () => void | (() => void)) => { h.effects.push(effect); },
@@ -100,17 +100,21 @@ describe('useLoginToast', () => {
     runEffects();
     await api.openManager();
     expect(h.invoke).toHaveBeenCalledWith('hoyolab_manager:open');
-    expect(renderToast().visible).toBe(false);
+    expect(renderToast()).toMatchObject({ visible: false, error: null });
 
     const again = showToast();
     runEffects();
     h.invoke.mockResolvedValueOnce({ error: '열기 실패' });
     await again.openManager();
-    expect(renderToast().visible).toBe(true);
+    expect(renderToast()).toMatchObject({ visible: true, error: '열기 실패' });
 
     h.invoke.mockResolvedValueOnce({ ok: false });
     await again.openManager();
-    expect(renderToast().visible).toBe(true);
+    expect(renderToast()).toMatchObject({ visible: true, error: 'HoYoLAB 관리 창을 열지 못했습니다.' });
+
+    h.invoke.mockRejectedValueOnce(new Error('boom'));
+    await again.openManager();
+    expect(renderToast()).toMatchObject({ visible: true, error: 'HoYoLAB 관리 창을 열지 못했습니다: Error: boom' });
   });
 
   it('dismisses through the returned dismiss callback', () => {

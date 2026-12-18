@@ -5,10 +5,11 @@ import { vi } from 'vitest';
 import os from 'node:os';
 import path from 'node:path';
 import { backupDatabaseTo, openDb } from '../../electron/data/db';
-import { PersistBase } from '../../electron/data/persist/persist-base';
+import { isPanelSettingsPartial, PersistBase } from '../../electron/data/persist/persist-base';
 import { PersistCalibration } from '../../electron/data/persist/persist-calibration';
 import { PersistSync } from '../../electron/data/persist/persist-sync';
 import { PersistMarkers } from '../../electron/data/persist/persist-markers';
+import { Persist } from '../../electron/data/persist/persist';
 
 const freshDb = () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'genshin-overlay-persist-modules-'));
@@ -27,11 +28,29 @@ describe('persistence module layers', () => {
     const base = new PersistBase(db, 'default-local');
     db.prepare("INSERT OR REPLACE INTO profile_settings(profile_id,key,value,updated_at) VALUES('default-local','panel','{bad',0)").run();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    expect(base.getSetting('panel', { opacity: 0.2 })).toEqual({ opacity: 0.2 });
-    expect(base.getSetting('panel', { opacity: 0.2 })).toEqual({ opacity: 0.2 });
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0][0])).toContain('panel');
+    expect(base.getSettingValidated('panel', { opacity: 0.2 }, isPanelSettingsPartial)).toEqual({ opacity: 0.2 });
+    expect(base.getSettingValidated('panel', { opacity: 0.2 }, isPanelSettingsPartial)).toEqual({ opacity: 0.2 });
+    expect(warn).not.toHaveBeenCalled();
+    const rows = db.prepare("SELECT scope, level, message FROM app_log WHERE scope='persist'").all() as Array<{ scope: string; level: string; message: string }>;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ scope: 'persist', level: 'warn' });
+    expect(rows[0].message).toContain('panel');
     warn.mockRestore();
+    db.close();
+  });
+
+  it('records a setting shape mismatch once in app_log', () => {
+    const db = freshDb();
+    const base = new PersistBase(db, 'default-local');
+    db.prepare("INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('minimap',?,0)").run(JSON.stringify({ enabled: 'bad' }));
+    const fallback = { enabled: true };
+    const guard = (value: unknown): value is { enabled: boolean } => typeof value === 'object' && value !== null && typeof (value as { enabled?: unknown }).enabled === 'boolean';
+    expect(base.getSettingValidated('minimap', fallback, guard)).toEqual(fallback);
+    expect(base.getSettingValidated('minimap', fallback, guard)).toEqual(fallback);
+    const rows = db.prepare("SELECT scope, level, message FROM app_log WHERE scope='persist'").all() as Array<{ scope: string; level: string; message: string }>;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].message).toContain('형식 불일치');
+    expect(rows[0].message).toContain('minimap');
     db.close();
   });
 
@@ -48,7 +67,7 @@ describe('persistence module layers', () => {
     base.renameProfile('이름 변경');
     base.setSetting('panel', { opacity: 0.7, markerSize: 1, hideCollected: true });
     expect(base.profile().name).toBe('이름 변경');
-    expect(base.getSetting<{ opacity: number }>('panel', { opacity: 0 }).opacity).toBe(0.7);
+    expect(base.getSettingValidated('panel', { opacity: 0 }, isPanelSettingsPartial).opacity).toBe(0.7);
     db.close();
   });
 
@@ -92,6 +111,26 @@ describe('persistence module layers', () => {
     expect(markers.markersInBBox(2, { x0: 0, y0: 0, x1: 200, y1: 300 })).toHaveLength(1);
     expect(markers.markerById(2, 99)?.label_id).toBe(3);
     expect(markers.labelNames().get(3)?.name).toBe('워프');
+    db.close();
+  });
+
+  it('throws explicitly for a missing profile row and rejects malformed undo payloads', () => {
+    const db = freshDb();
+    expect(() => new PersistBase(db, 'missing-profile')).toThrow(/프로필 없음/);
+    const persist = new Persist(db);
+    expect(persist.profile()).toMatchObject({ id: persist.profileId, kind: 'local' });
+    const insert = db.prepare('INSERT INTO undo_log(profile_id,created_at,payload) VALUES (?,?,?)');
+    const now = Date.now();
+    insert.run(persist.profileId, now, 'not-json');
+    expect(persist.popUndo()).toBeNull();
+    insert.run(persist.profileId, now + 1, JSON.stringify({ kind: 'invalid', map_id: 2, entries: [] }));
+    expect(persist.popUndo()).toBeNull();
+    insert.run(persist.profileId, now + 2, JSON.stringify({ kind: 'collected', map_id: 2, entries: [{ point_id: 1, collected: true }] }));
+    expect(persist.popUndo()).toBeNull();
+    insert.run(persist.profileId, now + 3, JSON.stringify({ kind: 'collected', map_id: 2, entries: [{ point_id: 1, collected: true, favorite: false }] }));
+    expect(persist.popUndo()).toEqual({
+      kind: 'collected', map_id: 2, entries: [{ point_id: 1, collected: true, favorite: false }],
+    });
     db.close();
   });
 });

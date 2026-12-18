@@ -3,6 +3,10 @@ import { checkGameElevation } from '../input/input-diagnostics';
 import { clearCalibrationCaches } from '../runtime/calibration/calibration-apply';
 import { resetMinimapState } from '../minimap/minimap-state-reset';
 import { syncHoyolabMapVisibility } from '../hoyolab/window/hoyolab-map-tracking';
+import { clearLocation } from '../runtime/calibration/location-apply';
+import { hideOverlay } from './overlay-visibility';
+import { broadcast } from './broadcast';
+import { publishCaptureDiagnostics } from './capture-diagnostics';
 import { S } from '../../main-state';
 
 export function startCapture(source: 'window' | 'fixture'): void {
@@ -18,4 +22,25 @@ export function startCapture(source: 'window' | 'fixture'): void {
   S.engineHandleRef?.client.startCapture(source);
   S.engineStarted = true;
   syncHoyolabMapVisibility();
+}
+
+/** 캡처 중지/소스 전환 시 공통으로 수행하는 상태 초기화와 엔진·오버레이 정리. */
+export function stopCapture(reason = '캡처 중지', sourceSwitch = false): void {
+  if (!sourceSwitch) {
+    S.startRequested = false;
+    S.hoyolabMapExplicitlyOpen = false;
+    S.engineStarted = false;
+    S.gameWindowVisible = false;
+    S.gameWindowActive = false;
+    S.gameWindowMinimized = false;
+  }
+  S.gameWindowReady = S.fixtureMode;
+  S.mapOpen = false;
+  hideOverlay();
+  clearLocation(reason);
+  resetMinimapState();
+  broadcast('engine:map', { open: false, minimap: false });
+  S.engineHandleRef?.client.stopCapture();
+  syncHoyolabMapVisibility();
+  publishCaptureDiagnostics();
 }

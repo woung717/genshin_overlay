@@ -11,7 +11,6 @@ import { ensureCalibrationStamps } from './calibration/calibration-apply';
 import { clearHoyolabMapAccountState } from '../hoyolab/hoyolab-manager-state';
 import { loadAssetsIntoDb } from '../../data/assets-load';
 import { startInputPolicy } from '../input/input-start';
-import { broadcast } from '../overlay/broadcast';
 import { broadcastHoyolabMapState } from '../hoyolab/window/hoyolab-map-state';
 import { createOverlay } from '../overlay/overlay-create';
 import { createHoyolabMapWindow } from '../hoyolab/window/hoyolab-map-window';
@@ -25,6 +24,8 @@ import { onEngineMessage } from './engine/engine-messages';
 import { startSelftest } from '../selftest/hoyolab-selftest';
 import { startInputSelftest } from '../selftest/start-input-selftest';
 import { allocateEnginePort, launchEngineProcess } from './engine/engine-process';
+import { isBooleanSetting } from '../../data/persist/persist-base';
+import { logFailure } from '../../support/errorhandler';
 import { S } from '../../main-state';
 
 function initializePersistedState(): void {
@@ -34,13 +35,13 @@ function initializePersistedState(): void {
   S.db = openDb(S.userDataDir, S.APP_ROOT);
   S.persist = new Persist(S.db);
   S.hoyolabFilterSyncState.resetValues(S.persist.getLabelFilters());
-  const savedChord = clickChordFromSetting(S.persist.getSetting('input.click_chord', DEFAULT_CLICK_CHORD_TEXT));
+  const savedChord = clickChordFromSetting(S.persist.getSettingValidated<string>('input.click_chord', DEFAULT_CLICK_CHORD_TEXT, (value): value is string => typeof value === 'string'));
   S.overlayChordMask = savedChord.mask;
   if (savedChord.repaired) {
     S.persist.setSetting('input.click_chord', clickChordLabel(S.overlayChordMask));
     log(S.db, 'warn', 'input', `저장된 클릭 조합키가 올바르지 않아 기본값(${DEFAULT_CLICK_CHORD_TEXT})으로 복구했습니다.`);
   }
-  S.clickMode = S.persist.getSetting<boolean>('input.click_mode', false) === true;
+  S.clickMode = S.persist.getSettingValidated<boolean>('input.click_mode', false, isBooleanSetting);
   S.sync = new HoYoSync(S.persist, S.db);
   S.sync.onStatusChange = (status) => {
     if (status.account_known && status.account) {
@@ -50,7 +51,6 @@ function initializePersistedState(): void {
     } else if (!status.account_known) {
       clearHoyolabMapAccountState();
     }
-    broadcast('sync:status', status);
     broadcastHoyolabMapState();
   };
 }
@@ -60,7 +60,7 @@ function logGpuFeatureStatus(): void {
   try {
     log(S.db, 'info', 'gpu', `GPU feature status: ${JSON.stringify(app.getGPUFeatureStatus())}`);
   } catch (error) {
-    log(S.db, 'warn', 'gpu', `GPU feature status 조회 실패: ${String(error)}`);
+    logFailure(S.db, 'warn', 'gpu', 'GPU feature status 조회 실패', error);
   }
 }
 
@@ -73,7 +73,7 @@ function loadHoyolabMapOnStartup(): void {
     createHoyolabMapWindow();
     log(S.db, 'info', 'hoyolab-map', '시작 시 지도 창 숨김 상태로 미리 로딩');
   } catch (error) {
-    log(S.db, 'warn', 'hoyolab-map', `시작 시 지도 창 숨김 로딩 실패: ${String(error)}`);
+    logFailure(S.db, 'warn', 'hoyolab-map', '시작 시 지도 창 숨김 로딩 실패', error);
   }
 }
 

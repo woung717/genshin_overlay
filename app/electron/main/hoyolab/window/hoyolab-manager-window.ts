@@ -1,12 +1,12 @@
 // HoYoLAB 관리 창 포커스/준비 대기/지도 tick 스케줄.
 import { app } from 'electron';
-import { log } from '../../../data/db';
 import { openHoyolabManagerWindow } from './hoyolab-map-window';
 import { hoyolabWebContents } from '../hoyolab-page-bridge';
 import { waitForHoyolabManagerReady } from '../hoyolab-manager-state';
 import { hoyolabMapVisible } from './hoyolab-map-flags';
 import { applyHoyolabMapFollow, tickHoyolabMap } from './hoyolab-map-tracking';
 import type { HoyolabManagerReadyResult } from '../../../main-types';
+import { logFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
 
 export function focusHoyolabManagerWindow(): void {
@@ -19,7 +19,7 @@ export function focusHoyolabManagerWindow(): void {
     hoyolabWebContents()?.focus();
     if (process.platform === 'darwin') app.focus({ steal: true });
   } catch (error) {
-    log(S.db, 'warn', 'hoyolab-map', `HoYoLAB 관리 창 포커스 실패: ${String(error)}`);
+    logFailure(S.db, 'warn', 'hoyolab-map', 'HoYoLAB 관리 창 포커스 실패', error);
   }
 }
 

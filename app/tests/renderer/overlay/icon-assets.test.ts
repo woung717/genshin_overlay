@@ -1,8 +1,8 @@
 import {it,expect,vi} from 'vitest';
 import {readFileSync,existsSync} from 'node:fs';
 import path from 'node:path';
-import manifest from '../../assets/marker-icons.json';
-import {IconTextureCache,markerIconPath} from '../../src/overlay/iconAssets';
+import manifest from '../../../assets/marker-icons.json';
+import {IconTextureCache,markerIconPath} from '../../../src/overlay/iconAssets';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const CACHE_CALL_COUNT=1000;
 

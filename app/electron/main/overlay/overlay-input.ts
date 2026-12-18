@@ -81,20 +81,7 @@ export function isOverlayWindowAlive(): boolean {
 
 /** armed/healthy/receiving/조합키가 바뀔 때만 렌더러에 알린다(8ms tick마다 IPC 금지). */
 export function broadcastInputState(force = false): void {
-  const snap = inputSnapshot();
-  const armed = S.overlayVisible && (S.clickMode || (snap.healthy && (
-    isMinimapInputMode() ? isMinimapClickChord(S.modifierState, S.overlayChordMask) : matchesClickChord(S.modifierState, S.overlayChordMask)
-  )));
-  const payload = {
-    armed,
-    chord: snap.clickChord,
-    chordMask: snap.clickChordMask,
-    healthy: snap.healthy,
-    receiving: snap.receiving,
-    state: snap.state,
-    clickMode: snap.clickMode,
-    protectionOk: snap.protection.ok,
-  };
+  const payload = inputSnapshot();
   const signature = JSON.stringify(payload);
   if (!force && signature === S.lastInputBroadcast) return;
   S.lastInputBroadcast = signature;
@@ -103,8 +90,9 @@ export function broadcastInputState(force = false): void {
 
 // ==================== 입력 정책 ====================
 
-/** 입력 진단 스냅샷(설정 창/로그 공용). */
-export function inputSnapshot(): {
+/** 입력 진단 스냅샷(설정 창/로그/overlay:state 공용). */
+export interface InputSnapshot {
+  armed: boolean;
   clickChord: string;
   clickChordMask: number;
   state: number;
@@ -112,19 +100,28 @@ export function inputSnapshot(): {
   receiving: boolean;
   clickMode: boolean;
   mode: 'map' | 'minimap';
-  protection: {ok: boolean; error?: string};
-  elevation: {self: boolean; game: boolean | null} | null;
-} {
+  protection: { ok: boolean; error?: string };
+  elevation: { self: boolean; game: boolean | null } | null;
+}
+
+/** 입력 진단 스냅샷(설정 창/로그/overlay:state 공용). */
+export function inputSnapshot(): InputSnapshot {
+  const mode = isMinimapInputMode() ? 'minimap' : 'map';
+  const healthy = S.overlayActivationProtection.ok && Date.now() - S.lastModifierAt < 350;
+  const chordHeld = mode === 'minimap'
+    ? isMinimapClickChord(S.modifierState, S.overlayChordMask)
+    : matchesClickChord(S.modifierState, S.overlayChordMask);
   return {
+    armed: S.overlayVisible && (S.clickMode || (healthy && chordHeld)),
     clickChord: clickChordLabel(S.overlayChordMask),
     clickChordMask: S.overlayChordMask,
     state: S.modifierState & 15,
-    healthy: S.overlayActivationProtection.ok && Date.now() - S.lastModifierAt < 350,
+    healthy,
     receiving: S.receiving,
     clickMode: S.clickMode,
-    mode: isMinimapInputMode() ? 'minimap' : 'map',
-    protection: {...S.overlayActivationProtection},
-    elevation: S.inputElevation ? {...S.inputElevation} : null,
+    mode,
+    protection: { ...S.overlayActivationProtection },
+    elevation: S.inputElevation ? { ...S.inputElevation } : null,
   };
 }
 

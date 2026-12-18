@@ -1,56 +1,19 @@
 // GitHub Release 기반 업데이트 확인·다운로드 순수 로직.
 // - Electron에 의존하지 않아 단위 테스트에서 그대로 쓸 수 있다(네트워크 fetch는 주입 가능).
-// -main 프로세스가 전송·IO·프로세스 종료/재실행을 맡고, 여기서는 버전 비교,
-//   릴리즈 파싱, 자산 선택, 다운로드+해시 검증, 적용 스크립트 생성을 담당한다.
+// -main 프로세스가 전송·IO·프로세스 종료/재실행을 맡고, 여기서는 릴리즈 파싱,
+//   자산 선택, 다운로드+해시 검증, 적용 스크립트 생성을 담당한다.
+// - 버전 비교/파싱 순수 로직은 ./update-version에 분리하고 여기서 재수출한다.
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { finished } from 'node:stream/promises';
+import { parseVersion } from './update-version';
+
+export { compareVersions, isUpdateAvailable, parseVersion } from './update-version';
 
 export const RELEASE_REPO = 'woung717/genshin_overlay';
 export const LATEST_RELEASE_URL = `https://api.github.com/repos/${RELEASE_REPO}/releases/latest`;
 export const RELEASES_PAGE_URL = `https://github.com/${RELEASE_REPO}/releases`;
-
-// ─── 버전 비교 ────────────────────────────────────────────────────────────────
-
-interface ParsedVersion {
-  nums: number[];
-  pre: string;
-}
-
-/** `v0.1.31`, `0.1.31`, `0.1.31-beta.1` 등을 파싱한다. 형식이 아니면 null. */
-export function parseVersion(value: string): ParsedVersion | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim().replace(/^v/i, '');
-  const dash = trimmed.indexOf('-');
-  const core = dash >= 0 ? trimmed.slice(0, dash) : trimmed;
-  const pre = dash >= 0 ? trimmed.slice(dash + 1) : '';
-  const parts = core.split('.');
-  if (parts.length === 0 || parts.some((p) => !/^\d+$/.test(p))) return null;
-  return { nums: parts.map((p) => Number(p)), pre };
-}
-
-/**
- * 버전 비교: a > b면 1, a < b면 -1, 같으면 0. 파싱 실패 시 0(업데이트 없음)으로 본다.
- * 프리릴리스는 정식 버전보다 낮게 본다(0.1.31-beta < 0.1.31).
- */
-export function compareVersions(a: string, b: string): number {
-  const pa = parseVersion(a);
-  const pb = parseVersion(b);
-  if (!pa || !pb) return 0;
-  const len = Math.max(pa.nums.length, pb.nums.length);
-  for (let i = 0; i < len; i += 1) {
-    const diff = (pa.nums[i] ?? 0) - (pb.nums[i] ?? 0);
-    if (diff !== 0) return diff > 0 ? 1 : -1;
-  }
-  if (pa.pre === pb.pre) return 0;
-  if (!pa.pre) return 1;
-  if (!pb.pre) return -1;
-  return pa.pre < pb.pre ? -1 : 1;
-}
-
-export function isUpdateAvailable(current: string, latestTagOrVersion: string): boolean {
-  return compareVersions(latestTagOrVersion, current) > 0;
-}
 
 // ─── 릴리즈 파싱 / 자산 선택 ──────────────────────────────────────────────────
 
@@ -259,9 +222,35 @@ function resolveDownloadBytes(asset: ReleaseAssetInfo, res: DownloadResponseLike
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
-async function writeDownloadChunk(writer: ReturnType<typeof createWriteStream>, chunk: Uint8Array): Promise<void> {
+interface WriterFailureGuard {
+  failed: Promise<never>;
+  dispose: () => void;
+}
+
+function ignoreRejection(): undefined {
+  return void undefined;
+}
+
+function watchWriterFailure(writer: ReturnType<typeof createWriteStream>): WriterFailureGuard {
+  let rejectFailure: (error: Error) => void = ignoreRejection;
+  const failed = new Promise<never>((_, reject) => { rejectFailure = reject; });
+  // 실패가 늦게 관찰돼도 unhandled rejection으로 프로세스를 깨뜨리지 않는다.
+  void failed.catch(ignoreRejection);
+  const onError = (error: Error): void => { rejectFailure(error); };
+  writer.once('error', onError);
+  return { failed, dispose: () => writer.off('error', onError) };
+}
+
+async function writeDownloadChunk(
+  writer: ReturnType<typeof createWriteStream>,
+  chunk: Uint8Array,
+  failed: Promise<never>,
+): Promise<void> {
   if (writer.write(Buffer.from(chunk))) return;
-  await new Promise<void>((resolve) => writer.once('drain', resolve));
+  await Promise.race([
+    new Promise<void>((resolve) => writer.once('drain', resolve)),
+    failed,
+  ]);
 }
 
 async function streamDownload(
@@ -270,27 +259,31 @@ async function streamDownload(
   hash: ReturnType<typeof createHash>,
   total: number,
   opts: DownloadReleaseAssetOptions,
+  failed: Promise<never>,
 ): Promise<number> {
   const reader = body.getReader();
   let received = 0;
-  for (;;) {
-    if (opts.signal?.aborted) throw new DOMException('다운로드가 취소됐습니다.', 'AbortError');
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value || value.byteLength === 0) continue;
-    hash.update(value);
-    received += value.byteLength;
-    await writeDownloadChunk(writer, value);
-    opts.onProgress?.({ receivedBytes: received, totalBytes: total });
+  try {
+    for (;;) {
+      if (opts.signal?.aborted) throw new DOMException('다운로드가 취소됐습니다.', 'AbortError');
+      const { done, value } = await Promise.race([reader.read(), failed]);
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      hash.update(value);
+      received += value.byteLength;
+      await writeDownloadChunk(writer, value, failed);
+      opts.onProgress?.({ receivedBytes: received, totalBytes: total });
+    }
+    return received;
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
   }
-  return received;
 }
 
-async function finishWriter(writer: ReturnType<typeof createWriteStream>): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    writer.end(() => resolve());
-    writer.once('error', reject);
-  });
+async function finishWriter(writer: ReturnType<typeof createWriteStream>, failed: Promise<never>): Promise<void> {
+  writer.end();
+  await Promise.race([finished(writer), failed]);
 }
 
 async function cleanupDownloadOnError(writer: ReturnType<typeof createWriteStream>, destPath: string): Promise<void> {
@@ -306,14 +299,20 @@ export async function downloadReleaseAsset(opts: DownloadReleaseAssetOptions): P
   const total = resolveDownloadBytes(opts.asset, res);
   const hash = createHash('sha256');
   const writer = createWriteStream(opts.destPath);
+  const writerFailure = watchWriterFailure(writer);
   let received = 0;
   try {
-    received = await streamDownload(res.body, writer, hash, total, opts);
-    await finishWriter(writer);
+    received = await Promise.race([
+      streamDownload(res.body, writer, hash, total, opts, writerFailure.failed),
+      writerFailure.failed,
+    ]);
+    await finishWriter(writer, writerFailure.failed);
   } catch (error) {
     await cleanupDownloadOnError(writer, opts.destPath);
+    writerFailure.dispose();
     throw error;
   }
+  writerFailure.dispose();
   const sha256 = hash.digest('hex');
   if (opts.asset.sha256 && opts.asset.sha256 !== sha256) {
     await rm(opts.destPath, { force: true }).catch(() => undefined);

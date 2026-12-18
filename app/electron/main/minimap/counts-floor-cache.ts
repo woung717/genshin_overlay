@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FloorRect } from '../../map/marker-visibility';
-import { log } from '../../data/db';
+import { logFailure } from '../../support/errorhandler';
 import { broadcast } from '../overlay/broadcast';
 import { S } from '../../main-state';
 
@@ -40,15 +40,16 @@ export function loadFloorRects(): Map<number, FloorRect> {
   } catch (error) {
     if (Date.now() - lastFloorRectWarnAt >= S.MARKER_LOG_THROTTLE_MS) {
       lastFloorRectWarnAt = Date.now();
-      log(S.db, 'warn', 'minimap', `층 rect 로딩 실패: ${String(error)}`);
+      logFailure(S.db, 'warn', 'minimap', '층 rect 로딩 실패', error);
     }
   }
   return S.floorRectsById;
 }
 
-export function shouldLogMarkerCount(): boolean {
-  const now = Date.now();
-  if (now - S.lastMarkerLogAt < S.MARKER_LOG_THROTTLE_MS) return false;
+export function isMarkerLogDue(now = Date.now()): boolean {
+  return now - S.lastMarkerLogAt >= S.MARKER_LOG_THROTTLE_MS;
+}
+
+export function markMarkerLogEmitted(now = Date.now()): void {
   S.lastMarkerLogAt = now;
-  return true;
 }

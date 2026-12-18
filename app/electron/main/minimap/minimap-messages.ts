@@ -10,11 +10,11 @@ import { broadcast } from '../overlay/broadcast';
 import { clearBroadcastMarkers, clearMinimapRoster, pushMarkers, resetMarkerPresentationCaches } from './minimap-roster-push';
 import { clearMinimapAnchor, commitMinimapAnchor } from './minimap-anchor-state';
 import { notifyEngineMinimapAnchor } from './engine-anchor-sync';
-import { clearMinimapCloseVerify } from './minimap-state-reset';
+import { clearMinimapCloseVerify, hideMinimapPresentation } from './minimap-state-reset';
 import { broadcastMinimapState, logMinimapDiagnostic } from './minimap-state-payload';
 import { minimapCaptureWidth, minimapScaleFor } from './minimap-pose-projection';
 import { hideOverlay, showOverlay } from '../overlay/overlay-visibility';
-import { applyMinimapCalibration, applyMinimapCloseVerification, applyMinimapCorrection, applyMinimapResync, saveMinimapSettings, updateMinimapHeading } from './minimap-settings-apply';
+import { applyMinimapCalibration, applyMinimapCloseVerification, applyMinimapCorrection, applyMinimapResync, buildMinimapAutoStatus, saveMinimapSettings, updateMinimapHeading } from './minimap-settings-apply';
 import { scheduleHoyolabMapTick } from '../hoyolab/window/hoyolab-manager-window';
 import { S } from '../../main-state';
 
@@ -92,14 +92,7 @@ function applyAcceptedMinimapPlace(msg: MinimapPlaceMessage, next: NonNullable<R
   S.minimapPlaceGraceUntil = Date.now() + S.MINIMAP_PLACE_ACK_GRACE_MS;
   clearMinimapCloseVerify();
   saveMinimapPlaceScale(next, settings);
-  S.minimapAutoStatus = {
-    state: 'applied',
-    scale: S.roundScale(next.scale),
-    inliers: Number.isFinite(msg.inliers) ? msg.inliers : null,
-    score: Number.isFinite(msg.score) ? msg.score : null,
-    reason: '장소 캐시',
-    at: Date.now(),
-  };
+  S.minimapAutoStatus = buildMinimapAutoStatus('applied', S.roundScale(next.scale), msg, '장소 캐시');
   publishAppliedMinimapPlace(msg, next, previous, previousScale);
 }
 
@@ -122,6 +115,13 @@ export function handleMinimapPlace(msg: MinimapPlaceMessage): void {
   applyAcceptedMinimapPlace(msg, next, settings);
 }
 
+function rebaseAnchorFromTrack(track: MinimapTrack, logPrefix: string): void {
+  const before = S.minimapAnchor;
+  if (!before) return;
+  S.minimapAnchor = rebaseMinimapAnchor(before, track, minimapScaleFor(before.mapId, before.floor)) ?? before;
+  log(S.db, 'info', 'minimap', `${logPrefix} old=${Math.round(before.x)},${Math.round(before.y)} new=${Math.round(S.minimapAnchor.x)},${Math.round(S.minimapAnchor.y)} dx=${track.dx.toFixed(1)} dy=${track.dy.toFixed(1)}`);
+}
+
 function beginMinimapMessage(msg: MinimapMessage, sessionChanged: boolean, previousTrack: MinimapTrack | null): void {
   if (!sessionChanged) return;
   S.minimapSession = msg.session as number;
@@ -131,10 +131,8 @@ function beginMinimapMessage(msg: MinimapMessage, sessionChanged: boolean, previ
     if (S.minimapAnchor && previousTrack) S.minimapRebasePending = previousTrack;
     return;
   }
-  const before = S.minimapAnchor;
-  S.minimapAnchor = rebaseMinimapAnchor(before, previousTrack, minimapScaleFor(before.mapId, before.floor)) ?? before;
+  rebaseAnchorFromTrack(previousTrack, `세션 재기준화 session=${S.minimapSession}`);
   S.minimapRebasePending = null;
-  log(S.db, 'info', 'minimap', `세션 재기준화 session=${S.minimapSession} old=${Math.round(before.x)},${Math.round(before.y)} new=${Math.round(S.minimapAnchor.x)},${Math.round(S.minimapAnchor.y)} dx=${previousTrack.dx.toFixed(1)} dy=${previousTrack.dy.toFixed(1)}`);
 }
 
 function clearMinimapAnchorOnLost(): void {
@@ -146,9 +144,7 @@ function clearMinimapAnchorOnLost(): void {
 function applyPendingMinimapRebase(): void {
   if (!S.minimapAnchor || !S.minimapRebasePending) return;
   const pending = S.minimapRebasePending;
-  const before = S.minimapAnchor;
-  S.minimapAnchor = rebaseMinimapAnchor(before, pending, minimapScaleFor(before.mapId, before.floor)) ?? before;
-  log(S.db, 'info', 'minimap', `세션 재기준화(보류) session=${S.minimapSession} old=${Math.round(before.x)},${Math.round(before.y)} new=${Math.round(S.minimapAnchor.x)},${Math.round(S.minimapAnchor.y)} dx=${pending.dx.toFixed(1)} dy=${pending.dy.toFixed(1)}`);
+  rebaseAnchorFromTrack(pending, `세션 재기준화(보류) session=${S.minimapSession}`);
   S.minimapRebasePending = null;
 }
 
@@ -157,10 +153,7 @@ function rebaseAfterIgnoredCorrection(correction: NonNullable<MinimapMessage['co
   // 거부했더라도(자동 보정 꺼짐·검증 실패) 누적 이동량을 잃지 않도록
   // 현재 표시 위치를 유지한 채 앵커를 재기준화한다.
   if (!S.minimapAnchor || !S.minimapTrack) return;
-  const before = S.minimapAnchor;
-  const scale = minimapScaleFor(before.mapId, before.floor);
-  S.minimapAnchor = rebaseMinimapAnchor(before, S.minimapTrack, scale) ?? before;
-  log(S.db, 'info', 'minimap', `보정 무시 · 추적 기준 재기준화 id=${correction.id} old=${Math.round(before.x)},${Math.round(before.y)} new=${Math.round(S.minimapAnchor.x)},${Math.round(S.minimapAnchor.y)} dx=${S.minimapTrack.dx.toFixed(1)} dy=${S.minimapTrack.dy.toFixed(1)}`);
+  rebaseAnchorFromTrack(S.minimapTrack, `보정 무시 · 추적 기준 재기준화 id=${correction.id}`);
 }
 
 function applyVisibleMinimapTracking(msg: MinimapMessage, sessionChanged: boolean): void {
@@ -194,10 +187,10 @@ function publishMinimapOverlayState(): void {
     pushMarkers(false);
     return;
   }
-  hideOverlay();
-  clearMinimapRoster();
-  clearBroadcastMarkers();
-  broadcast('engine:location', { located: false, reason: S.minimapLost ? '미니맵 추적 끊김 · 지도 재개방 필요' : '미니맵 위치 대기' });
+  hideMinimapPresentation(
+    S.minimapLost ? '미니맵 추적 끊김 · 지도 재개방 필요' : '미니맵 위치 대기',
+    { clearInputTargets: false },
+  );
 }
 
 function applyMinimapCloseVerifyMessage(msg: MinimapMessage, calibrated: boolean): void {

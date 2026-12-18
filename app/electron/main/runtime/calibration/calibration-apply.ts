@@ -18,6 +18,7 @@ import { maybeFocusBrowserMap, scheduleBrowserQuery } from '../../hoyolab/window
 import { notifyEngineMinimapAnchor } from '../../minimap/engine-anchor-sync';
 import { broadcast } from '../../overlay/broadcast';
 import type { CalibrationSynthetic } from '../../../main-types';
+import { logFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
 
 function recordCalibrationIconStats(icons: NonNullable<LocationMessage['icons']>, mapId: number, floorId: number | null, now: number): void {
@@ -84,10 +85,22 @@ function updateCalibrationRejectState(icons: NonNullable<LocationMessage['icons'
   S.lastCalibrationReject = allLowConfidence ? 'low_confidence' : pairs.length === 0 ? 'no_match' : null;
 }
 
+export const LOCATION_MIN_INLIERS = 12;
+export const LOCATION_MIN_SCORE = 0.45;
+
+/** 위치 프레임이 보정/기준 계산에 쓸 만큼 신뢰할 수 있는지 판정한다. */
+export function isAcceptedLocationFrame(
+  msg: Pick<LocationMessage, 'inliers' | 'score' | 'layer_known'>,
+): boolean {
+  return msg.inliers >= LOCATION_MIN_INLIERS
+    && msg.score >= LOCATION_MIN_SCORE
+    && msg.layer_known !== false;
+}
+
 /** 현재 프레임의 아이콘을 HoYoLAB 점과 페어링하고 스냅/synthetic 캐시를 갱신한다. */
 export function applyCalibrationIcons(msg: LocationMessage, mapId: number, floorId: number | null): void {
   if (!S.mapOpen || !S.mapLocated || !calibrationEnabled()) return;
-  if (msg.inliers < 12 || msg.score < .45 || msg.layer_known === false) return;
+  if (!isAcceptedLocationFrame(msg)) return;
   const icons = msg.icons;
   if (!Array.isArray(icons)) return;
   ensureCalibrationStamps();
@@ -237,7 +250,7 @@ export function ensureCalibrationStamps(): void {
 export function calibrationErrorOnce(kind: string, error: unknown): void {
   if (S.calibrationErrorLogged.has(kind)) return;
   S.calibrationErrorLogged.add(kind);
-  try { log(S.db, 'warn', 'calibration', `calibration ${kind} 실패: ${String(error)}`); } catch { /* db 미준비 */ }
+  logFailure(S.db, 'warn', 'calibration', `calibration ${kind} 실패`, error);
 }
 
 /** (map,floor) 스코프의 저장 페어로 필드를 다시 만든다. 매 프레임 DB를 읽지 않는다. */
@@ -267,7 +280,7 @@ export function rebuildCalibrationField(force = false): void {
 }
 
 export function calibrationEnabled(): boolean {
-  const stored = S.persist.getSetting<boolean | null>(S.CALIBRATION_ENABLED_KEY, null);
+  const stored = S.persist.getSettingValidated<boolean | null>(S.CALIBRATION_ENABLED_KEY, null, (value): value is boolean | null => value === null || typeof value === 'boolean');
   return typeof stored === 'boolean' ? stored : !app.isPackaged;
 }
 

@@ -6,7 +6,7 @@ import { GameWindowService } from './capture/game-window';
 import type { Db } from './data/db';
 import { Persist } from './data/persist/persist';
 import type { ReleaseInfo } from './support/updater';
-import { BrowserWindow, Tray, WebContentsView, BaseWindow, app, nativeImage, systemPreferences, desktopCapturer } from 'electron';
+import { BrowserWindow, Tray, WebContentsView, BaseWindow, app, systemPreferences, desktopCapturer } from 'electron';
 import type { WindowBounds, HoyolabMapFocusPoint, HoyolabArea } from './hoyolab/hoyolab-map';
 import { HoyolabFilterSyncState, HoyolabFilterSource } from './hoyolab/hoyolab-filter-sync';
 import { CaptureDiagnostics, emptyCaptureDiagnostics } from './capture/capture-status';
@@ -23,8 +23,10 @@ import { SpatialCache } from './map/spatial-cache';
 import type { HoverMoveState } from './input/hover-move';
 import { WindowThumbnails } from './capture/window-thumbnails';
 import { captureMacThumbnails } from './capture/macos-thumbnails';
+import { createFeedbackFixtureThumbnails } from './main/selftest/feedback-thumbnails';
+import { logIpcFailure } from './support/errorhandler';
 import type { MarkerDetail, MarkerDetailResult } from './map/marker-detail';
-import type { CalibrationSnap, CalibrationSynthetic, EngineProcessHandle, HoyolabPendingMarked, InputStepCheck, MarkerRow, MinimapAutoStatus, MinimapRoster, MinimapSettingsState, SelftestSample, UpdateDownloadState } from './main-types';
+import type { CalibrationSnap, CalibrationSynthetic, EngineProcessHandle, InputStepCheck, MarkerRow, MinimapAutoStatus, MinimapRoster, MinimapSettingsState, SelftestSample, UpdateDownloadState } from './main-types';
 
 export const DIST_MAIN_DIR = __dirname;
 
@@ -35,7 +37,10 @@ export const S = {} as MainState;
 
 S.SCALE_ROUND_FACTOR = 1000;
 S.roundScale = (value: number): number => Math.round(value * S.SCALE_ROUND_FACTOR) / S.SCALE_ROUND_FACTOR;
-S.collapseFailure = (error: unknown) => ({ ok: false, collapsed: false, error: String(error) });
+S.collapseFailure = (error: unknown) => {
+  logIpcFailure(S.db, 'hoyolab-map', 'hoyolab_map:collapse', error);
+  return { ok: false, collapsed: false, error: String(error) };
+};
 S.enableFailure = (error: string) => ({ ok: false, enabled: false, error });
 S.detailFailure = (pointId: number, error: string): HoyolabDetailResponse => ({ ok: false, point_id: pointId, content: '', img: null, error });
 S.MINIMAP_ANCHOR_SYNC_MIN_MS = 5_000;
@@ -47,7 +52,6 @@ S.MINIMAP_LOG_MIN_INTERVAL_MS = 2_000;
 S.MARKER_LOG_THROTTLE_MS = 60_000;
 S.HOYOLAB_TARGET_FRESH_MS = 3_000;
 S.MS_PER_SECOND = 1_000;
-S.MAX_MARKED_CHANGES = 5_000;
 S.HOYOLAB_AREA_RETRY_MS = 1_500;
 S.HOYOLAB_CENTER_RETRY_MS = 1_000;
 S.MODIFIER_HEARTBEAT_LOG_MS = 2_000;
@@ -101,10 +105,6 @@ S.hoyolabMapLastMapId = null;
 S.hoyolabMapLastFloor = null;
 S.hoyolabMapStateSignature = '';
 S.hoyolabMapExplicitlyOpen = false;
-S.hoyolabMapPendingMarked = new Map<number, Map<number, HoyolabPendingMarked>>();
-S.hoyolabMapPendingMarkedVersion = 0;
-S.hoyolabMapPendingMarkedRetries = 0;
-S.hoyolabMapMarkedApplyBusy = false;
 S.hoyolabMapAreas = null;
 S.hoyolabMapAreasAt = 0;
 S.hoyolabMapAreasRetryAt = 0;
@@ -121,8 +121,8 @@ S.hoyolabMapSessionSource = null;
 S.HOYOLAB_VIEW_BACKGROUND = '#0f1216';
 S.hoyolabFilterSyncState = new HoyolabFilterSyncState();
 S.hoyolabFilterSyncChain = Promise.resolve();
-S.hoyolabFilterSyncRetryTimers = { manager: undefined, mapWindow: undefined };
-S.hoyolabFilterSyncRetryAttempts = { manager: 0, mapWindow: 0 };
+S.hoyolabFilterSyncRetryTimers = { mapWindow: undefined };
+S.hoyolabFilterSyncRetryAttempts = { mapWindow: 0 };
 S.hoyolabFilterSyncErrorLogAt = 0;
 S.overlayVisible = false;
 S.selectedPid = null;
@@ -261,27 +261,15 @@ S.lastCursorLocal = null;
 S.lastHoverMove = null;
 S.lastThumbnailError = '';
 S.previewsEnabled = false;
+const feedbackFixtureThumbnails = S.feedbackSelftest ? createFeedbackFixtureThumbnails() : null;
 S.windowThumbnails = new WindowThumbnails({
-  direct:S.feedbackSelftest ? (windows,signal)=>captureMacThumbnails('/synthetic-native',windows,{signal,run:async(_file,input)=>{
-    let targets: Array<{ window_id?: string }>;
-    try {
-      const parsed = JSON.parse(input) as { windows?: unknown };
-      if (!parsed || !Array.isArray(parsed.windows)) throw new Error('windows array missing');
-      targets = parsed.windows as Array<{ window_id?: string }>;
-    } catch (error) {
-      throw new Error(`합성 창 목록 형식 오류: ${String(error)}`);
-    }
-    if(targets.some(w=>w.window_id==='diagnostic-error'))throw new Error('Command failed: /synthetic/long/path/capture-macos --thumbnails Assertion failed: (did_initialize), function CGS_REQUIRE_INIT, file CGInitialization.c, line 44.');
-    const image=nativeImage.createFromBitmap(Buffer.from([40,160,90,255,40,160,90,255,40,160,90,255,40,160,90,255]),{width:2,height:2});
-    return JSON.stringify({ok:true,windows:targets.map((w)=>({...w,image:'data:image/jpeg;base64,'+image.toJPEG(65).toString('base64'),capturedAt:Date.now(),reason:null}))});
-  }}) : process.platform==='darwin' && !S.fixtureMode ? (windows,signal)=>captureMacThumbnails(path.join(S.APP_ROOT,'native'),windows,{signal}) : undefined,
-  allowed:()=>!S.shuttingDown && !!S.mainWin && !S.mainWin.isDestroyed() && S.mainWin.isVisible() && !S.mainWin.isMinimized() && (!S.fixtureMode || S.feedbackSelftest),
-  permission:()=>S.feedbackSelftest || process.platform!=='darwin' || !['denied','restricted'].includes(systemPreferences.getMediaAccessStatus('screen')),
-  sources:async()=>{
-    if(S.feedbackSelftest)return [{id:'window:diagnostic-fixture:0',thumbnail:nativeImage.createFromBitmap(Buffer.from([40,160,90,255,40,160,90,255,40,160,90,255,40,160,90,255]),{width:2,height:2})}];
-    if(S.fixtureMode)throw new Error('fixture 가드: 실제 창 미리보기 금지');
-    return desktopCapturer.getSources({types:['window'],thumbnailSize:{width:320,height:180},fetchWindowIcons:false});
-  },
+  direct: feedbackFixtureThumbnails?.direct ?? (process.platform === 'darwin' && !S.fixtureMode ? (windows, signal) => captureMacThumbnails(path.join(S.APP_ROOT, 'native'), windows, { signal }) : undefined),
+  allowed: () => !S.shuttingDown && !!S.mainWin && !S.mainWin.isDestroyed() && S.mainWin.isVisible() && !S.mainWin.isMinimized() && (!S.fixtureMode || S.feedbackSelftest),
+  permission: () => S.feedbackSelftest || process.platform !== 'darwin' || !['denied', 'restricted'].includes(systemPreferences.getMediaAccessStatus('screen')),
+  sources: feedbackFixtureThumbnails?.sources ?? (() => {
+    if (S.fixtureMode) return Promise.reject(new Error('fixture 가드: 실제 창 미리보기 금지'));
+    return desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false });
+  }),
 });
 S.markerDetailCache = new Map<number, { at: number; value: MarkerDetail }>();
 S.markerDetailInflight = new Map<number, Promise<MarkerDetailResult>>();
@@ -290,10 +278,6 @@ S.selftestSamples = [];
 S.rendererConsoleErrors = [];
 S.inputChecks = [];
 S.receivingTimeline = [];
-S.DOM_TARGET_SNIPPET = (sel: string): string =>
-  `const els = Array.from(document.querySelectorAll(${JSON.stringify(sel)}));
-   const target = els.find(el => { const r = el.getBoundingClientRect(); return r.x >= 0 && r.y >= 0 && r.x < window.innerWidth && r.y < window.innerHeight; }) || els[0];
-   if (!target) return false;`;
 S.shortcutDefaults = { toggle: 'CommandOrControl+Alt+O', quit: 'CommandOrControl+Alt+Shift+O' };
 S.registeredShortcuts = null;
 S.roleByAccelerator = new Map<string, 'toggle' | 'quit'>();

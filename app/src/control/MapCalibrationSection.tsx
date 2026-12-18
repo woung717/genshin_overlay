@@ -4,15 +4,7 @@ import HelpTip from './HelpTip';
 import { colors, checkboxLabelStyle, compactButtonStyle, compactDangerButtonStyle, compactWarningButtonStyle, sectionStyle } from './model/theme';
 import { useSectionStatus } from './hooks/useSectionStatus';
 import { responseEnvelopeFailure } from './model/controlActions';
-
-interface CalibrationView {
-  enabled?: boolean;
-  pairs?: number;
-  maps?: Array<{ mapId: number; floorId: number | null; pairs: number }>;
-  current?: { mapId: number; floorId: number | null; pairs: number; mode: 'affine' | 'idw' | null; coverage: number } | null;
-  lastIcons?: { at: number; count: number; kinds: Record<string, number> } | null;
-  lastReject?: string | null;
-}
+import { parseMapCalibrationSnapshot } from './model/controlSnapshot';
 
 function rejectLabelFor(lastReject: string | null | undefined): string {
   if (lastReject === 'low_confidence') return '아이콘을 또렷하게 찾지 못했어요';
@@ -24,7 +16,7 @@ export default function MapCalibrationSection({ state, onRefresh }: {
   state: Record<string, unknown> | null;
   onRefresh: () => Promise<void>;
 }): React.ReactElement {
-  const cal = (state?.calibration ?? null) as CalibrationView | null;
+  const cal = parseMapCalibrationSnapshot(state?.calibration);
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [status, dispatch] = useSectionStatus();
   const { busy, failed, message } = status;
@@ -41,10 +33,13 @@ export default function MapCalibrationSection({ state, onRefresh }: {
       const failure = responseEnvelopeFailure(r, '설정 실패');
       if (failure) { dispatch({ type: 'fail', message: failure }); setEnabled(!value); return; }
       dispatch({ type: 'success', message: value ? '마커 위치 자동 맞춤을 켰어요.' : '마커 위치 자동 맞춤을 껐어요. 저장해 둔 맞춤은 그대로 있어요.' });
-      await onRefresh();
     } catch (e) {
       dispatch({ type: 'fail', message: '설정 실패: ' + String(e) });
       setEnabled(!value);
+      return;
+    }
+    try { await onRefresh(); } catch (e) {
+      dispatch({ type: 'fail', message: '상태를 새로 고치지 못했습니다: ' + String(e) });
     }
   };
 
@@ -57,9 +52,12 @@ export default function MapCalibrationSection({ state, onRefresh }: {
       const failure = responseEnvelopeFailure(r, '초기화 실패');
       if (failure) { dispatch({ type: 'fail', message: failure }); return; }
       dispatch({ type: 'success', message: `${scope} 맞춤 정보를 지웠어요 · ${Number(r?.removed ?? 0)}개 삭제` });
-      await onRefresh();
     } catch (e) {
       dispatch({ type: 'fail', message: '초기화 실패: ' + String(e) });
+      return;
+    }
+    try { await onRefresh(); } catch (e) {
+      dispatch({ type: 'fail', message: '상태를 새로 고치지 못했습니다: ' + String(e) });
     }
   };
 

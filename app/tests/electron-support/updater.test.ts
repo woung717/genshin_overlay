@@ -8,6 +8,11 @@ import {
   fetchLatestRelease, downloadReleaseAsset, buildWindowsApplyScript, buildMacApplyScript, macAppBundlePath,
   type ReleaseAssetInfo,
 } from '../../electron/support/updater';
+import {
+  compareVersions as compareVersionsDirect,
+  isUpdateAvailable as isUpdateAvailableDirect,
+  parseVersion as parseVersionDirect,
+} from '../../electron/support/update-version';
 
 const TEST_ASSET_BASE_URL = 'https://example.test';
 const RELEASE_TAG_URL = 'https://github.com/woung717/genshin_overlay/releases/tag/v0.1.30';
@@ -33,12 +38,34 @@ describe('버전 비교', () => {
     expect(compareVersions('0.1.31-beta.1', '0.1.31')).toBe(-1);
     expect(compareVersions('0.1.31', '0.1.31-beta.1')).toBe(1);
   });
+  it('프리릴리스 식별자는 세미버전 규칙(숫자 수치 비교)을 따른다', () => {
+    expect(compareVersions('0.1.31-beta.2', '0.1.31-beta.10')).toBe(-1);
+    expect(compareVersions('0.1.31-beta.10', '0.1.31-beta.2')).toBe(1);
+    expect(isUpdateAvailable('0.1.31-beta.2', '0.1.31-beta.10')).toBe(true);
+    expect(compareVersions('1.0.0-alpha.1', '1.0.0-alpha.beta')).toBe(-1);
+    expect(compareVersions('1.0.0-beta', '1.0.0-beta.2')).toBe(-1);
+    expect(compareVersions('1.0.0-1', '1.0.0-alpha')).toBe(-1);
+    expect(compareVersions('1.0.0-beta.2', '1.0.0-beta.2')).toBe(0);
+    expect(parseVersion('1.0.0-')).toBeNull();
+    expect(parseVersion('1.0.0-beta..1')).toBeNull();
+  });
   it('파싱 불가 버전은 업데이트 없음으로 취급한다', () => {
     expect(parseVersion('abc')).toBeNull();
     expect(parseVersion('')).toBeNull();
     expect(isUpdateAvailable('0.1.30', 'not-a-version')).toBe(false);
     expect(isUpdateAvailable('0.1.30', 'v0.1.31')).toBe(true);
     expect(isUpdateAvailable('0.1.31', 'v0.1.31')).toBe(false);
+  });
+});
+
+describe('update-version 직접 모듈', () => {
+  it('updater 재수출과 동일한 버전 비교 동작을 제공한다', () => {
+    expect(parseVersionDirect('v0.1.31-beta.2')).toEqual({ nums: [0, 1, 31], pre: 'beta.2' });
+    expect(compareVersionsDirect('0.1.31-beta.2', '0.1.31-beta.10')).toBe(-1);
+    expect(isUpdateAvailableDirect('0.1.31-beta.2', '0.1.31-beta.10')).toBe(true);
+    expect(parseVersion).toBe(parseVersionDirect);
+    expect(compareVersions).toBe(compareVersionsDirect);
+    expect(isUpdateAvailable).toBe(isUpdateAvailableDirect);
   });
 });
 
@@ -139,6 +166,19 @@ describe('다운로드', () => {
       destPath: dest,
       fetchFn: async () => ({ ok: true, status: 200, headers: { get: () => null }, body: streamOf([new TextEncoder().encode('x')]) }),
     })).rejects.toThrow(/해시/);
+    await expect(stat(dest)).rejects.toThrow();
+  });
+  it('쓰기 스트림 오류를 실패로 반환하고 unhandled error로 남기지 않는다', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'genshin-update-'));
+    const dest = path.join(dir, 'missing-parent', 'a.zip');
+    await expect(downloadReleaseAsset({
+      asset: asset('a.zip'),
+      destPath: dest,
+      fetchFn: async () => ({
+        ok: true, status: 200, headers: { get: () => null },
+        body: streamOf([new TextEncoder().encode('x'), new TextEncoder().encode('y')]),
+      }),
+    })).rejects.toThrow(/ENOENT|no such file/i);
     await expect(stat(dest)).rejects.toThrow();
   });
   it('이미 취소된 신호면 AbortError로 실패하고 파일을 남기지 않는다', async () => {

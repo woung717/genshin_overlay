@@ -2,23 +2,17 @@
 import { app, BaseWindow, screen } from 'electron';
 import { defaultHoyolabMapBounds, HOYOLAB_MAP_BOUNDS_SETTING, sanitizeHoyolabMapBounds, shrinkLegacyHoyolabMapBounds, HOYOLAB_MAP_SETTING, shouldShowHoyolabMapWindow, type WindowBounds } from '../../../hoyolab/hoyolab-map';
 import { log } from '../../../data/db';
-import { setWindowActivationProtection } from '../../../capture/overlay-window';
-import path from 'node:path';
 import { applyHoyolabCollapseVisuals, attachHoyolabViewToShell, clearHoyolabMapSizePreview, createHoyolabPageView, ensureHoyolabManagerShell, exitHoyolabManagerMode, saveHoyolabMapBounds, scheduleHoyolabMapBoundsSave } from './hoyolab-page-view';
 import { resetHoyolabMapWindowSharedState } from './hoyolab-map-window-state';
 import { applyHoyolabMapFollow, clearHoyolabMapInteraction, clearHoyolabMapInteractionAndArea, notifyEngineMinimapSelfCheck, startHoyolabMapTracking, stopHoyolabMapInteraction, syncHoyolabMapVisibility, syncHoyolabViewBounds, stopHoyolabMapTracking } from './hoyolab-map-tracking';
 import { hoyolabWebContents, sendHoyolabCollapseState } from '../hoyolab-page-bridge';
-import { broadcastHoyolabMapState, hoyolabManagerVisible, hoyolabMapOpacity } from './hoyolab-map-state';
-import { resetHoyolabMapAreas } from '../hoyolab-manager-state';
+import { broadcastHoyolabMapState, hoyolabManagerVisible, hoyolabMapOpacity, isWindowBounds } from './hoyolab-map-state';
 import { pushMarkers } from '../../minimap/minimap-roster-push';
 import { applyOverlayContentProtection, captureOverlayEnabled } from '../../overlay/overlay-settings';
 import { requestTrayMenuRefresh } from '../../runtime/tray/tray-refresh';
-import { disableHoyolabMapSetting, hoyolabMapEnabled, hoyolabMapVisible } from './hoyolab-map-flags';
+import { disableHoyolabMapSetting, hoyolabMapEnabled, hoyolabMapVisible, setHoyolabActivationProtection, warnHoyolabMapSettingFailure } from './hoyolab-map-flags';
+import { logFailure, logIpcFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
-
-function clearMapInteractionBeforeManagerOpen(): void {
-  clearHoyolabMapInteractionAndArea();
-}
 
 function focusManagerShell(shell: BaseWindow): void {
   try {
@@ -39,7 +33,7 @@ export function openHoyolabManagerWindow(focus = true): { ok: boolean; open?: bo
   const shell = ensureHoyolabManagerShell();
   if (!shell) return { ok: false, error: 'HoYoLAB 관리 창을 만들지 못했습니다.' };
   S.hoyolabManagerMode = true;
-  clearMapInteractionBeforeManagerOpen();
+  clearHoyolabMapInteractionAndArea();
   if (S.hoyolabMapWin && !S.hoyolabMapWin.isDestroyed() && S.hoyolabMapWin.isVisible()) S.hoyolabMapWin.hide();
   attachHoyolabViewToShell(shell);
   sendHoyolabCollapseState();
@@ -54,12 +48,12 @@ function resolveHoyolabMapBounds(): WindowBounds {
   const workAreas = screen.getAllDisplays().map((d) => d.workArea);
   const fallback = defaultHoyolabMapBounds(primary);
   let saved: unknown = null;
-  try { saved = S.persist.getSetting(HOYOLAB_MAP_BOUNDS_SETTING, null); } catch (error) { log(S.db, 'warn', 'hoyolab-map', `지도 창 경계 읽기 실패: ${String(error)}`); }
+  try { saved = S.persist.getSettingValidated<WindowBounds | null>(HOYOLAB_MAP_BOUNDS_SETTING, null, (value): value is WindowBounds | null => value === null || isWindowBounds(value)); } catch (error) { warnHoyolabMapSettingFailure('지도 창 경계 읽기 실패', error); }
   let bounds = sanitizeHoyolabMapBounds(saved, workAreas, fallback);
   const reduced = shrinkLegacyHoyolabMapBounds(bounds);
   if (reduced.width !== bounds.width || reduced.height !== bounds.height) {
     bounds = reduced;
-    try { S.persist.setSetting(HOYOLAB_MAP_BOUNDS_SETTING, bounds); } catch (error) { log(S.db, 'warn', 'hoyolab-map', `지도 창 경계 저장 실패: ${String(error)}`); }
+    try { S.persist.setSetting(HOYOLAB_MAP_BOUNDS_SETTING, bounds); } catch (error) { warnHoyolabMapSettingFailure('지도 창 경계 저장 실패', error); }
   }
   return bounds;
 }
@@ -136,19 +130,10 @@ function handleHoyolabMapWindowClosed(win: BaseWindow): void {
   stopHoyolabMapTracking();
   stopHoyolabMapInteraction();
   notifyEngineMinimapSelfCheck(false);
-  clearHoyolabMapSizePreview();
   S.hoyolabMapCollapsed = false;
   S.hoyolabMapExpandedBounds = null;
   applyHoyolabCollapseVisuals();
-  S.hoyolabMapBridgeReady = false;
-  S.hoyolabMapPageReady = false;
-  S.hoyolabMapMarkerHidden = false;
-  S.hoyolabMapLastSent = null;
-  S.hoyolabMapLastTargetAt = 0;
-  S.hoyolabMapLastCenterAt = 0;
-  S.hoyolabMapLastMapId = null;
-  S.hoyolabMapLastFloor = null;
-  resetHoyolabMapAreas();
+  resetHoyolabMapWindowSharedState();
   if (wasCurrent && !S.hoyolabView && !S.shuttingDown) {
     broadcastHoyolabMapState(true);
     pushMarkers();
@@ -198,12 +183,6 @@ function bindHoyolabMapWindowEvents(win: BaseWindow): void {
   win.on('closed', onHoyolabMapClosed);
 }
 
-function protectHoyolabMapWindow(win: BaseWindow): void {
-  void setWindowActivationProtection(win, path.join(S.APP_ROOT, 'native'), true).then((result) => {
-    if (!result.ok) log(S.db, 'warn', 'hoyolab-map', `지도 창 활성화 보호 실패(클릭 시 앱이 활성화될 수 있음): ${result.error ?? ''}`);
-  });
-}
-
 function maybeShowHoyolabMapOnCreate(win: BaseWindow): void {
   if (!shouldShowHoyolabMapWindow({
     enabled: hoyolabMapEnabled(),
@@ -233,7 +212,7 @@ export function createHoyolabMapWindow(): BaseWindow | null {
   if (view) attachHoyolabViewToShell(win);
   applyHoyolabCollapseVisuals();
   applyOverlayContentProtection();
-  protectHoyolabMapWindow(win);
+  void setHoyolabActivationProtection(win, true);
   maybeShowHoyolabMapOnCreate(win);
   applyHoyolabMapFollow(true);
   log(S.db, 'info', 'hoyolab-map', `HoYoLAB 지도 창 열기 bounds=${bounds.x},${bounds.y},${bounds.width}x${bounds.height} opacity=${Math.round(hoyolabMapOpacity() * 100)}% frame=none (overlay shell + shared page)`);
@@ -256,7 +235,7 @@ function openHoyolabMapEnabled(): { ok: boolean; enabled: boolean; error?: strin
   try {
     win = createHoyolabMapWindow();
   } catch (error) {
-    log(S.db, 'warn', 'hoyolab-map', `지도 창 생성 실패: ${String(error)}`);
+    logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 생성 실패', error);
     return failHoyolabMapEnable(`HoYoLAB 지도 창을 만들지 못했습니다: ${String(error)}`);
   }
   if (!win) return failHoyolabMapEnable('HoYoLAB 지도 창을 만들지 못했습니다.');
@@ -275,7 +254,10 @@ function closeHoyolabMapEnabled(): { ok: boolean; enabled: boolean } {
 
 export function setHoyolabMapEnabled(enabled: boolean, source: string): { ok: boolean; enabled: boolean; error?: string } {
   const next = enabled === true;
-  try { S.persist.setSetting(HOYOLAB_MAP_SETTING, next); } catch (error) { return { ok: false, enabled: hoyolabMapEnabled(), error: String(error) }; }
+  try { S.persist.setSetting(HOYOLAB_MAP_SETTING, next); } catch (error) {
+    logIpcFailure(S.db, 'hoyolab-map', 'hoyolab_map:toggle', error);
+    return { ok: false, enabled: hoyolabMapEnabled(), error: String(error) };
+  }
   if (S.hoyolabManagerMode) exitHoyolabManagerMode();
   S.hoyolabMapExplicitlyOpen = next;
   const result = next ? openHoyolabMapEnabled() : closeHoyolabMapEnabled();
@@ -290,6 +272,6 @@ export function setHoyolabMapEnabled(enabled: boolean, source: string): { ok: bo
 
 export function applyHoyolabMapOpacity(win: BaseWindow, opacity = hoyolabMapOpacity()): void {
   try { win.setOpacity(opacity); } catch (error) {
-    log(S.db, 'warn', 'hoyolab-map', `지도 창 불투명도 적용 실패: ${String(error)}`);
+    logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 불투명도 적용 실패', error);
   }
 }

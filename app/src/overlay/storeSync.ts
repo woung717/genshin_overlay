@@ -7,15 +7,20 @@ import { bridge } from '../bridge';
 import { projectMarkerDip, type Affine6, type Scale } from '../../electron/map/projection';
 import { useApp, type AppState, type MarkerItem } from '../store';
 import type { GenshinOverlayBridge, InputApi } from '../../electron/preload';
-import { parseEngineState, parseSyncState } from '../control/model/controlSnapshot';
+import { parseEngineState } from '../control/model/controlSnapshot';
+import { parseInputStatus } from '../control/model/shortcutsInputParsing';
+import { responseEnvelopeFailure } from '../control/model/controlActions';
 import { sanitizeMinimap } from './sync/minimapSanitizer';
 import { sanitizeHoyolabMap } from './sync/hoyolabMapSanitizer';
 import { isFiniteNumberValue, numberOrNull } from './sync/sanitizeShared';
 import {
   isRecordLike, parseCaptureDiagnostics, parseCollapsed, parseCounts, parseFilters,
-  parseGameWindows, parseLabels, parseMapViewState, parsePanelState, parseProfileEpoch,
-  parseProfileInfo, parseProfiles,
+  parseGameWindows, parseLabels, parseMapViewState, parsePanelState,
 } from './sync/stateSanitizers';
+import {
+  PROFILE_FIELD_SPECS, PROFILE_SYNC_KEYS, applyProfileStandardFields, buildProfilePatch,
+  isMarkerList,
+} from './sync/storeSyncProfile';
 
 /** preload가 노출하는 실제 브리지 타입에서 파생한 배선용 계약. */
 export type WirableBridge = Pick<GenshinOverlayBridge, 'invoke'> & { input: Partial<InputApi> };
@@ -29,27 +34,6 @@ interface WireContext {
   rev: number;
   fieldRev: Map<string, number>;
 }
-
-function isOptionalFiniteNumber(v: unknown): boolean {
-  return v === undefined || isFiniteNumberValue(v);
-}
-
-function isMarkerItem(v: unknown): v is MarkerItem {
-  if (!isRecordLike(v)) return false;
-  return (
-    isFiniteNumberValue(v.map_id) &&
-    isFiniteNumberValue(v.point_id) &&
-    isFiniteNumberValue(v.label_id) &&
-    isFiniteNumberValue(v.x) &&
-    isFiniteNumberValue(v.y) &&
-    typeof v.collected === 'boolean' &&
-    typeof v.favorite === 'boolean' &&
-    isOptionalFiniteNumber(v.atlas_x) &&
-    isOptionalFiniteNumber(v.atlas_y)
-  );
-}
-
-const isMarkerList = (v: unknown): v is MarkerItem[] => Array.isArray(v) && v.every(isMarkerItem);
 
 function applyState(patch: Partial<AppState>): void {
   useApp.setState(patch);
@@ -87,54 +71,6 @@ function createFieldListener<T>(ctx: WireContext, field: string, handler: (ctx: 
   };
 }
 
-const PROFILE_SYNC_KEYS = ['profile', 'profiles', 'profileEpoch', 'filters', 'panel', 'collapsed', 'markers', 'counts', 'sync'];
-
-function applyProfileIdentityFields(v: Record<string, unknown>, patch: Partial<AppState>): void {
-  if (v.profile === null) patch.profile = null;
-  else if (v.profile !== undefined) {
-    const profile = parseProfileInfo(v.profile);
-    if (profile) patch.profile = profile;
-  }
-  if (v.profiles !== undefined) {
-    const profiles = parseProfiles(v.profiles);
-    if (profiles) patch.profiles = profiles;
-  }
-  if (v.profileEpoch !== undefined) {
-    const profileEpoch = parseProfileEpoch(v.profileEpoch);
-    if (profileEpoch !== null) patch.profileEpoch = profileEpoch;
-  }
-}
-
-function applyProfileDisplayFields(v: Record<string, unknown>, patch: Partial<AppState>): void {
-  if (v.filters !== undefined) {
-    const filters = parseFilters(v.filters);
-    if (filters) patch.filters = filters;
-  }
-  if (v.panel !== undefined) {
-    const panel = parsePanelState(v.panel);
-    if (panel) patch.panel = panel;
-  }
-  if (v.collapsed !== undefined) {
-    const collapsed = parseCollapsed(v.collapsed);
-    if (collapsed !== null) patch.collapsed = collapsed;
-  }
-  if (v.counts !== undefined) {
-    const counts = parseCounts(v.counts);
-    if (counts !== undefined) patch.counts = counts;
-  }
-  if (v.sync !== undefined) {
-    const sync = parseSyncState(v.sync);
-    if (sync) patch.sync = sync;
-  }
-}
-
-function buildProfilePatch(v: Record<string, unknown>): Partial<AppState> {
-  const patch: Partial<AppState> = { markers: isMarkerList(v.markers) ? v.markers : [] };
-  applyProfileIdentityFields(v, patch);
-  applyProfileDisplayFields(v, patch);
-  return patch;
-}
-
 function handleProfile(ctx: WireContext, v: unknown): void {
   if (!isRecordLike(v)) return;
   // One authority snapshot for the newly selected profile. Fence every older async snapshot.
@@ -160,17 +96,14 @@ function handleCounts(_ctx: WireContext, v: unknown): void {
   if (counts !== undefined) applyState({ counts });
 }
 
-function handleState(ctx: WireContext, v: unknown): void {
-  if (!isRecordLike(v)) return;
-  if (typeof v.armed !== 'boolean' || typeof v.receiving !== 'boolean') return;
-  const patch: Partial<AppState> = { armed: v.armed, receiving: v.receiving };
-  if (typeof v.chord === 'string' && v.chord) {
-    patch.clickChord = v.chord;
-    bumpField(ctx, 'input');
-  }
-  if (typeof v.chordMask === 'number' && Number.isInteger(v.chordMask)) patch.chordMask = v.chordMask;
-  if (v.clickMode !== undefined) patch.clickMode = Boolean(v.clickMode);
-  if (typeof v.state === 'number' && Number.isInteger(v.state)) patch.inputState = v.state;
+function handleState(_ctx: WireContext, v: unknown): void {
+  const input = parseInputStatus(v);
+  if (!input || typeof input.armed !== 'boolean' || typeof input.receiving !== 'boolean') return;
+  const patch: Partial<AppState> = { armed: input.armed, receiving: input.receiving };
+  if (input.clickChord !== undefined) patch.clickChord = input.clickChord;
+  if (input.clickChordMask !== undefined) patch.chordMask = input.clickChordMask;
+  if (input.clickMode !== undefined) patch.clickMode = input.clickMode;
+  if (input.state !== undefined) patch.inputState = input.state;
   applyState(patch);
 }
 
@@ -326,6 +259,51 @@ function isFieldCurrent(ctx: WireContext, snapRev: number, field: string): boole
   return cur <= snapRev; // snapshot 도착 전에 더 최신 이벤트가 이미 적용됨 → 폐기
 }
 
+function applySnapshotProfileFields(ctx: WireContext, snapRev: number, state: Record<string, unknown>): void {
+  const parsed: Partial<AppState> = {};
+  applyProfileStandardFields(state, parsed);
+  const current: Partial<AppState> = {};
+  for (const spec of PROFILE_FIELD_SPECS) {
+    if (state[spec.key] === undefined || !isFieldCurrent(ctx, snapRev, spec.key)) continue;
+    const value = parsed[spec.key];
+    if (value === undefined) continue;
+    Object.assign(current, { [spec.key]: value });
+  }
+  if (Object.keys(current).length > 0) applyState(current);
+}
+
+function applySnapshotInput(ctx: WireContext, snapRev: number, input: unknown): void {
+  if (!isFieldCurrent(ctx, snapRev, 'input')) return;
+  const parsed = parseInputStatus(input);
+  if (!parsed) return;
+  const patch: Partial<AppState> = {};
+  if (parsed.armed !== undefined) patch.armed = parsed.armed;
+  if (parsed.receiving !== undefined) patch.receiving = parsed.receiving;
+  if (parsed.clickChord !== undefined) patch.clickChord = parsed.clickChord;
+  if (parsed.clickChordMask !== undefined) patch.chordMask = parsed.clickChordMask;
+  if (parsed.clickMode !== undefined) patch.clickMode = parsed.clickMode;
+  if (parsed.state !== undefined) patch.inputState = parsed.state;
+  if (Object.keys(patch).length > 0) applyState(patch);
+}
+
+function applySnapshotStateFields(ctx: WireContext, snapRev: number, state: Record<string, unknown>): void {
+  applySnapshotProfileFields(ctx, snapRev, state);
+  if (state.gameWindows !== undefined && isFieldCurrent(ctx, snapRev, 'gameWindows')) {
+    handleGameWindows(ctx, state.gameWindows);
+  }
+  if (state.minimap !== undefined && isFieldCurrent(ctx, snapRev, 'minimap')) handleMinimap(ctx, state.minimap);
+  if (state.hoyolabMap !== undefined && isFieldCurrent(ctx, snapRev, 'hoyolabMap')) {
+    handleHoyolabMap(ctx, state.hoyolabMap);
+  }
+  if (state.capture !== undefined && isFieldCurrent(ctx, snapRev, 'capture')) handleCapture(ctx, state.capture);
+  if (state.engine !== undefined && isFieldCurrent(ctx, snapRev, 'engine')) handleEngine(ctx, state.engine);
+  if (state.map !== undefined && isFieldCurrent(ctx, snapRev, 'map')) {
+    const map = parseMapViewState(state.map);
+    if (map) applyState({ map });
+  }
+  applySnapshotInput(ctx, snapRev, state.input);
+}
+
 function applySnapshot(
   ctx: WireContext,
   snapRev: number,
@@ -335,68 +313,7 @@ function applySnapshot(
   onSnapshotApplied?: () => void,
 ): void {
   if (ctx.disposed) return; // 구독 해제 후 도착한 snapshot은 폐기
-  if (isRecordLike(state)) {
-    if (state.profile === null && isFieldCurrent(ctx, snapRev, 'profile')) applyState({ profile: null });
-    else if (state.profile !== undefined && isFieldCurrent(ctx, snapRev, 'profile')) {
-      const profile = parseProfileInfo(state.profile);
-      if (profile) applyState({ profile });
-    }
-    if (state.profiles !== undefined && isFieldCurrent(ctx, snapRev, 'profiles')) {
-      const profiles = parseProfiles(state.profiles);
-      if (profiles) applyState({ profiles });
-    }
-    if (state.profileEpoch !== undefined && isFieldCurrent(ctx, snapRev, 'profileEpoch')) {
-      const profileEpoch = parseProfileEpoch(state.profileEpoch);
-      if (profileEpoch !== null) applyState({ profileEpoch });
-    }
-    if (state.gameWindows !== undefined && isFieldCurrent(ctx, snapRev, 'gameWindows')) {
-      const gameWindows = parseGameWindows(state.gameWindows);
-      if (gameWindows) applyState({ gameWindows });
-    }
-    if (state.minimap !== undefined && isFieldCurrent(ctx, snapRev, 'minimap')) applyState({ minimap: sanitizeMinimap(state.minimap) });
-    if (state.hoyolabMap !== undefined && isFieldCurrent(ctx, snapRev, 'hoyolabMap')) applyState({ hoyolabMap: sanitizeHoyolabMap(state.hoyolabMap) });
-    if (state.capture !== undefined && isFieldCurrent(ctx, snapRev, 'capture')) {
-      const capture = parseCaptureDiagnostics(state.capture);
-      if (capture) applyState({ capture });
-    }
-    if (state.engine !== undefined && isFieldCurrent(ctx, snapRev, 'engine')) {
-      const engine = parseEngineState(state.engine);
-      if (engine) applyState({ engine });
-    }
-    if (state.map !== undefined && isFieldCurrent(ctx, snapRev, 'map')) {
-      const map = parseMapViewState(state.map);
-      if (map) applyState({ map });
-    }
-    if (state.sync !== undefined && isFieldCurrent(ctx, snapRev, 'sync')) {
-      const sync = parseSyncState(state.sync);
-      if (sync) applyState({ sync });
-    }
-    if (state.filters !== undefined && isFieldCurrent(ctx, snapRev, 'filters')) {
-      const filters = parseFilters(state.filters);
-      if (filters) applyState({ filters });
-    }
-    if (state.collapsed !== undefined && isFieldCurrent(ctx, snapRev, 'collapsed')) {
-      const collapsed = parseCollapsed(state.collapsed);
-      if (collapsed !== null) applyState({ collapsed });
-    }
-    if (state.panel !== undefined && isFieldCurrent(ctx, snapRev, 'panel')) {
-      const panel = parsePanelState(state.panel);
-      if (panel) applyState({ panel });
-    }
-    if (isRecordLike(state.input) && isFieldCurrent(ctx, snapRev, 'input')) {
-      const input = state.input;
-      if (typeof input.clickChord === 'string' && input.clickChord) {
-        const mask = typeof input.clickChordMask === 'number' && Number.isInteger(input.clickChordMask)
-          ? input.clickChordMask
-          : useApp.getState().chordMask;
-        applyState({ clickChord: input.clickChord, chordMask: mask, clickMode: input.clickMode === true });
-      }
-    }
-    if (state.counts !== undefined && isFieldCurrent(ctx, snapRev, 'counts')) {
-      const counts = parseCounts(state.counts);
-      if (counts !== undefined) applyState({ counts });
-    }
-  }
+  if (isRecordLike(state)) applySnapshotStateFields(ctx, snapRev, state);
   if (isMarkerList(markers) && isFieldCurrent(ctx, snapRev, 'markers')) {
     // A pose can arrive while the initial marker snapshot is still in flight.
     // Reproject that snapshot using the newest pose instead of restoring old positions.
@@ -411,18 +328,45 @@ function applySnapshot(
   onSnapshotApplied?.();
 }
 
+export interface SnapshotLoadFailure {
+  channel: 'state:get' | 'markers:current' | 'labels:list';
+  error: unknown;
+}
+
+export function snapshotFailureMessage(failures: SnapshotLoadFailure[]): string {
+  let channels = '';
+  for (const failure of failures) channels += (channels ? ', ' : '') + failure.channel;
+  return `초기 상태를 불러오지 못했습니다: ${channels}`;
+}
+
+const INITIAL_SNAPSHOT_CHANNELS = ['state:get', 'markers:current', 'labels:list'] as const;
+
 async function loadInitialSnapshot(
   ctx: WireContext,
   b: WirableBridge,
   snapRev: number,
   onSnapshotApplied?: () => void,
+  onSnapshotError?: (failures: SnapshotLoadFailure[]) => void,
 ): Promise<void> {
-  const [state, markers, labels] = await Promise.all([
-    b.invoke<unknown>('state:get').catch(() => null),
-    b.invoke<unknown>('markers:current').catch(() => null),
-    b.invoke<unknown>('labels:list').catch(() => null),
+  const results = await Promise.allSettled([
+    b.invoke<unknown>(INITIAL_SNAPSHOT_CHANNELS[0]),
+    b.invoke<unknown>(INITIAL_SNAPSHOT_CHANNELS[1]),
+    b.invoke<unknown>(INITIAL_SNAPSHOT_CHANNELS[2]),
   ]);
-  applySnapshot(ctx, snapRev, state, markers, labels, onSnapshotApplied);
+  const values: unknown[] = [null, null, null];
+  const failures: SnapshotLoadFailure[] = [];
+  for (let index = 0; index < results.length; index += 1) {
+    const result = results[index];
+    if (result.status === 'fulfilled') {
+      const failure = responseEnvelopeFailure(result.value, '요청 실패');
+      if (failure) failures.push({ channel: INITIAL_SNAPSHOT_CHANNELS[index], error: new Error(failure) });
+      else values[index] = result.value;
+    } else {
+      failures.push({ channel: INITIAL_SNAPSHOT_CHANNELS[index], error: result.reason });
+    }
+  }
+  if (failures.length > 0 && onSnapshotError) onSnapshotError(failures);
+  applySnapshot(ctx, snapRev, values[0], values[1], values[2], onSnapshotApplied);
 }
 
 function disposeContext(ctx: WireContext): void {
@@ -434,7 +378,11 @@ function disposeContext(ctx: WireContext): void {
 }
 
 /** store 셋터를 이벤트에 연결. 해제 함수를 반환한다(React cleanup용). */
-export function wireStore(b: WirableBridge, onSnapshotApplied?: () => void): () => void {
+export function wireStore(
+  b: WirableBridge,
+  onSnapshotApplied?: () => void,
+  onSnapshotError?: (failures: SnapshotLoadFailure[]) => void,
+): () => void {
   const ctx: WireContext = { offs: [], disposed: false, latestPose: null, rev: 0, fieldRev: new Map() };
 
   const input = b.input;
@@ -442,7 +390,7 @@ export function wireStore(b: WirableBridge, onSnapshotApplied?: () => void): () 
   subscribeIf(ctx, 'gameWindows', input.onGameWindows, handleGameWindows);
   subscribeIf(ctx, 'capture', input.onCapture, handleCapture);
   subscribeIf(ctx, 'counts', input.onCounts, handleCounts);
-  subscribeIf(ctx, 'state', input.onState, handleState);
+  subscribeIf(ctx, 'input', input.onState, handleState);
   subscribeIf(ctx, 'collapsed', input.onCollapse, handleCollapsed);
   subscribeIf(ctx, 'panel', input.onSettings, handlePanel);
   subscribeIf(ctx, 'markers', input.onMarkers, handleMarkers);
@@ -457,12 +405,15 @@ export function wireStore(b: WirableBridge, onSnapshotApplied?: () => void): () 
   // 초기 snapshot: state:get(엔진/지도/패널/필터) + markers:current + labels:list.
   // 필드별로 snapshot이 "요청 이후 증가한 이벤트"를 덮는 것을 막기 위해 각 필드에 gate를 거친다.
   const snapRev = ctx.rev;
-  void loadInitialSnapshot(ctx, b, snapRev, onSnapshotApplied);
+  void loadInitialSnapshot(ctx, b, snapRev, onSnapshotApplied, onSnapshotError);
 
   return () => disposeContext(ctx);
 }
 
 /** 실제 Electron bridge로 배선(오버레이·컨트롤 창 모두). */
-export function wireStoreElectron(onSnapshotApplied?: () => void): () => void {
-  return wireStore(bridge, onSnapshotApplied);
+export function wireStoreElectron(
+  onSnapshotApplied?: () => void,
+  onSnapshotError?: (failures: SnapshotLoadFailure[]) => void,
+): () => void {
+  return wireStore(bridge, onSnapshotApplied, onSnapshotError);
 }

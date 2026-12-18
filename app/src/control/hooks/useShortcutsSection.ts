@@ -3,15 +3,17 @@ import { useEffect, useReducer, type Dispatch } from 'react';
 import { bridge } from '../../bridge';
 import { ko } from '../../i18n.ko';
 import { INPUT_STATUS_POLL_MS } from '../../time';
-import { responseFailure } from '../model/controlActions';
+import { responseEnvelopeFailure, responseFailure } from '../model/controlActions';
 import { clickChordLabel, parseClickChord } from '../../../electron/input/click-chord';
 import {
-  INITIAL_SHORTCUTS_UI, resolveInitialShortcut, shortcutsReducer,
-  type InputStateResponse, type InputStatus, type ShortcutsAction, type ShortcutsUiState,
+  INITIAL_SHORTCUTS_UI, shortcutsReducer,
+  type ShortcutsAction, type ShortcutsUiState,
 } from '../model/shortcutsSectionState';
+import {
+  parseInputStatusResponse, resolveInitialShortcut, type InputStateResponse,
+} from '../model/shortcutsInputParsing';
 
-interface InputStatusResponse { input?: InputStatus }
-interface PollToken { cancelled: boolean }
+interface PollToken { cancelled: boolean; pollFailed: boolean }
 
 function isMacPlatform(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -19,19 +21,40 @@ function isMacPlatform(): boolean {
 }
 
 function refreshShortcutInputStatus(dispatch: Dispatch<ShortcutsAction>, token: PollToken): void {
-  void bridge.invoke<InputStatusResponse>('state:get').then((s) => {
-    if (!token.cancelled) dispatch({ type: 'input', input: s?.input ?? null });
-  }).catch(() => undefined);
+  void bridge.invoke('state:get').then((s) => {
+    if (token.cancelled) return;
+    const failure = responseEnvelopeFailure(s, '응답 오류');
+    if (failure) {
+      if (!token.pollFailed) {
+        token.pollFailed = true;
+        dispatch({ type: 'failed', message: '입력 상태를 갱신하지 못했습니다: ' + failure });
+      }
+      return;
+    }
+    token.pollFailed = false;
+    dispatch({ type: 'input', input: parseInputStatusResponse(s) });
+  }).catch((error) => {
+    if (token.cancelled || token.pollFailed) return;
+    token.pollFailed = true;
+    dispatch({ type: 'failed', message: '입력 상태를 갱신하지 못했습니다: ' + String(error) });
+  });
 }
 
 function initializeShortcuts(dispatch: Dispatch<ShortcutsAction>, token: PollToken): void {
   void bridge.invoke<InputStateResponse>('state:get')
     .then((s) => {
       if (token.cancelled) return;
+      const failure = responseEnvelopeFailure(s, '응답 오류');
+      if (failure) {
+        dispatch({ type: 'failed', message: '단축키 설정을 불러오지 못했습니다: ' + failure });
+        return;
+      }
       const resolved = resolveInitialShortcut(s);
       dispatch({ type: 'initial', input: resolved.input, shortcut: resolved.shortcut });
     })
-    .catch(() => undefined);
+    .catch((error) => {
+      if (!token.cancelled) dispatch({ type: 'failed', message: '단축키 설정을 불러오지 못했습니다: ' + String(error) });
+    });
 }
 
 async function applyShortcutSettings(
@@ -44,34 +67,42 @@ async function applyShortcutSettings(
   const chord = clickChordLabel(mask, platform);
   const parsed = parseClickChord(chord);
   if (!parsed.ok) { dispatch({ type: 'failed', message: parsed.reason }); return; }
-  const res = await bridge.invoke<{ ok?: boolean; shortcuts?: { toggle: string; quit: string }; clickChord?: string; error?: string; reason?: string }>(
-    'shortcuts:set',
-    { toggle: toggle.trim(), quit: quit.trim(), clickChord: chord },
-  );
-  const failure = responseFailure(res, '적용 실패', true);
-  if (failure) {
-    // 원자적 교체 실패: 이전 키/조합키가 유지된다. 실패 사유를 표시한다.
-    dispatch({ type: 'failed', message: failure });
-    return;
+  try {
+    const res = await bridge.invoke<{ ok?: boolean; shortcuts?: { toggle: string; quit: string }; clickChord?: string; error?: string; reason?: string }>(
+      'shortcuts:set',
+      { toggle: toggle.trim(), quit: quit.trim(), clickChord: chord },
+    );
+    const failure = responseFailure(res, '적용 실패', true);
+    if (failure) {
+      // 원자적 교체 실패: 이전 키/조합키가 유지된다. 실패 사유를 표시한다.
+      dispatch({ type: 'failed', message: failure });
+      return;
+    }
+    if (!res) return;
+    // 성공 리턴값이 곧 권위값 — 등록에 성공해 확정된 키만 표시(가짜 active 기록 금지).
+    const appliedChord = res.clickChord ?? chord;
+    const applied = parseClickChord(appliedChord);
+    dispatch({
+      type: 'success',
+      message: ko.settings.shortcutApplyDone,
+      saved: res.shortcuts ? { ...res.shortcuts, clickChord: appliedChord } : undefined,
+      mask: applied.ok ? applied.mask : undefined,
+    });
+  } catch (error) {
+    dispatch({ type: 'failed', message: '단축키 적용 실패: ' + String(error) });
   }
-  if (!res) return;
-  // 성공 리턴값이 곧 권위값 — 등록에 성공해 확정된 키만 표시(가짜 active 기록 금지).
-  const appliedChord = res.clickChord ?? chord;
-  const applied = parseClickChord(appliedChord);
-  dispatch({
-    type: 'success',
-    message: ko.settings.shortcutApplyDone,
-    saved: res.shortcuts ? { ...res.shortcuts, clickChord: appliedChord } : undefined,
-    mask: applied.ok ? applied.mask : undefined,
-  });
 }
 
 async function toggleShortcutClickMode(dispatch: Dispatch<ShortcutsAction>): Promise<void> {
-  const res = await bridge.invoke<{ ok?: boolean; clickMode?: boolean; error?: string; reason?: string }>('input:set_click_mode', {});
-  const failure = responseFailure(res, '클릭 모드 전환 실패', true);
-  if (failure) { dispatch({ type: 'failed', message: failure }); return; }
-  if (!res) return;
-  dispatch({ type: 'success', message: res.clickMode ? ko.settings.clickModeOn : ko.settings.clickModeOff });
+  try {
+    const res = await bridge.invoke<{ ok?: boolean; clickMode?: boolean; error?: string; reason?: string }>('input:set_click_mode', {});
+    const failure = responseFailure(res, '클릭 모드 전환 실패', true);
+    if (failure) { dispatch({ type: 'failed', message: failure }); return; }
+    if (!res) return;
+    dispatch({ type: 'success', message: res.clickMode ? ko.settings.clickModeOn : ko.settings.clickModeOff });
+  } catch (error) {
+    dispatch({ type: 'failed', message: '클릭 모드 전환 실패: ' + String(error) });
+  }
 }
 
 export interface ShortcutsSectionApi {
@@ -91,7 +122,7 @@ export function useShortcutsSection(): ShortcutsSectionApi {
   const [ui, dispatch] = useReducer(shortcutsReducer, INITIAL_SHORTCUTS_UI);
 
   useEffect(() => {
-    const token: PollToken = { cancelled: false };
+    const token: PollToken = { cancelled: false, pollFailed: false };
     initializeShortcuts(dispatch, token);
     const timer = setInterval(() => refreshShortcutInputStatus(dispatch, token), INPUT_STATUS_POLL_MS);
     return () => {

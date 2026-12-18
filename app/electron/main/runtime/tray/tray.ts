@@ -7,6 +7,7 @@ import { openHoyolabManagerWindow, setHoyolabMapEnabled } from '../../hoyolab/wi
 import { hoyolabMapVisible } from '../../hoyolab/window/hoyolab-map-flags';
 import { broadcastInputState, updateInput } from '../../overlay/overlay-input';
 import { setTrayMenuRefreshHandler } from './tray-refresh';
+import { logFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
 
 function createTrayImage(): Electron.NativeImage {
@@ -43,8 +44,8 @@ export function createTray(): void {
     S.trayMenuTemplate = buildTrayMenuTemplate();
     setTrayMenuRefreshHandler(refreshTrayMenu);
     bindTrayEvents(S.tray);
-  } catch (e) {
-    log(S.db, 'warn', 'tray', `트레이 생성 실패: ${String(e)}`);
+  } catch (error) {
+    logFailure(S.db, 'warn', 'tray', '트레이 생성 실패', error);
   }
 }
 

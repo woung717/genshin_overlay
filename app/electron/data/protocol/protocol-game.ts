@@ -2,13 +2,22 @@
 import { PROTOCOL_VERSION } from './protocol-constants';
 import type { DetectionMessage, EngineHello, LocationMessage, MinimapMessage, MinimapPlaceMessage, RectF } from './protocol-messages';
 
+export const ENGINE_STATES = ['starting', 'idle', 'capturing', 'primary_ok', 'tracking', 'map_open_no_position', 'failed'] as const;
+export type EngineState = typeof ENGINE_STATES[number];
+export const ERROR_SCOPES = ['capture', 'detect', 'match', 'config', 'protocol', 'window'] as const;
+export type ErrorScope = typeof ERROR_SCOPES[number];
+export const COORDINATE_SPACES = ['dip', 'physical'] as const;
+export type CoordinateSpace = typeof COORDINATE_SPACES[number];
+export const RECT_KINDS = ['client', 'window', 'cropped'] as const;
+export type RectKind = typeof RECT_KINDS[number];
+
 export interface StatusMessage {
   v: typeof PROTOCOL_VERSION;
   type: 'engine.status';
   seq: number;
   capture_enabled?: boolean; frame_count?: number; last_frame_at?: number;
   frame_width?: number; frame_height?: number; detection_score?: number; match_count?:number;
-  state: 'starting' | 'idle' | 'capturing' | 'primary_ok' | 'tracking' | 'map_open_no_position' | 'failed';
+  state: EngineState;
   detail: string;
   fps: number;
   /** 장소 캐시 진단(엔진 로그/개발 상태 표시용). */
@@ -28,7 +37,7 @@ export interface ErrorMessage {
   v: typeof PROTOCOL_VERSION;
   type: 'engine.error';
   seq: number;
-  scope: 'capture' | 'detect' | 'match' | 'config' | 'protocol' | 'window';
+  scope: ErrorScope;
   message: string;
   circumstance: Record<string, unknown>;
 }
@@ -39,10 +48,10 @@ export interface GameWindowMessage {
   seq: number;
   pid?:number;preview?:string;preview_at?:number;
   window_title: string;
-  coordinate_space?: 'dip' | 'physical';
+  coordinate_space?: CoordinateSpace;
   window_id?: string;
   active?: boolean;
-  rect_kind?: 'client' | 'window' | 'cropped';
+  rect_kind?: RectKind;
   capture_width?: number;
   capture_height?: number;
   content_rect: RectF; // coordinate_space explicitly identifies OS coordinates
@@ -73,8 +82,8 @@ export interface GameWindowsMessage {
     process_name: string;
     pid: number;
     window_id?: string;
-    coordinate_space?: 'dip' | 'physical';
-    rect_kind?: 'client' | 'window' | 'cropped';
+    coordinate_space?: CoordinateSpace;
+    rect_kind?: RectKind;
     active?: boolean;
     visible: boolean;
     minimized: boolean;

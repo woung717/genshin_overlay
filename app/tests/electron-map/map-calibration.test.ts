@@ -169,7 +169,17 @@ describe('pairIcons', () => {
     expect(pairs).toHaveLength(0);
   });
 
-  it('모호성 경계(정확히 2 px 차이)는 더 가까운 후보를 선택한다', () => {
+  it('모호한 아이콘은 버리면서 같은 프레임의 명확한 아이콘은 페어링한다', () => {
+    const pairs = pairIcons(
+      [icon('waypoint', 100.3, 100), icon('statue', 300, 300)],
+      IDENTITY,
+      null,
+      [marker(1, 3, 100, 100), marker(2, 3, 101, 100), marker(3, 2, 300, 300)],
+    );
+    expect(pairs.map((pair) => pair.pointId)).toEqual([3]);
+  });
+
+  it('모호성 경계(정확히 2 px 차이)는 더 가까운 선택한다', () => {
     const pairs = pairIcons(
       [icon('waypoint', 100, 100)],
       IDENTITY,
@@ -300,8 +310,9 @@ describe('buildField', () => {
       fieldPair(1000, 1060, 3, 0),
     ]);
     // 세 페어 모두 R=384 안이지만 볼록 껍질 밖이고 최근접 거리 >=128이다.
+    const before = field.stats();
     expect(field.offsetAt(1200, 1200)).toBeNull();
-    expect(field.stats().coverage).toBe(0);
+    expect(field.stats()).toEqual(before);
   });
 
   it('최근접 페어가 128 px 안이면 볼록 껍질 밖도 보정한다', () => {
@@ -370,9 +381,10 @@ describe('buildField', () => {
       fieldPair(1192, 1000, 4, 0),
       fieldPair(1191, 1000.4, 6, 0),
     ]);
+    const before = field.stats();
     const d = expectOffset(field.offsetAt(1000, 1000));
     expect(d.dx).toBeCloseTo(4, 1);
-    expect(field.stats().mode).toBe('idw');
+    expect(field.stats()).toEqual(before);
   });
 
   it('IDW는 confidence 가중 평균을 쓴다', () => {
@@ -403,17 +415,18 @@ describe('buildField', () => {
     expect(field.offsetAt(1030, 1000)).toBeNull();
   });
 
-  it('변경된 필드 통계는 마지막 조회의 mode/coverage를 반영한다', () => {
+  it('필드 통계는 마지막 조회와 무관하게 안정적이다', () => {
     const field = buildField([
       fieldPair(1000, 1000, 2, 0),
       fieldPair(1100, 1000, 4, 0),
       fieldPair(1000, 1100, 2, 0),
     ]);
-    expect(field.stats()).toMatchObject({ pairs: 3, mode: null, coverage: 0 });
+    const before = field.stats();
+    expect(before).toEqual({ pairs: 3, mode: 'affine', coverage: 1 });
     expect(field.offsetAt(1030, 1030)).not.toBeNull();
-    expect(field.stats()).toMatchObject({ mode: 'affine', coverage: 1 });
+    expect(field.stats()).toEqual(before);
     expect(field.offsetAt(3000, 3000)).toBeNull();
-    expect(field.stats()).toMatchObject({ mode: null, coverage: 0 });
+    expect(field.stats()).toEqual(before);
   });
 });
 

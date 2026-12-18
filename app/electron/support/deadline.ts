@@ -33,7 +33,13 @@ export function withDeadline<T>(
       clearTimeout(timer);
       resolve(result);
     };
-    void run().then((result) => finish(result), (error) => finish({ error: String(error) }));
+    void run().then((result) => finish(result), (error) => {
+      const detail = error instanceof Error ? (error.stack ?? error.message) : String(error);
+      if (S.db) {
+        try { log(S.db, 'warn', 'ipc', `${label} 실패: ${detail}`); } catch { console.warn(`ipc: ${label} 실패: ${detail}`); }
+      }
+      finish({ error: String(error) });
+    });
   });
 }
 

@@ -1,5 +1,5 @@
 // 마커 말풍선 상세 조회(관리 창/숨김 지도 창 폴백)와 캐시.
-import { log } from '../../data/db';
+import { logFailure } from '../../support/errorhandler';
 import { DETAIL_CACHE_TTL_MS, MarkerDetail, normalizeDetailContent, normalizeDetailImageUrl, DETAIL_CACHE_MAX, type MarkerDetailResult } from '../../map/marker-detail';
 import type { HoyolabDetailResponse } from '../../hoyolab/hoyolab';
 import { HOYOLAB_MANAGER_NOT_READY_MESSAGE } from '../../hoyolab/hoyolab-manager';
@@ -34,23 +34,26 @@ function isManagerResponseUsable(response: HoyolabDetailResponse | null): respon
   return Boolean(response) && !(response?.error === HOYOLAB_MANAGER_NOT_READY_MESSAGE && !response.ok);
 }
 
-function resolveDetailFailure(pointId: number, response: HoyolabDetailResponse | null): MarkerDetailResult | null {
+function resolveDetailFailure(
+  pointId: number,
+  response: HoyolabDetailResponse | null,
+): { ok: true; response: HoyolabDetailResponse } | { ok: false; result: MarkerDetailResult } {
   if (!response) {
     const message = hoyolabDetailSourceReady()
       ? 'HoYoLAB 지도 응답 시간 초과 — 잠시 후 다시 시도해 주세요.'
       : hoyolabManagerDetailUnavailableMessage();
     logMarkerDetailIssue(pointId, message);
-    return { ok: false, error: message };
+    return { ok: false, result: { ok: false, error: message } };
   }
-  if (response.ok) return null;
+  if (response.ok) return { ok: true, response };
   const error = response.error ?? 'HoYoLAB 마커 상세를 읽지 못했습니다.';
   if (error === HOYOLAB_MANAGER_NOT_READY_MESSAGE) {
     const message = hoyolabManagerDetailUnavailableMessage();
     logMarkerDetailIssue(pointId, message);
-    return { ok: false, error: message };
+    return { ok: false, result: { ok: false, error: message } };
   }
   logMarkerDetailIssue(pointId, error);
-  return { ok: false, error: error.slice(0, 300) };
+  return { ok: false, result: { ok: false, error: error.slice(0, 300) } };
 }
 
 function resolveDetailLabelId(pointId: number, response: HoyolabDetailResponse): number | null {
@@ -94,15 +97,9 @@ async function resolveMarkerDetailUncached(pointId: number): Promise<MarkerDetai
     manager = fallback;
     response = fallback.response;
   }
-  const failure = resolveDetailFailure(pointId, response);
-  if (failure) return failure;
-  const detailResponse = response;
-  if (!detailResponse) {
-    const message = hoyolabManagerDetailUnavailableMessage();
-    logMarkerDetailIssue(pointId, message);
-    return { ok: false, error: message };
-  }
-  const value = buildMarkerDetailValue(pointId, detailResponse);
+  const resolved = resolveDetailFailure(pointId, response);
+  if (!resolved.ok) return resolved.result;
+  const value = buildMarkerDetailValue(pointId, resolved.response);
   rememberMarkerDetail(pointId, value);
   return { ok: true, ...value };
 }
@@ -122,7 +119,9 @@ export async function resolveMarkerDetail(pointId: number): Promise<MarkerDetail
 export function logMarkerDetailIssue(pointId: number, message: string): void {
   if (Date.now() - S.markerDetailErrorLogAt <= S.MARKER_DETAIL_LOG_INTERVAL_MS) return;
   S.markerDetailErrorLogAt = Date.now();
-  try { log(S.db, 'warn', 'hoyolab-map', `마커 상세 조회 실패 point=${pointId}: ${message.slice(0, 180)}`); } catch { /* ignore */ }
+  try {
+    logFailure(S.db, 'warn', 'hoyolab-map', `마커 상세 조회 실패 point=${pointId}: ${message.slice(0, 180)}`, message);
+  } catch { /* ignore */ }
 }
 
 /** 지도 창 페이지가 아직 로딩 중이면 잠깐 기다렸다가 상세를 다시 읽는다. */

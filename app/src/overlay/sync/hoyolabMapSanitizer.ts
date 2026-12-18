@@ -2,7 +2,7 @@
 import type { HoyolabMapState } from '../../store';
 import { HOYOLAB_MAP_MAX_WIDTH, HOYOLAB_MAP_MIN_WIDTH } from '../../../electron/hoyolab/map/window';
 import {
-  finiteOrNull, isFiniteNumberValue, nonEmptyStringOrNull, objectOrEmpty,
+  finiteOrNull, isFiniteNumberValue, nonEmptyStringOrNull, recordOrEmpty,
   safeNonNegativeIntOrNull, safePositiveIntOrNull, stringOrNull,
 } from './sanitizeShared';
 
@@ -31,7 +31,7 @@ function managerSourceOf(value: unknown): 'manager' | null {
 }
 
 export function sanitizeHoyolabMap(v: unknown): HoyolabMapState {
-  const m = objectOrEmpty<HoyolabMapState>(v);
+  const m = recordOrEmpty(v);
   return {
     enabled: m.enabled === true,
     open: m.open === true,

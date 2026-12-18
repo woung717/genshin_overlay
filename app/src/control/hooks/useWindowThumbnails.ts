@@ -35,8 +35,15 @@ export function useWindowThumbnails(windows: GameWindowEntry[], enabled: boolean
   const [images, setImages] = useState<Record<string, WindowThumbnail>>({});
   const [notice, setNotice] = useState('미리보기 준비 중');
   useEffect(() => {
-    void bridge.invoke('game:preview_enabled', enabled).catch(() => {});
-    return () => { void bridge.invoke('game:preview_enabled', false).catch(() => {}); };
+    let disposed = false;
+    void bridge.invoke('game:preview_enabled', enabled).catch((error) => {
+      if (!disposed) setNotice(thumbnailErrorMessage(error));
+    });
+    return () => {
+      disposed = true;
+      // Best-effort cleanup: format/ignore preview-disable failure after unmount/enabled change.
+      void bridge.invoke('game:preview_enabled', false).catch(thumbnailErrorMessage);
+    };
   }, [enabled]);
   const signature = windowsSignature(windows);
   useEffect(() => {

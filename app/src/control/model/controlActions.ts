@@ -52,3 +52,17 @@ export function responseEnvelopeFailure(response: unknown, fallback: string): st
   if (!responseRecord(response)) return null;
   return responseFailure(response, fallback);
 }
+
+/** fire-and-forget IPC 호출의 실패(거부/오류 봉투)를 공통 형식의 문구로 변환한다. */
+export async function invokeFailureMessage(
+  invoke: ActionInvoke,
+  channel: string,
+  payload: unknown,
+  fallback: string,
+): Promise<string | null> {
+  try {
+    return responseEnvelopeFailure(await invoke(channel, payload), fallback);
+  } catch (error) {
+    return `${fallback}: ${String(error)}`;
+  }
+}

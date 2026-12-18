@@ -49,13 +49,13 @@ export function summarizePayload(payload: unknown): string {
   return `keys=${keys};retcode=${String(code ?? '').slice(0, 40)}`;
 }
 
-export async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+export async function fetchJson(url: string, init?: RequestInit): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
     const response = await fetch(url, { credentials: 'include', signal: controller.signal, ...(init ?? {}) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return (await response.json()) as T;
+    return await response.json();
   } finally {
     clearTimeout(timer);
   }

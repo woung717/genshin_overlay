@@ -10,7 +10,7 @@
 // - 기준 자체는 세션 동안만 유지한다(페이지 적용 대기 계산용). 영속 값은
 //   main이 label_filters에 기록한다.
 
-export type HoyolabFilterSource = 'manager' | 'mapWindow';
+export type HoyolabFilterSource = 'mapWindow';
 
 export interface HoyolabLabelVisibility {
   label_id: number;
@@ -74,7 +74,6 @@ export class HoyolabFilterSyncState {
   private canonical = new Map<number, boolean>();
   /** 각 페이지에서 마지막으로 관찰한 상태. 적용 성공분은 confirmApplied로 전진한다. */
   private observed: Record<HoyolabFilterSource, ObservedSnapshot | null> = {
-    manager: null,
     mapWindow: null,
   };
 

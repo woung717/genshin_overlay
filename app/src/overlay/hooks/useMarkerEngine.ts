@@ -13,6 +13,7 @@ import {
 import { updateMarkerPool, type MarkerPoolItem } from '../canvas/markerDrawing';
 import { PIXI_RENDER_ACK_INTERVAL_MS, PIXI_INIT_TIMEOUT_MS } from '../../time';
 import { createPixiTeardown, startGuardedPixiInit } from '../model/pixiLifecycle';
+import { invokeFailureMessage } from '../../control/model/controlActions';
 
 interface EngineRuntime {
   app: Application | null;
@@ -97,9 +98,16 @@ function drawScene(runtime: EngineRuntime, latest: EngineLatest, shiftRef: Mutab
     runtime.lastAck = performance.now();
     const render_ms = performance.now() - started;
     requestAnimationFrame(() => {
-      void bridge.invoke('performance:rendered', {
-        captured_at, render_ms,
-        pixi_renderer: runtime.app ? String(runtime.app.renderer.name) : undefined,
+      void invokeFailureMessage(
+        bridge.invoke,
+        'performance:rendered',
+        {
+          captured_at, render_ms,
+          pixi_renderer: runtime.app ? String(runtime.app.renderer.name) : undefined,
+        },
+        '렌더링 성능 보고 실패',
+      ).then((failure) => {
+        if (failure) useApp.getState().setActionError(failure);
       });
     });
   }

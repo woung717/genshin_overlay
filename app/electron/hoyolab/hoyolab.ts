@@ -9,12 +9,20 @@
 import type { Persist } from '../data/persist/persist';
 import type { Db } from '../data/db';
 import { log } from '../data/db';
+import { formatErrorDetail } from '../support/errorhandler';
 import type { SyncState, SyncStatus, HoyolabMarker, HoyolabQueryResponse, HoyolabWriteResultRow, HoyolabWriteResponse, HoyolabAccountResponse, HoyolabFocusResponse, HoyolabLabelsRow, HoyolabLabelsResponse, HoyolabLabelsWriteResponse, HoyolabDetailResponse, HoYoSyncTransport } from './hoyolab-types';
 export type { SyncState, SyncStatus, HoyolabMarker, HoyolabQueryResponse, HoyolabWriteResultRow, HoyolabWriteResponse, HoyolabAccountResponse, HoyolabFocusResponse, HoyolabLabelsRow, HoyolabLabelsResponse, HoyolabLabelsWriteResponse, HoyolabDetailResponse, HoYoSyncTransport } from './hoyolab-types';
+export { SYNC_STATES } from './hoyolab-types';
 export { parseReusableSnapshot, randomNonce } from './hoyolab-snapshot';
 export type { RemoteSnapshotReuse } from './hoyolab-snapshot';
 import { callTransportWithTimeout, positivePageMapId, type TimeoutResult } from './hoyolab-sync-transport';
 import { preparePendingSyncBatch } from './hoyolab-sync-write';
+type PageCallResult<T> =
+  | { status: 'ok'; value: T }
+  | { status: 'stale' }
+  | { status: 'timeout' }
+  | { status: 'absent'; detail: string | null };
+
 export class HoYoSync {
   private transport: HoYoSyncTransport | null = null;
   /** 관리 창 재로드/프로필 전환 전에 시작한 요청 결과를 무시하기 위한 세대 번호. */
@@ -24,6 +32,8 @@ export class HoYoSync {
   private writeTimer?: NodeJS.Timeout;
   private flushing = false;
   private flushAgain = false;
+  private flushAgainRetry = false;
+  private pendingFlushRetry = false;
   private _status: SyncState = 'disconnected';
   private _account: string | null = null;
   private _accountName: string | null = null;
@@ -39,8 +49,11 @@ export class HoYoSync {
   }
 
   /** log()는 동기 SQLite 쓰기다. 잠금·디스크 오류로 던지더라도 promise settle을 붙잡으면 안 된다. */
-  private safeLog(level: 'info' | 'warn' | 'error', scope: string, message: string): void {
-    try { log(this.db, level, scope, message); } catch { console.warn(`sync/${scope}: ${message}`); }
+  private safeLog(level: 'info' | 'warn' | 'error', scope: string, message: string, detail?: string): void {
+    try {
+      if (detail === undefined) log(this.db, level, scope, message);
+      else log(this.db, level, scope, message, detail);
+    } catch { console.warn(`sync/${scope}: ${message}`, detail ?? ''); }
   }
 
   /** 페이지 어댑터 트랜스포트를 연결한다. null이면 연결 해제(관리 창 로드 중/닫힘). */
@@ -105,7 +118,7 @@ export class HoYoSync {
 
   private recordTransportFailure(error: unknown): void {
     this._lastError = `HoYoLAB 관리 창 호출 실패: ${error instanceof Error ? error.message : String(error)}`;
-    this.safeLog('warn', 'sync', this._lastError);
+    this.safeLog('warn', 'sync', this._lastError, formatErrorDetail(error));
   }
 
   /** 트랜스포트 호출에 타임아웃을 씌운다. 응답이 늦게 와도 이미 settle된 결과는 바뀌지 않는다. */
@@ -114,6 +127,36 @@ export class HoYoSync {
     timeoutMs: number,
   ): Promise<TimeoutResult<T>> {
     return callTransportWithTimeout(call, timeoutMs, (error) => this.recordTransportFailure(error));
+  }
+
+  /** 트랜스포트 페이지 호출의 공통 봉투: 세대 확인·타임아웃·null 응답·현재 지도 갱신. */
+  private async callPage<T extends object>(
+    timeoutMs: number,
+    call: () => Promise<T | null>,
+    label: string,
+  ): Promise<PageCallResult<T>> {
+    const epoch = this.epoch;
+    const outcome = await this.callTransport(call, timeoutMs);
+    if (epoch !== this.epoch) return { status: 'stale' }; // 프로필/트랜스포트 변경 후 도착한 응답은 버린다.
+    if (outcome.timeout) {
+      this.safeLog('warn', 'sync', `${label} 응답 시간 초과`);
+      return { status: 'timeout' };
+    }
+    const value = outcome.value;
+    if (value === null) {
+      const detail = this.transportFailureDetail(outcome);
+      if (detail) {
+        this.safeLog('warn', 'sync', `${label} 실패: ${detail}`, outcome.error === undefined ? undefined : formatErrorDetail(outcome.error));
+      } else {
+        this.safeLog('warn', 'sync', `${label} 응답 없음`);
+      }
+      return { status: 'absent', detail };
+    }
+    if ('page_map_id' in value) {
+      const pageMapId = positivePageMapId((value as { page_map_id?: unknown }).page_map_id);
+      if (pageMapId !== null) this._pageMapId = pageMapId;
+    }
+    return { status: 'ok', value };
   }
 
   /** 원격 상태 읽기. 결과를 로컬과 비교해 '다른 항목'을 보고한다(자동 덮어쓰기 없음). */
@@ -130,32 +173,23 @@ export class HoYoSync {
       this.notify();
       return null;
     }
-    const epoch = this.epoch;
     this._status = 'reading';
     this.notify();
-    const outcome = await this.callTransport(
-      () => transport.query({ mapId, bbox, labelIds: labelIds ?? null, includeMarkers }),
+    const page = await this.callPage(
       25000,
+      () => transport.query({ mapId, bbox, labelIds: labelIds ?? null, includeMarkers }),
+      `원격 조회 map=${mapId} reason=${reason}`,
     );
-    if (epoch !== this.epoch) return null; // 프로필/트랜스포트 변경 후 도착한 응답은 버린다.
-    if (outcome.timeout) {
-      this._lastError = 'HoYoLAB 관리 창 응답 시간 초과';
+    if (page.status === 'stale') return null;
+    if (page.status !== 'ok') {
+      this._lastError = page.status === 'timeout'
+        ? 'HoYoLAB 관리 창 응답 시간 초과'
+        : (page.detail ?? 'HoYoLAB 관리 창 응답 없음');
       this._status = 'error';
-      this.safeLog('warn', 'sync', `원격 조회 응답 시간 초과 map=${mapId} reason=${reason}`);
       this.notify();
       return null;
     }
-    const msg = outcome.value;
-    if (!msg) {
-      const failureDetail = this.transportFailureDetail(outcome);
-      this._lastError = failureDetail ?? 'HoYoLAB 관리 창 응답 없음';
-      this._status = 'error';
-      this.safeLog('warn', 'sync', `원격 조회 응답 없음 map=${mapId} reason=${reason}${failureDetail ? ` cause=${failureDetail}` : ''}`);
-      this.notify();
-      return null;
-    }
-    const pageMapId = positivePageMapId(msg.page_map_id);
-    if (pageMapId !== null) this._pageMapId = pageMapId;
+    const msg = page.value;
     if (msg.ok) {
       this._status = 'ready';
       if (msg.account) {
@@ -199,23 +233,19 @@ export class HoYoSync {
   focusRemote(mapId: number, x: number, y: number): Promise<HoyolabFocusResponse | null> | null {
     const transport = this.transport;
     if (!transport) return null;
-    const epoch = this.epoch;
     this.safeLog('info', 'sync', `HoYoLAB 지도 중심 요청 map=${mapId} x=${x.toFixed(1)} y=${y.toFixed(1)}`);
     return (async () => {
-      const outcome = await this.callTransport(() => transport.focus({ mapId, x, y }), 8000);
-      if (epoch !== this.epoch) return null;
-      if (outcome.timeout) {
+      const page = await this.callPage(8000, () => transport.focus({ mapId, x, y }), `HoYoLAB 지도 중심 이동 map=${mapId}`);
+      if (page.status === 'stale') return null;
+      if (page.status === 'timeout') {
         this._lastError = 'HoYoLAB 지도 응답 시간 초과';
-        this.safeLog('warn', 'sync', `HoYoLAB 지도 중심 이동 응답 시간 초과 map=${mapId}`);
         return null;
       }
-      const msg = outcome.value;
-      if (!msg) {
-        const failureDetail = this.transportFailureDetail(outcome);
-        this._lastError = failureDetail ?? 'HoYoLAB 지도 중심 응답 없음';
-        this.safeLog('warn', 'sync', `HoYoLAB 지도 중심 이동 응답 없음 map=${mapId}${failureDetail ? ` cause=${failureDetail}` : ''}`);
+      if (page.status === 'absent') {
+        this._lastError = page.detail ?? 'HoYoLAB 지도 중심 응답 없음';
         return null;
       }
+      const msg = page.value;
       if (msg.ok) {
         this.safeLog('info', 'sync', `HoYoLAB 지도 중심 이동 완료(${msg.via ?? 'unknown'})`);
       } else {
@@ -234,27 +264,17 @@ export class HoYoSync {
       this.notify();
       return null;
     }
-    const epoch = this.epoch;
-    const outcome = await this.callTransport(() => transport.account(), 15000);
-    if (epoch !== this.epoch) return null;
-    if (outcome.timeout) {
-      this._lastError = 'HoYoLAB 관리 창 계정 확인 시간 초과';
+    const page = await this.callPage(15000, () => transport.account(), 'HoYoLAB 계정 확인');
+    if (page.status === 'stale') return null;
+    if (page.status !== 'ok') {
+      this._lastError = page.status === 'timeout'
+        ? 'HoYoLAB 관리 창 계정 확인 시간 초과'
+        : (page.detail ?? 'HoYoLAB 관리 창 계정 응답 없음');
       this._status = 'error';
-      this.safeLog('warn', 'sync', 'HoYoLAB 계정 확인 시간 초과');
       this.notify();
       return null;
     }
-    const msg = outcome.value;
-    if (!msg) {
-      const failureDetail = this.transportFailureDetail(outcome);
-      this._lastError = failureDetail ?? 'HoYoLAB 관리 창 계정 응답 없음';
-      this._status = 'error';
-      this.safeLog('warn', 'sync', `HoYoLAB 계정 응답 없음${failureDetail ? ` cause=${failureDetail}` : ''}`);
-      this.notify();
-      return null;
-    }
-    const pageMapId = positivePageMapId(msg.page_map_id);
-    if (pageMapId !== null) this._pageMapId = pageMapId;
+    const msg = page.value;
     if (msg.ok) {
       this._account = msg.account ?? null;
       this._accountName = msg.account_name ?? null;
@@ -283,25 +303,13 @@ export class HoYoSync {
   async readLabelFilters(timeoutMs = 20000): Promise<HoyolabLabelsResponse | null> {
     const transport = this.transport;
     if (!transport) return null;
-    const epoch = this.epoch;
-    const outcome = await this.callTransport(() => transport.labels(), timeoutMs);
-    if (epoch !== this.epoch) return null;
-    if (outcome.timeout) {
-      this.safeLog('warn', 'sync', '지도 표시 항목 읽기 응답 시간 초과');
+    const page = await this.callPage(timeoutMs, () => transport.labels(), '지도 표시 항목 읽기');
+    if (page.status === 'stale') return null;
+    if (page.status !== 'ok') {
+      if (page.status === 'absent' && page.detail) this._lastError = page.detail;
       return null;
     }
-    const msg = outcome.value;
-    if (!msg) {
-      const failureDetail = this.transportFailureDetail(outcome);
-      if (failureDetail) {
-        this._lastError = failureDetail;
-        this.safeLog('warn', 'sync', `지도 표시 항목 읽기 실패: ${failureDetail}`);
-      }
-      return null;
-    }
-    const pageMapId = positivePageMapId(msg.page_map_id);
-    if (pageMapId !== null) this._pageMapId = pageMapId;
-    return msg;
+    return page.value;
   }
 
   /** 앱의 종류 필터를 관리 창 페이지의 표시 항목에 적용한다. 페이지 UI 상태 쓰기(서버 쓰기 아님). */
@@ -311,25 +319,13 @@ export class HoYoSync {
   ): Promise<HoyolabLabelsWriteResponse | null> {
     const transport = this.transport;
     if (!transport) return null;
-    const epoch = this.epoch;
-    const outcome = await this.callTransport(() => transport.labelsWrite(filters), timeoutMs);
-    if (epoch !== this.epoch) return null;
-    if (outcome.timeout) {
-      this.safeLog('warn', 'sync', '지도 표시 항목 적용 응답 시간 초과');
+    const page = await this.callPage(timeoutMs, () => transport.labelsWrite(filters), '지도 표시 항목 적용');
+    if (page.status === 'stale') return null;
+    if (page.status !== 'ok') {
+      if (page.status === 'absent' && page.detail) this._lastError = page.detail;
       return null;
     }
-    const msg = outcome.value;
-    if (!msg) {
-      const failureDetail = this.transportFailureDetail(outcome);
-      if (failureDetail) {
-        this._lastError = failureDetail;
-        this.safeLog('warn', 'sync', `지도 표시 항목 적용 실패: ${failureDetail}`);
-      }
-      return null;
-    }
-    const pageMapId = positivePageMapId(msg.page_map_id);
-    if (pageMapId !== null) this._pageMapId = pageMapId;
-    return msg;
+    return page.value;
   }
 
   /**
@@ -340,18 +336,9 @@ export class HoYoSync {
     const transport = this.transport;
     if (!transport) return null;
     if (!Number.isSafeInteger(pointId) || pointId <= 0) return null;
-    const epoch = this.epoch;
-    const outcome = await this.callTransport(() => transport.detail(pointId), 5000);
-    if (epoch !== this.epoch) return null;
-    if (outcome.timeout) {
-      this.safeLog('warn', 'sync', `마커 상세 읽기 응답 시간 초과 (${pointId})`);
-      return null;
-    }
-    if (!outcome.value) {
-      const failureDetail = this.transportFailureDetail(outcome);
-      if (failureDetail) this.safeLog('warn', 'sync', `마커 상세 읽기 실패 (${pointId}): ${failureDetail}`);
-    }
-    return outcome.value;
+    const page = await this.callPage(5000, () => transport.detail(pointId), `마커 상세 읽기 (${pointId})`);
+    if (page.status !== 'ok') return null;
+    return page.value;
   }
 
   latestRemoteFor(mapId: number): { account: string | null; points: number[]; complete: boolean; at: number } | null {
@@ -359,13 +346,16 @@ export class HoYoSync {
   }
 
   /** 로컬 collected 변경을 원격 marked에 반영하기 위한 대기 쓰기 플러시. */
-  scheduleFlush(): void {
+  scheduleFlush(retryErrors = false): void {
+    this.pendingFlushRetry = this.pendingFlushRetry || retryErrors;
     if (this.writeTimer) return;
     this.writeTimer = setTimeout(() => {
       this.writeTimer = undefined;
+      const retry = this.pendingFlushRetry;
+      this.pendingFlushRetry = false;
       // flushPending 내부(db 조회)에서 오류가 나도 잡아 기록한다 — 타이머 재등록이 멈추지 않게.
-      void this.flushPending().catch((e) => {
-        this.safeLog('error', 'sync', `대기 쓰기 전송 실패: ${String(e)}`);
+      void this.flushPending(retry).catch((e) => {
+        this.safeLog('error', 'sync', '대기 쓰기 전송 실패', formatErrorDetail(e));
       });
     }, 800);
   }
@@ -375,6 +365,7 @@ export class HoYoSync {
     // 표시해 두었다가 현재 응답을 받은 뒤 다음 배치를 보낸다.
     if (this.flushing) {
       this.flushAgain = true;
+      this.flushAgainRetry = this.flushAgainRetry || retryErrors;
       return 0;
     }
     this.flushing = true;
@@ -383,8 +374,10 @@ export class HoYoSync {
     } finally {
       this.flushing = false;
       if (this.flushAgain) {
+        const retry = this.flushAgainRetry;
         this.flushAgain = false;
-        this.scheduleFlush();
+        this.flushAgainRetry = false;
+        this.scheduleFlush(retry);
       }
     }
   }

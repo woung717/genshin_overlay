@@ -1,6 +1,10 @@
 // 메시지 스키마 검증: 위조 안 되는 유효성 거부 목록.
 import { describe, expect, it } from 'vitest';
-import { validateEngineMessage, isEngineMessage, isAppCommand, PROTOCOL_VERSION } from '../../electron/data/protocol/protocol';
+import { validateEngineMessage, isEngineMessage, PROTOCOL_VERSION } from '../../electron/data/protocol/protocol';
+import { isAppCommand } from '../../electron/data/protocol/protocol-commands';
+import { DETECTION_METHODS, LOCATION_MODES, PLAYER_STYLES, MINIMAP_CORRECTION_METHODS, MINIMAP_CLOSE_VERIFICATION_METHODS, MINIMAP_PLACE_METHODS } from '../../electron/data/protocol/protocol-messages';
+import { ENGINE_STATES } from '../../electron/data/protocol/protocol-game';
+import { SYNC_STATES } from '../../electron/hoyolab/hoyolab-types';
 
 describe('engine message validation', () => {
   const ok = { v: PROTOCOL_VERSION, type: 'engine.status', seq: 0, state: 'idle', detail: '', fps: 0 };
@@ -139,6 +143,22 @@ describe('app command validation', () => {
     expect(isAppCommand(null)).toBe(false);
   });
 
+  it('validates required payload fields for each app command shape', () => {
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.ping' })).toBe(false);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.ping', t: 123 })).toBe(true);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.select_window', pid: 0, title: 'x' })).toBe(false);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.select_window', pid: 12, title: 'x' })).toBe(true);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.set_masks', rects: [{ x: 0, y: 0, width: -1, height: 1 }] })).toBe(false);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.set_masks', rects: [{ x: 0, y: 0, width: 1, height: 1 }] })).toBe(true);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.minimap_anchor', anchored: true, source: 'bogus' })).toBe(false);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.minimap_anchor', anchored: true, source: 'auto', map_id: 2 })).toBe(true);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.configure', config: {} })).toBe(false);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.configure', config: {
+      template_dir: 't', index_paths: { map: 'm' }, atlas_path: 'a', capture_source: 'window', fps: 10,
+      tracker: { open_frames: 4, close_frames: 5, open_score: 0.8, close_score: 0.7, max_fps_when_idle: 4 },
+    } })).toBe(true);
+  });
+
   it('isEngineMessage validates the full message shape instead of only the type tag', () => {
     expect(isEngineMessage({ type: 'engine.location' })).toBe(false);
     expect(isEngineMessage({ v: PROTOCOL_VERSION, type: 'engine.status', seq: 0, state: 'idle', detail: '', fps: 1 })).toBe(true);
@@ -166,5 +186,49 @@ describe('capture protocol additions', () => {
     expect(validateEngineMessage(loc).ok).toBe(true);
     expect(validateEngineMessage({...loc,map_id:NaN}).ok).toBe(false);
     expect(validateEngineMessage({v:2,type:'engine.detection',seq:1,map_open:true,score:1,masked_regions:[[1,2,3,4]]}).ok).toBe(false);
+  });
+});
+
+describe('protocol-messages direct exports', () => {
+  it('exports the canonical detection method list accepted by the message validator', () => {
+    expect(DETECTION_METHODS).toEqual(['template_close', 'template_anchors']);
+    for (const method of DETECTION_METHODS) {
+      expect(validateEngineMessage({
+        v: PROTOCOL_VERSION,
+        type: 'engine.detection',
+        seq: 0,
+        map_open: false,
+        method,
+        score: 0,
+        open_frames: 0,
+        close_frames: 0,
+        masked_regions: [],
+      }).ok).toBe(true);
+    }
+  });
+});
+
+describe('canonical literal lists', () => {
+  it('exports exhaustive runtime lists for protocol and sync unions', () => {
+    expect(ENGINE_STATES).toEqual(['starting', 'idle', 'capturing', 'primary_ok', 'tracking', 'map_open_no_position', 'failed']);
+    expect(SYNC_STATES).toEqual(['disconnected', 'reading', 'ready', 'writing', 'error', 'account_unknown']);
+    expect(LOCATION_MODES).toEqual(['sift', 'flow']);
+    expect(PLAYER_STYLES).toEqual(['disk', 'glow']);
+    expect(MINIMAP_CORRECTION_METHODS).toEqual(['sift', 'orb']);
+    expect(MINIMAP_CLOSE_VERIFICATION_METHODS).toEqual(['sift', 'orb', 'ncc', 'phase']);
+    expect(MINIMAP_PLACE_METHODS).toEqual(['sift']);
+  });
+
+  it('validates every exported location mode and player style value', () => {
+    const base = {
+      v: PROTOCOL_VERSION, type: 'engine.location', seq: 0, affine: [1, 0, 0, 0, 1, 0], zoom: 1,
+      inliers: 20, score: 0.8, floor_id: null, map_id: 2, seeded: false,
+    };
+    for (const mode of LOCATION_MODES) expect(validateEngineMessage({ ...base, mode }).ok).toBe(true);
+    expect(validateEngineMessage({ ...base, mode: 'bogus' }).ok).toBe(false);
+    for (const style of PLAYER_STYLES) {
+      expect(validateEngineMessage({ ...base, player: { x: 1, y: 2, radius: 3, score: 0.9, style } }).ok).toBe(true);
+    }
+    expect(validateEngineMessage({ ...base, player: { x: 1, y: 2, radius: 3, score: 0.9, style: 'ring' } }).ok).toBe(false);
   });
 });

@@ -6,24 +6,62 @@ import { sendHoyolabCollapseState } from '../hoyolab-page-bridge';
 import { applyHoyolabMapFollow, syncHoyolabViewBounds } from './hoyolab-map-tracking';
 import { broadcastHoyolabMapState } from './hoyolab-map-state';
 import { applyHoyolabCollapseVisuals } from './hoyolab-page-view';
+import { logFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
+import { warnHoyolabMapSettingFailure } from './hoyolab-map-flags';
 
-export function resetHoyolabMapBounds(): { ok: boolean; bounds: WindowBounds } {
+export function resetHoyolabMapBounds(): { ok: true; bounds: WindowBounds } | { ok: false; error: string } {
   const fallback = defaultHoyolabMapBounds(screen.getPrimaryDisplay().workArea);
   const win = S.hoyolabMapWin;
   if (win && !win.isDestroyed()) {
-    if (S.hoyolabMapCollapsed) setHoyolabMapCollapsed(false, false);
-    try { win.setBounds(fallback); } catch { /* ignore */ }
+    const previousCollapsed = S.hoyolabMapCollapsed;
+    const previousExpandedBounds = S.hoyolabMapExpandedBounds;
+    if (previousCollapsed) {
+      const expanded = setHoyolabMapCollapsed(false, false);
+      if (!expanded.ok) {
+        const error = expanded.error ?? '지도 창을 펼쳐 위치를 초기화하지 못했습니다.';
+        log(S.db, 'warn', 'hoyolab-map', `지도 창 경계 초기화 실패: ${error}`);
+        return { ok: false, error };
+      }
+    }
+    try {
+      win.setBounds(fallback);
+    } catch (error) {
+      logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 경계 초기화 실패', error);
+      if (previousCollapsed) restoreCollapsedBoundsAfterFailure(win, previousExpandedBounds, fallback);
+      return { ok: false, error: String(error) };
+    }
     if (!S.mapOpen) applyHoyolabMapFollow(true);
   }
-  try { S.persist.setSetting(HOYOLAB_MAP_BOUNDS_SETTING, fallback); } catch { /* ignore */ }
+  try { S.persist.setSetting(HOYOLAB_MAP_BOUNDS_SETTING, fallback); } catch (error) {
+    warnHoyolabMapSettingFailure('지도 창 경계 초기화 저장 실패', error);
+  }
   broadcastHoyolabMapState(true);
   return { ok: true, bounds: fallback };
 }
 
+export function restoreCollapsedBoundsAfterFailure(
+  win: NonNullable<typeof S.hoyolabMapWin>,
+  previousExpanded: WindowBounds | null,
+  fallback: WindowBounds | null,
+): void {
+  S.hoyolabMapCollapsed = true;
+  S.hoyolabMapExpandedBounds = previousExpanded;
+  applyHoyolabCollapseVisuals();
+  const shellBase = previousExpanded ?? fallback;
+  try {
+    win.setMinimumSize(HOYOLAB_MAP_COLLAPSED_WIDTH, HOYOLAB_MAP_COLLAPSED_HEIGHT);
+    if (shellBase) win.setBounds(collapsedShellBounds(shellBase), false);
+  } catch { /* window may be closing */ }
+  sendHoyolabCollapseState();
+}
+
 function readExpandedBounds(win: NonNullable<typeof S.hoyolabMapWin>): { ok: true; expanded: WindowBounds } | { ok: false; error: string } {
   let current: WindowBounds;
-  try { current = win.getBounds(); } catch (error) { return { ok: false, error: String(error) }; }
+  try { current = win.getBounds(); } catch (error) {
+    logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 크기 읽기 실패', error);
+    return { ok: false, error: String(error) };
+  }
   if (![current.x, current.y, current.width, current.height].every((v) => Number.isFinite(v))) {
     return { ok: false, error: '지도 창 크기를 읽지 못했습니다.' };
   }
@@ -82,8 +120,20 @@ function resolveExpandTarget(win: NonNullable<typeof S.hoyolabMapWin>): { ok: tr
     const current = win.getBounds();
     return { ok: true, target: { x: current.x, y: current.y, width: current.width, height: Math.max(240, current.height) } };
   } catch (error) {
+    logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 펼침 대상 계산 실패', error);
     return { ok: false, error: String(error) };
   }
+}
+
+function rollbackExpandedWindow(win: NonNullable<typeof S.hoyolabMapWin>, expanded: WindowBounds): void {
+  S.hoyolabMapCollapsed = true;
+  S.hoyolabMapExpandedBounds = expanded;
+  applyHoyolabCollapseVisuals();
+  try {
+    win.setMinimumSize(HOYOLAB_MAP_COLLAPSED_WIDTH, HOYOLAB_MAP_COLLAPSED_HEIGHT);
+    win.setBounds(collapsedShellBounds(expanded), false);
+  } catch { /* window may be closing */ }
+  sendHoyolabCollapseState();
 }
 
 function expandHoyolabMapWindow(win: NonNullable<typeof S.hoyolabMapWin>): { ok: boolean; collapsed: boolean; error?: string } {
@@ -97,7 +147,9 @@ function expandHoyolabMapWindow(win: NonNullable<typeof S.hoyolabMapWin>): { ok:
     win.setMinimumSize(320, 240);
     win.setBounds(target, false);
   } catch (error) {
-    log(S.db, 'warn', 'hoyolab-map', `지도 창 펼치기 실패: ${String(error)}`);
+    logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 펼치기 실패', error);
+    rollbackExpandedWindow(win, target);
+    return { ok: false, collapsed: true, error: String(error) };
   }
   syncHoyolabViewBounds();
   sendHoyolabCollapseState();

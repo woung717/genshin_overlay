@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   finiteOr, finiteOrNull, hasFiniteNumbers, isFiniteNumberValue, nonEmptyStringOrNull,
-  nonNegativeRoundedOr, numberOrNull, numberOrUndefined, objectOrEmpty,
+  nonNegativeRoundedOr, numberOrNull, numberOrUndefined, recordOrEmpty,
   positiveFiniteOr, safeNonNegativeIntOrNull, safePositiveIntOrNull, stringOrNull,
 } from '../../../src/overlay/sync/sanitizeShared';
 import { sanitizeMinimap } from '../../../src/overlay/sync/minimapSanitizer';
@@ -12,10 +12,13 @@ import { HOYOLAB_MAP_MAX_WIDTH, HOYOLAB_MAP_MIN_WIDTH } from '../../../electron/
 describe('sanitizeShared helpers', () => {
   it('normalizes objects and finite numeric values', () => {
     const input = { a: 1 };
-    expect(objectOrEmpty(null)).toEqual({});
-    expect(objectOrEmpty(undefined)).toEqual({});
-    expect(objectOrEmpty('text')).toEqual({});
-    expect(objectOrEmpty(input)).toBe(input);
+    expect(recordOrEmpty(null)).toEqual({});
+    expect(recordOrEmpty(undefined)).toEqual({});
+    expect(recordOrEmpty('text')).toEqual({});
+    expect(recordOrEmpty([1, 2])).toEqual({});
+    expect(recordOrEmpty(input)).toBe(input);
+    expect(sanitizeMinimap([1, 2])).toMatchObject({ enabled: true, auto: true, scale: 1 });
+    expect(sanitizeHoyolabMap([1, 2])).toMatchObject({ enabled: false, open: false });
     expect(isFiniteNumberValue(1.5)).toBe(true);
     expect(isFiniteNumberValue(0)).toBe(true);
     expect(isFiniteNumberValue(Number.NaN)).toBe(false);

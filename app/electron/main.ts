@@ -6,7 +6,7 @@ import { windowsOverlayChromiumFlags } from './capture/overlay-window';
 import { isMinimapClickChord, matchesClickChord } from './input/click-chord';
 import { FixtureGuard } from './input/guard';
 import { log } from './data/db';
-import { reportError } from './support/errorhandler';
+import { logFailure, logIpcFailure, reportError } from './support/errorhandler';
 import { createHoyolabManagerTransport } from './hoyolab/hoyolab-manager';
 import { applyResolvedClaim } from './main/panel/panel-input-routing';
 import { isMinimapInputMode } from './main/minimap/minimap-runtime-state';
@@ -19,6 +19,7 @@ import { buildPanelViewActionHandlers } from './main/panel/panel-view-actions';
 import { handleHoyolabMapMarkerInput, handleHoyolabPinChanged } from './main/hoyolab/window/hoyolab-marked-input';
 import { setHoyolabMapCollapsed } from './main/hoyolab/window/hoyolab-collapse';
 import { enqueueHoyolabFilterEvent } from './main/hoyolab/hoyolab-filter-events';
+import { isProfileScopedChannel } from './ipc-profile-scope';
 import { S } from './main-state';
 
 export const gameWindowsService = S.gameWindowsService;
@@ -77,6 +78,7 @@ S.hoyolabManagerTransport = createHoyolabManagerTransport({
     if (!wc) throw new Error('HoYoLAB 지도 창이 열려 있지 않습니다.');
     return wc.executeJavaScript(script, true);
   },
+  onError: (context, error) => logFailure(S.db, 'warn', 'hoyolab-manager', context, error),
 });
 
 S.ipcHandlerMap = buildIpcHandlerMap();
@@ -91,10 +93,12 @@ for (const [ch, fn] of Object.entries(S.ipcHandlerMap)) {
         const envelope = payload as {__genshinOverlayProfile:number;payload:unknown};
         if (envelope.__genshinOverlayProfile !== S.profileEpoch) return {ok:false,error:'프로필이 변경되었습니다. 다시 시도해 주세요.'};
         payload = envelope.payload;
+      } else if (isProfileScopedChannel(ch)) {
+        return { ok: false, error: '프로필 범위 요청에 프로필 epoch가 없습니다. 다시 시도해 주세요.' };
       }
       return await fn(payload, e.sender);
     } catch (err) {
-      log(S.db, 'error', 'ipc', `${ch} 실패: ${String(err)}`);
+      logIpcFailure(S.db, 'ipc', ch, err);
       return { error: String(err) };
     }
   });
@@ -102,7 +106,7 @@ for (const [ch, fn] of Object.entries(S.ipcHandlerMap)) {
 
 // HoYoLAB 지도 페이지의 우클릭 마커 히트만 수용한다(전용 preload → main).
 ipcMain.on('hoyolab_map:marker_input', (event, payload) => {
-  try { handleHoyolabMapMarkerInput(payload, event.sender); } catch (error) { log(S.db, 'warn', 'hoyolab-map', `마커 입력 처리 실패: ${String(error)}`); }
+  try { handleHoyolabMapMarkerInput(payload, event.sender); } catch (error) { logIpcFailure(S.db, 'hoyolab-map', 'hoyolab_map:marker_input', error); }
 });
 
 // HoYoLAB 지도 창 페이지 위쪽 접기/펼치기 버튼(전용 preload → main).
@@ -113,13 +117,13 @@ ipcMain.on('hoyolab_map:collapse_toggle', (event) => {
     if (S.hoyolabManagerMode) return;
     setHoyolabMapCollapsed(!S.hoyolabMapCollapsed);
   } catch (error) {
-    log(S.db, 'warn', 'hoyolab-map', `지도 창 접기/펼치기 실패: ${String(error)}`);
+    logIpcFailure(S.db, 'hoyolab-map', 'hoyolab_map:collapse_toggle', error);
   }
 });
 
 // HoYoLAB 관리 창/지도 창의 사이트 핀/언핀 변경(전용 preload → main).
 ipcMain.on('hoyolab_map:pin_changed', (event, payload) => {
-  try { handleHoyolabPinChanged(payload, event.sender); } catch (error) { log(S.db, 'warn', 'hoyolab-map', `핀 동기화 실패: ${String(error)}`); }
+  try { handleHoyolabPinChanged(payload, event.sender); } catch (error) { logIpcFailure(S.db, 'hoyolab-map', 'hoyolab_map:pin_changed', error); }
 });
 
 // HoYoLAB 관리 창/지도 창의 마커 표시 선택 변경 이벤트(전용 preload → main).
@@ -136,6 +140,6 @@ ipcMain.on('hoyolab_map:labels_changed', (event, payload) => {
       p.baseline === true,
     );
   } catch (error) {
-    log(S.db, 'warn', 'hoyolab-map', `마커 표시 선택 이벤트 처리 실패: ${String(error)}`);
+    logIpcFailure(S.db, 'hoyolab-map', 'hoyolab_map:labels_changed', error);
   }
 });

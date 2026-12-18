@@ -232,6 +232,33 @@ describe('sync: query semantics', () => {
     expect(h.persist.pendingOps('acct')).toHaveLength(0);
   });
 
+  it('쓰기 중 들어온 retryErrors 플러시는 다음 예약 플러시에 보존된다', async () => {
+    vi.useFakeTimers();
+    try {
+      const p1 = h.sync.refreshRemote(2, null);
+      await flushSyncWork();
+      h.respond('query', { ok: true, markers: [], collected: [], complete: true, account: 'acct' });
+      await p1;
+      (h.persist as unknown as { db: Db }).db.prepare("UPDATE profiles SET kind='sync',account_id='acct' WHERE id=?").run(h.persist.profileId);
+      h.persist.applyCollected(2, [{ point_id: 1, collected: true }]);
+      h.persist.enqueue('acct', 2, [{ point_id: 1, action: 'mark' }]);
+      const retrySpy = vi.spyOn(h.persist, 'retryErrorOps');
+      const first = h.sync.flushPending();
+      await flushSyncWork();
+      expect(h.of('write')).toHaveLength(1);
+      expect(await h.sync.flushPending(true)).toBe(0);
+      expect(retrySpy).not.toHaveBeenCalled();
+      h.respond('write', { ok: true, verified: true });
+      await first;
+      expect(retrySpy).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(800);
+      await flushSyncWork();
+      expect(retrySpy).toHaveBeenCalledWith('acct');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('offline(connection 없음)에서도 로컬 상태는 유지된다', () => {
     h.sync.clearTransport();
     void h.persist.upsertMarkers([{ map_id: 2, point_id: 3, label_id: 46, area_id: 1, x: 1, y: 1, floor_id: null, group_id: null, source: 'bundled' }]);

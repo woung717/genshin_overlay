@@ -1,9 +1,9 @@
 // 설정 창 섹션들의 상태 문구·값 계산(순수 함수).
-import type { HoyolabMapState, MinimapCalibrationState, MinimapState } from '../../store';
+import type { HoyolabMapState, MinimapAutoStatus, MinimapState } from '../../store';
 
 export const clampMinimapScale = (value: number): number => Math.min(8, Math.max(.1, value));
 
-export function minimapAutoStatus(calibration: MinimapCalibrationState | null | undefined, auto: boolean): string {
+export function minimapAutoStatus(calibration: MinimapAutoStatus | null | undefined, auto: boolean): string {
   if (calibration?.state === 'applied') return '자동 맞춤됨';
   if (calibration?.state === 'failed') return `자동 맞춤이 잘 안 됐어요 (${calibration.reason ?? '미니맵 모양이 잘 안 맞아요'})`;
   if (calibration?.state === 'manual') return `직접 맞춘 값을 쓰고 있어요${auto ? ' · 다음 지도부터 자동 맞춤' : ''}`;

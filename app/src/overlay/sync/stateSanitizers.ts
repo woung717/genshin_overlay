@@ -1,5 +1,7 @@
 // store 이벤트/스냅샷 payload를 렌더러 store 타입으로 검증·정규화한다.
-import type { CaptureDiagnostics } from '../../../electron/capture/capture-status';
+import { CAPTURE_SELECTIONS, type CaptureDiagnostics } from '../../../electron/capture/capture-status';
+import { COORDINATE_SPACES } from '../../../electron/data/protocol/protocol-game';
+import { isEngineState } from '../../control/model/controlSnapshot';
 import type {
   AppState, GameWindowEntry, LabelMeta, OverlayPanelState, ProfileInfo,
 } from '../../store';
@@ -99,6 +101,12 @@ function parseContentRect(value: unknown): GameWindowEntry['content_rect'] | und
   return { x: value.x, y: value.y, width: value.width, height: value.height };
 }
 
+const COORDINATE_SPACE_SET: ReadonlySet<string> = new Set(COORDINATE_SPACES);
+
+function isCoordinateSpace(value: unknown): value is NonNullable<GameWindowEntry['coordinate_space']> {
+  return typeof value === 'string' && COORDINATE_SPACE_SET.has(value);
+}
+
 function parseGameWindowOptionalFields(value: Record<string, unknown>): Partial<GameWindowEntry> | null {
   const optional: Partial<GameWindowEntry> = {};
   if (value.window_id !== undefined) {
@@ -106,7 +114,7 @@ function parseGameWindowOptionalFields(value: Record<string, unknown>): Partial<
     optional.window_id = value.window_id;
   }
   if (value.coordinate_space !== undefined) {
-    if (value.coordinate_space !== 'dip' && value.coordinate_space !== 'physical') return null;
+    if (!isCoordinateSpace(value.coordinate_space)) return null;
     optional.coordinate_space = value.coordinate_space;
   }
   if (value.active !== undefined) {
@@ -187,18 +195,25 @@ function parseCaptureEvents(value: unknown): CaptureDiagnostics['events'] | unde
   return events;
 }
 
+const CAPTURE_SELECTION_SET: ReadonlySet<string> = new Set(CAPTURE_SELECTIONS);
+
+function isCaptureSelection(value: unknown): value is CaptureDiagnostics['selection'] {
+  return typeof value === 'string' && CAPTURE_SELECTION_SET.has(value);
+}
+
 function parseCaptureSelection(value: Record<string, unknown>): Pick<CaptureDiagnostics, 'selected' | 'selection'> | null {
-  if (!['none', 'pending', 'confirmed', 'failed'].includes(String(value.selection))) return null;
+  if (!isCaptureSelection(value.selection)) return null;
   const selected = parseCaptureSelected(value.selected);
   if (selected === undefined) return null;
-  return { selected, selection: value.selection as CaptureDiagnostics['selection'] };
+  return { selected, selection: value.selection };
 }
 
 function parseCaptureCore(value: Record<string, unknown>): Pick<
   CaptureDiagnostics,
   'engineReady' | 'engineState' | 'detail' | 'frames' | 'lastFrameAt' | 'width' | 'height'
 > | null {
-  if (typeof value.engineReady !== 'boolean' || typeof value.engineState !== 'string' || typeof value.detail !== 'string') return null;
+  if (!isEngineState(value.engineState)) return null;
+  if (typeof value.engineReady !== 'boolean' || typeof value.detail !== 'string') return null;
   if (!isFiniteNumberValue(value.frames) || !isFiniteNumberValue(value.lastFrameAt)) return null;
   if (!isFiniteNumberValue(value.width) || !isFiniteNumberValue(value.height)) return null;
   return {

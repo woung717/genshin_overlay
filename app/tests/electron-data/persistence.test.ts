@@ -2,6 +2,7 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { openDb } from '../../electron/data/db';
 import { Persist } from '../../electron/data/persist/persist';
+import { isPanelSettingsPartial } from '../../electron/data/persist/persist-base';
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -43,7 +44,7 @@ describe('SQLite persistence', () => {
     const p2 = new Persist(db2);
     expect(p2.getLabelFilters().get(13)).toBe(false);
     expect(p2.getCollected(2).has(107135)).toBe(true);
-    expect(p2.getSetting<{ opacity: number }>('panel', null).opacity).toBe(0.85);
+    expect(p2.getSettingValidated('panel', {}, isPanelSettingsPartial).opacity).toBe(0.85);
     const undo = requireUndo(p2.popUndo());
     expect(undo.kind).toBe('collected');
     expect(undo.entries[0]).toMatchObject({ point_id: 107135, collected: false });
@@ -386,7 +387,7 @@ describe('지도 캘리브레이션 영속화 (schema v3)', () => {
       expect(version).toBe('3');
       const p = new Persist(db);
       expect(p.getCollected(2).has(107135)).toBe(true);
-      expect(p.getSetting('theme', null)).toBe('dark');
+      expect(p.getSettingValidated('theme', null, (value): value is string | null => value === null || typeof value === 'string')).toBe('dark');
 
       const objects = db.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index')").all() as Array<{ name: string }>;
       const names = new Set(objects.map((o) => o.name));
@@ -431,7 +432,7 @@ describe('지도 캘리브레이션 영속화 (schema v3)', () => {
       expect(version).toBe('3');
       const p = new Persist(db);
       expect(p.getCollected(2).has(107135)).toBe(true);
-      expect(p.getSetting<{ opacity: number }>('panel', null).opacity).toBe(0.8);
+      expect(p.getSettingValidated('panel', {}, isPanelSettingsPartial).opacity).toBe(0.8);
       const names = new Set(
         (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map((o) => o.name),
       );

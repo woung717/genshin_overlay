@@ -1,5 +1,5 @@
 // HoYoLAB 연동 액션의 응답 해석과 예외 변환(순수 함수).
-import { exceptionOutcome, responseRecord, type ActionInvoke } from './controlActions';
+import { exceptionOutcome, responseFailure, responseRecord, type ActionInvoke } from './controlActions';
 
 export interface SyncFollowOutcome {
   ok: boolean;
@@ -8,13 +8,10 @@ export interface SyncFollowOutcome {
 }
 
 export function interpretSyncFollowResponse(response: unknown): SyncFollowOutcome {
+  const failure = responseFailure(response, '자동 따라가기 설정 실패', true);
+  if (failure) return { ok: false, message: failure };
   const rec = responseRecord(response);
-  if (!rec || rec.ok !== true || 'error' in rec) {
-    const error = rec && typeof rec.error === 'string' && rec.error ? rec.error : null;
-    const reason = rec && typeof rec.reason === 'string' && rec.reason ? rec.reason : null;
-    return { ok: false, message: error ?? reason ?? '자동 따라가기 설정 실패' };
-  }
-  const enabled = rec.enabled === true;
+  const enabled = rec?.enabled === true;
   return {
     ok: true,
     enabled,

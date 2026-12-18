@@ -13,7 +13,7 @@ import type {
   HoyolabWriteResponse,
   HoyolabWriteResultRow,
 } from './hoyolab';
-import { isFiniteNumber } from '../data/number-guards';
+import { isFiniteNumber, isRecord, positiveInt } from '../data/number-guards';
 
 export const HOYOLAB_MANAGER_NOT_READY_MESSAGE =
   'HoYoLAB 관리 창이 준비되지 않았습니다. 설정 창에서 HoYoLAB 관리 창을 열고 로그인해 주세요.';
@@ -30,14 +30,7 @@ export type HoyolabManagerMethod = 'account' | 'query' | 'write' | 'focus' | 'la
 export interface HoyolabManagerCaller {
   isReady(): boolean;
   execute(script: string): Promise<unknown>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function positiveInt(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+  onError?(context: string, error: unknown): void;
 }
 
 function cleanNullableString(value: unknown, max: number): { ok: true; value: string | null } | { ok: false } {
@@ -386,6 +379,7 @@ export function createHoyolabManagerTransport(caller: HoyolabManagerCaller): HoY
       if (validated === null) return fallback(INVALID_RESPONSE_MESSAGE);
       return validated;
     } catch (error) {
+      caller.onError?.('HoYoLAB 관리 창 호출 실패', error);
       return fallback(`HoYoLAB 관리 창 호출 실패: ${String(error).slice(0, 200)}`);
     }
   };
@@ -402,7 +396,6 @@ export function createHoyolabManagerTransport(caller: HoyolabManagerCaller): HoY
         mapId: input.mapId,
         bbox: input.bbox,
         labelIds: input.labelIds,
-        floorId: null,
         includeMarkers: input.includeMarkers,
       }],
       validateManagerQueryResponse,

@@ -2,8 +2,10 @@
 import type { HoyolabFocusResponse } from '../../../hoyolab/hoyolab';
 import { FocusPoint, focusPointFromPose, pickStaleFocus, shouldFocus, HOYOLAB_ATLAS_OFFSETS as HOYOLAB_OFFSET } from '../../../hoyolab/browser-focus';
 import { log } from '../../../data/db';
+import { logFailure } from '../../../support/errorhandler';
 import { viewBBox } from '../../../map/projection';
 import { pushMarkers } from '../../minimap/minimap-roster-push';
+import { isBooleanSetting } from '../../../data/persist/persist-base';
 import { S } from '../../../main-state';
 
 function resolveCurrentMapFocusPoint(now: number): { point: FocusPoint | null; failed: boolean } {
@@ -19,7 +21,7 @@ function resolveCurrentMapFocusPoint(now: number): { point: FocusPoint | null; f
 export function maybeFocusBrowserMap(opts: { force?: boolean; requireSetting?: boolean; wait?: boolean } = {}): { ok: boolean; reason?: string; skipped?: boolean; stale?: boolean; focus?: Promise<HoyolabFocusResponse | null> } {
   const force = opts.force === true;
   if (S.fixtureMode) return { ok: false, reason: 'fixture 모드에서는 지도 이동을 보내지 않습니다.' };
-  const follow = Boolean(S.persist.getSetting('browser.follow_game', false));
+  const follow = S.persist.getSettingValidated<boolean>('browser.follow_game', false, isBooleanSetting);
   const now = Date.now();
   // 현재 게임 지도·위치가 확인되면 항상 마지막 인식 지점을 갱신한다.
   // 자동 반영이 꺼져 있어도 수동 '현재 위치로 이동'은 이 값을 사용할 수 있다.
@@ -52,7 +54,12 @@ export function scheduleBrowserQuery(): void {
     return;
   }
   if (S.browserQueryTimer) return;
-  S.browserQueryTimer = setTimeout(() => { S.browserQueryTimer = undefined; void runBrowserQuery(); }, 1200);
+  S.browserQueryTimer = setTimeout(() => {
+    S.browserQueryTimer = undefined;
+    void runBrowserQuery().catch((error) => {
+      logFailure(S.db, 'warn', 'sync', '원격 조회 실패', error);
+    });
+  }, 1200);
 }
 
 type AtlasBBox = ReturnType<typeof viewBBox>;

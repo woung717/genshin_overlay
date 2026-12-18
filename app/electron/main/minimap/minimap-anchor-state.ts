@@ -1,9 +1,7 @@
 // 미니맵 앵커 전환(설정/초기화/대기)의 공통 상태 갱신.
-import type { MinimapAnchor, MinimapTrack } from '../../map/minimap/types';
+import type { MinimapAnchor, MinimapAnchorSource, MinimapTrack } from '../../map/minimap/types';
 import { invalidateMarkerDataCaches } from './minimap-roster-push';
 import { S } from '../../main-state';
-
-type MinimapAnchorSource = typeof S.minimapAnchorSource;
 
 export interface CommitMinimapAnchorOptions {
   anchor: MinimapAnchor;
@@ -36,4 +34,17 @@ export function clearMinimapAnchor(): void {
 /** 기존 앵커는 보존한 채 다음 위치 검출에서 재검증하도록 표시한다. */
 export function markMinimapAnchorPending(): void {
   S.minimapAnchorPending = true;
+}
+
+/** 맵/층 스코프가 바뀌어 기존 앵커·추적 기준을 버리고 새 위치 검출을 기다린다. */
+export function dropMinimapAnchorForScopeChange(): void {
+  clearMinimapAnchor();
+  markMinimapAnchorPending();
+}
+
+/** 검증된 위치로 앵커를 확정한 뒤 pending/rebase/hold 상태를 한 번에 정리한다. */
+export function clearMinimapAnchorPending(): void {
+  S.minimapAnchorPending = false;
+  S.minimapRebasePending = null;
+  S.minimapHoldUntil = 0;
 }

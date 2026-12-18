@@ -3,20 +3,27 @@ import { bridge } from '../bridge';
 import { colors, checkboxLabelStyle, sectionStyle } from './model/theme';
 import { useSectionStatus } from './hooks/useSectionStatus';
 import { responseEnvelopeFailure } from './model/controlActions';
+import { parseDebugSnapshot } from './model/controlSnapshot';
 
-async function fetchCaptureOverlayEnabled(): Promise<boolean | null> {
+type CaptureOverlayRead =
+  | { failed: false; enabled: boolean | null }
+  | { failed: true; message: string };
+
+async function fetchCaptureOverlayEnabled(): Promise<CaptureOverlayRead> {
   try {
-    const r = await bridge.invoke<{ ok?: boolean; enabled?: boolean }>('debug:capture_overlay');
-    return typeof r?.enabled === 'boolean' ? r.enabled : null;
-  } catch {
-    return null;
+    const r = await bridge.invoke<{ ok?: boolean; enabled?: boolean; error?: string; reason?: string }>('debug:capture_overlay');
+    const failure = responseEnvelopeFailure(r, '현재 설정을 불러오지 못했습니다.');
+    if (failure) return { failed: true, message: failure };
+    return { failed: false, enabled: typeof r?.enabled === 'boolean' ? r.enabled : null };
+  } catch (error) {
+    return { failed: true, message: '현재 설정을 불러오지 못했습니다: ' + String(error) };
   }
 }
 
 export default function DebugSection({ state }: { state: Record<string, unknown> | null }): React.ReactElement {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [status, dispatch] = useSectionStatus();
-  const fromState = (state?.debug as { captureOverlay?: unknown } | undefined)?.captureOverlay;
+  const fromState = parseDebugSnapshot(state?.debug)?.captureOverlay;
 
   useEffect(() => {
     if (typeof fromState === 'boolean') setEnabled(fromState);
@@ -24,7 +31,15 @@ export default function DebugSection({ state }: { state: Record<string, unknown>
 
   useEffect(() => {
     let disposed = false;
-    void fetchCaptureOverlayEnabled().then((value) => { if (!disposed && value !== null) setEnabled(value); });
+    void fetchCaptureOverlayEnabled().then((result) => {
+      if (disposed) return;
+      if (result.failed) {
+        setEnabled((current) => current ?? false);
+        dispatch({ type: 'fail', message: result.message });
+        return;
+      }
+      if (result.enabled !== null) setEnabled(result.enabled);
+    });
     return () => { disposed = true; };
   }, []);
 

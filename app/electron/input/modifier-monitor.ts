@@ -44,6 +44,8 @@ export function parseModifierLine(line: string): number | null {
 }
 
 const MAX_ATTEMPTS = 6;
+/** 같은 백엔드에서 연속 실패가 이만큼 쌓이면 다음 폴백 백엔드로 넘어간다. */
+const FAILURES_BEFORE_FALLBACK = 2;
 /** 이 시간 이상 살아 있으면 재시도 카운터를 초기화한다(일시 오류와 영구 오류 구분). */
 const STABLE_MS = 30000;
 const MAX_ERROR_DETAIL_CHARS = 1000;
@@ -53,6 +55,8 @@ class ModifierMonitor {
   private child: import('node:child_process').ChildProcess | undefined;
   private lines: import('node:readline').Interface | undefined;
   private attempts = 0;
+  private backendIndex = 0;
+  private backendFailures = 0;
   private startedAt = 0;
   private retryTimer: NodeJS.Timeout | undefined;
   private lastError = '';
@@ -115,6 +119,20 @@ class ModifierMonitor {
       return;
     }
     let detail = '';
+    let settled = false;
+    const settleFailure = (message: string): void => {
+      if (settled || this.stopped) return;
+      settled = true;
+      const ran = Date.now() - this.startedAt;
+      if (ran >= STABLE_MS) {
+        // 오래 살아 있었다면 일시 오류로 보고 재시도/백엔드 상태를 초기화한다.
+        this.attempts = 0;
+        this.backendIndex = 0;
+        this.backendFailures = 0;
+      }
+      this.lastError = message;
+      this.scheduleRetry();
+    };
     this.lines = createInterface({ input: this.child.stdout! });
     this.lines.on('line', (line) => {
       const state = parseModifierLine(line);
@@ -124,19 +142,16 @@ class ModifierMonitor {
       detail = (detail + String(chunk)).slice(-MAX_ERROR_DETAIL_CHARS);
     });
     this.child.on('error', (error) => {
-      this.lastError = String(error.message ?? error);
+      const message = error instanceof Error ? (error.message || String(error)) : String(error);
+      settleFailure(`수식 키 도구(${backend.kind}) 실행 오류: ${message}`);
     });
     this.child.on('exit', (code) => {
-      if (this.stopped) return;
-      const ran = Date.now() - this.startedAt;
-      if (ran >= STABLE_MS) this.attempts = 0; // 오래 살아 있었다면 일시 오류로 보고 초기화
-      this.lastError = `수식 키 도구(${backend.kind}) 종료 (${code}): ${detail || this.lastError}`;
-      this.scheduleRetry();
+      settleFailure(`수식 키 도구(${backend.kind}) 종료 (${code}): ${detail || this.lastError}`);
     });
   }
 
   private currentBackend(): ModifierMonitorCommand {
-    return this.backends[Math.min(this.attempts, this.backends.length - 1)];
+    return this.backends[Math.min(this.backendIndex, this.backends.length - 1)];
   }
 
   private scheduleRetry(): void {
@@ -145,9 +160,14 @@ class ModifierMonitor {
       this.onError(`${this.lastError} — 재시도 ${MAX_ATTEMPTS}회 초과. 조합키 클릭이 동작하지 않으면 클릭 모드를 사용하세요.`);
       return;
     }
-    const backend = this.currentBackend();
-    if (this.attempts > 0) this.onError(`${this.lastError} — 재시도 ${this.attempts}/${MAX_ATTEMPTS} (${backend.kind})`);
+    this.backendFailures += 1;
+    if (this.backendFailures >= FAILURES_BEFORE_FALLBACK && this.backendIndex < this.backends.length - 1) {
+      this.backendIndex += 1;
+      this.backendFailures = 0;
+    }
     this.attempts += 1;
+    const backend = this.currentBackend();
+    this.onError(`${this.lastError} — 재시도 ${this.attempts}/${MAX_ATTEMPTS} (${backend.kind})`);
     this.retryTimer = setTimeout(() => this.start(), 400 * this.attempts);
   }
 }

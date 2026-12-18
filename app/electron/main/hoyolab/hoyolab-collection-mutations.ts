@@ -1,8 +1,8 @@
 // 수집/즐겨찾기 로컬 변경과 프로필 전환.
-import { clearMinimapRoster, invalidateMarkerDataCaches, pushMarkers } from '../minimap/minimap-roster-push';
-import { broadcast } from '../overlay/broadcast';
+import { clearCurrentMarkers, clearMinimapRoster, invalidateMarkerDataCaches, pushMarkers } from '../minimap/minimap-roster-push';
+import { clearOverlayInputTargets } from '../overlay/overlay-input-targets';
 import { syncAppLabelFiltersToHoyolab } from './hoyolab-filter-push';
-import { broadcastFiltersState, broadcastProfile } from '../runtime/profiles-progress';
+import { broadcastProfile } from '../runtime/profiles-progress';
 import { S } from '../../main-state';
 
 export function applyRemoteSnapshot(mapId: number, account: string, collected: number[]): number {
@@ -52,16 +52,14 @@ export function switchProfile(id: string): void {
   const next = S.persist.activateProfile(id); // validates before invalidating existing state
   S.gestureTracker.invalidate('프로필 변경');
   S.profileEpoch++; S.profileSwitchedAt = Date.now();
-  clearMinimapRoster();
-  S.registeredMarkerKeys.clear(); S.currentMarkers = [];
-  broadcast('markers:set', []);
+  clearMinimapRoster(false);
+  clearOverlayInputTargets();
+  clearCurrentMarkers();
   S.persist = next;
   S.sync.setProfile(next);
   S.hoyolabFilterSyncState.resetValues(S.persist.getLabelFilters());
   syncAppLabelFiltersToHoyolab(undefined, true);
+  // 새 프로필 기준 마커 로스터만 계산하고, 창에는 아래 profile:changed 스냅샷 하나만 보낸다.
+  pushMarkers(true, false);
   broadcastProfile();
-  broadcastFiltersState();
-  broadcast('panel:settings', S.persist.getSetting('panel', { opacity: 0.9, markerSize: 1, hideCollected: false }));
-  broadcast('panel:collapse', S.persist.getSetting('panel.collapsed', false));
-  pushMarkers();
 }

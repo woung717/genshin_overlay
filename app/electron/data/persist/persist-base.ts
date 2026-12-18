@@ -1,26 +1,65 @@
 // 프로필·설정·필터·수집/즐겨찾기 상태의 SQLite 영속화 핵심 레이어.
-import type { Db } from '../db';
+import { log, type Db } from '../db';
 import type { ProgressDocument } from './profile-types';
 
 export interface Profile { id: string; name: string; kind: 'local' | 'sync'; account_id: string | null; created_at: number }
 
-export interface GameWindowConfig {
-  title?: string;
-  pinned?: boolean;
-}
 export interface PanelSettings {
-  collapsed: boolean;
   opacity: number; // 개별 마커 불투명도. 공통 오버레이 레이어의 88%와 별도 적용.
   markerSize: number;
-  showCollected: boolean;
-  backend?: string;
+  hideCollected: boolean;
+  regionFilters?: Record<string, boolean>;
+  treeExpanded?: Record<string, boolean>;
+}
+
+export type PartialPanelSettings = Partial<Omit<PanelSettings, 'regionFilters' | 'treeExpanded'>> & {
+  regionFilters?: Record<string, boolean>;
+  treeExpanded?: Record<string, boolean>;
+};
+
+export function isBooleanSetting(value: unknown): value is boolean {
+  return typeof value === 'boolean';
+}
+
+function isBooleanRecord(value: unknown): value is Record<string, boolean> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+    && Object.values(value as Record<string, unknown>).every((entry) => typeof entry === 'boolean');
+}
+
+export function isShortcutSettings(value: unknown): value is { toggle?: string; quit?: string } {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const p = value as Record<string, unknown>;
+  return (p.toggle === undefined || typeof p.toggle === 'string')
+    && (p.quit === undefined || typeof p.quit === 'string');
+}
+
+function isOptionalFiniteNumber(value: unknown): boolean {
+  return value === undefined || (typeof value === 'number' && Number.isFinite(value));
+}
+
+function isOptionalBoolean(value: unknown): boolean {
+  return value === undefined || typeof value === 'boolean';
+}
+
+function isOptionalBooleanRecord(value: unknown): boolean {
+  return value === undefined || isBooleanRecord(value);
+}
+
+export function isPanelSettingsPartial(value: unknown): value is PartialPanelSettings {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const p = value as Record<string, unknown>;
+  return isOptionalFiniteNumber(p.opacity)
+    && isOptionalFiniteNumber(p.markerSize)
+    && isOptionalBoolean(p.hideCollected)
+    && isOptionalBooleanRecord(p.regionFilters)
+    && isOptionalBooleanRecord(p.treeExpanded);
 }
 
 export class PersistBase {
   readonly profileId: string;
   constructor(protected db: Db, profileId?: string) {
     this.profileId = profileId ?? this.readActiveProfileId(db);
-    if (!this.profile()) throw new Error('프로필 없음: ' + this.profileId);
+    this.profile();
   }
   private readActiveProfileId(db: Db): string {
     const row = db.prepare("SELECT value FROM settings WHERE key='profile.active'").get() as { value: string } | undefined;
@@ -32,11 +71,24 @@ export class PersistBase {
       throw new Error('활성 프로필 설정을 읽을 수 없습니다', { cause: error });
     }
   }
+  private profileFromRow(row: unknown): Profile | null {
+    if (!row || typeof row !== 'object') return null;
+    const r = row as Record<string, unknown>;
+    if (typeof r.id !== 'string' || typeof r.name !== 'string') return null;
+    if (r.kind !== 'local' && r.kind !== 'sync') return null;
+    if (!(r.account_id === null || typeof r.account_id === 'string')) return null;
+    if (typeof r.created_at !== 'number') return null;
+    return { id: r.id, name: r.name, kind: r.kind, account_id: r.account_id, created_at: r.created_at };
+  }
   profile(): Profile {
-    return this.db.prepare('SELECT * FROM profiles WHERE id=:id').get({ id: this.profileId }) as unknown as Profile;
+    const row = this.db.prepare('SELECT * FROM profiles WHERE id=:id').get({ id: this.profileId });
+    const profile = this.profileFromRow(row);
+    if (!profile) throw new Error('프로필 없음: ' + this.profileId);
+    return profile;
   }
   profiles(): Profile[] {
-    return this.db.prepare("SELECT * FROM profiles WHERE id != 'legacy-quarantine' ORDER BY created_at,id").all() as unknown as Profile[];
+    const rows = this.db.prepare("SELECT * FROM profiles WHERE id != 'legacy-quarantine' ORDER BY created_at,id").all();
+    return rows.map((row) => this.profileFromRow(row)).filter((profile): profile is Profile => profile !== null);
   }
   renameProfile(name: string): void {
     const clean = name?.trim();
@@ -82,17 +134,29 @@ export class PersistBase {
         ...(r.note == null ? {} : { note: r.note }),
       })),
       filters: Object.fromEntries(this.getLabelFilters()),
-      display: {
-        ...this.getSetting('panel', { opacity: 0.9, markerSize: 1, hideCollected: false }),
-        collapsed: this.getSetting('panel.collapsed', false),
-      },
+      display: (() => {
+        const panel = this.getSettingValidated<PartialPanelSettings>('panel', {}, isPanelSettingsPartial);
+        return {
+          opacity: panel.opacity ?? 0.9,
+          markerSize: panel.markerSize ?? 1,
+          hideCollected: panel.hideCollected ?? false,
+          ...(panel.regionFilters ? { regionFilters: panel.regionFilters } : {}),
+          ...(panel.treeExpanded ? { treeExpanded: panel.treeExpanded } : {}),
+          collapsed: this.getSettingValidated<boolean>('panel.collapsed', false, isBooleanSetting),
+        };
+      })(),
     };
   }
 
   // ---- settings ----
   private readonly loggedSettingParseFailures = new Set<string>();
 
-  getSetting<T>(key: string, fallback: T, parse = JSON.parse): T {
+  private warnSetting(message: string): void {
+    try { log(this.db, 'warn', 'persist', message); }
+    catch { console.warn(`persist: ${message}`); }
+  }
+
+  private getSettingRaw(key: string, fallback: unknown, parse: (value: string) => unknown = JSON.parse): unknown {
     let row: { value: string } | undefined;
     if (this.scopedSetting(key)) {
       row = this.db
@@ -105,23 +169,23 @@ export class PersistBase {
     }
     if (!row) return fallback;
     try {
-      return parse(row.value) as T;
+      return parse(row.value);
     } catch (error) {
       if (!this.loggedSettingParseFailures.has(key)) {
         this.loggedSettingParseFailures.add(key);
-        console.warn(`persist: 설정 파싱 실패 key=${key}: ${error instanceof Error ? error.message : String(error)}`);
+        this.warnSetting(`설정 파싱 실패 key=${key}: ${error instanceof Error ? error.message : String(error)}`);
       }
       return fallback;
     }
   }
 
   /** 저장된 JSON이 실제로 guard를 통과할 때만 값을 돌려주고, 아니면 fallback으로 대체한다. */
-  getSettingValidated<T>(key: string, fallback: T, guard: (value: unknown) => value is T, parse = JSON.parse): T {
-    const value = this.getSetting<unknown>(key, fallback, parse);
+  getSettingValidated<T>(key: string, fallback: T, guard: (value: unknown) => value is T, parse: (value: string) => unknown = JSON.parse): T {
+    const value = this.getSettingRaw(key, fallback, parse);
     if (guard(value)) return value;
     if (!this.loggedSettingParseFailures.has(key)) {
       this.loggedSettingParseFailures.add(key);
-      console.warn(`persist: 설정 형식 불일치 key=${key}`);
+      this.warnSetting(`설정 형식 불일치 key=${key}`);
     }
     return fallback;
   }
@@ -207,9 +271,8 @@ export class PersistBase {
         updated_at=excluded.updated_at, source=excluded.source, account_id=excluded.account_id
     `);
     const getPrevC = this.db.prepare('SELECT collected FROM collected_states WHERE profile_id=:profile_id AND map_id=:map_id AND point_id=:point_id');
-    const prevs: Array<{ point_id: number; collected: boolean; favorite: boolean; note?: string | null }> = [];
-    this.db.exec('SAVEPOINT apply_collected');
-    try {
+    return this.atomic(() => {
+      const prevs: Array<{ point_id: number; collected: boolean; favorite: boolean; note?: string | null }> = [];
       for (const u of updates) {
         const prevRow = getPrevC.get({ profile_id: this.profileId, map_id: mapId, point_id: u.point_id }) as { collected: number } | undefined;
         prevs.push({ point_id: u.point_id, collected: (prevRow?.collected ?? 0) === 1, favorite: this.getFavorite(mapId, u.point_id) });
@@ -223,12 +286,8 @@ export class PersistBase {
           account_id: u.accountId ?? null,
         });
       }
-      this.db.exec('RELEASE apply_collected');
-    } catch (error) {
-      this.db.exec('ROLLBACK TO apply_collected; RELEASE apply_collected');
-      throw error;
-    }
-    return { previous: prevs };
+      return { previous: prevs };
+    });
   }
 
   private getFavorite(mapId: number, pointId: number): boolean {

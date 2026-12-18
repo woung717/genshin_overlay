@@ -7,7 +7,7 @@ import { windowGeometry, isPlausibleGameContent } from '../../capture/window-geo
 import { screen } from 'electron';
 import { rescaleMinimapTrack, rescaleMinimapCircle } from '../../map/minimap/scale';
 import { minimapCircleToDip } from '../../map/minimap/pose';
-import { clearMinimapCloseVerify, resetMinimapState } from '../minimap/minimap-state-reset';
+import { clearMinimapCloseVerify, hideMinimapPresentation, resetMinimapState } from '../minimap/minimap-state-reset';
 import { syncHoyolabMapVisibility } from '../hoyolab/window/hoyolab-map-tracking';
 import { scheduleHoyolabMapTick } from '../hoyolab/window/hoyolab-manager-window';
 import { broadcast } from './broadcast';
@@ -39,7 +39,7 @@ function updateGamePanelRect(msg: DetectionMessage): boolean {
     width: S.lastCaptureRaster.width || Math.round(S.gameContent.width * S.gameScale.x),
     height: S.lastCaptureRaster.height || Math.round(S.gameContent.height * S.gameScale.y),
   };
-  const masks = msg.masked_regions ?? [];
+  const masks = msg.masked_regions;
   const biggest = findLargestMask(masks);
   const panel = S.mapOpen ? panelExclusionFromCapture(biggest, capture, S.gameScale) : null;
   const panelChanged = JSON.stringify(panel) !== JSON.stringify(S.gamePanelRect);
@@ -100,15 +100,11 @@ function activateMinimapAfterMapClosed(): void {
 }
 
 function clearLocationOnClosedOverlay(): void {
-  hideOverlay();
-  if (S.mapOpen) return;
+  if (S.mapOpen) { hideOverlay(); return; }
   S.mapLocated = false;
   S.latestLocation = null;
   S.lastFloor = null;
-  clearMinimapRoster();
-  clearOverlayInputTargets();
-  clearBroadcastMarkers();
-  broadcast('engine:location', { located: false, reason: S.minimapAnchor ? '미니맵 위치 대기' : '지도 닫힘 또는 앵커 없음' });
+  hideMinimapPresentation(S.minimapAnchor ? '미니맵 위치 대기' : '지도 닫힘 또는 앵커 없음', { clearInputTargets: true });
 }
 
 function updateDetectionMapState(msg: DetectionMessage): { wasOpen: boolean; resumed: boolean } | null {
@@ -120,7 +116,7 @@ function updateDetectionMapState(msg: DetectionMessage): { wasOpen: boolean; res
   // 최소화·창 소실로 캡처가 멈춘 동안 엔진이 보내는 닫힘/열림 검출은
   // 신뢰하지 않는다. 복귀 첫 검출에서 지도 상태를 다시 결정해야, 큰 지도
   // 화면이 살아 있는데 미니맵 마커로 바뀌는 현상을 막을 수 있다.
-  if (!S.gameWindowReady && S.gameWindowSuspended && S.mapOpen) return null;
+  if (!S.gameWindowReady && S.gameWindowSuspended) return null;
   S.mapOpen = S.startRequested && msg.map_open;
   syncHoyolabMapVisibility();
   scheduleHoyolabMapTick();
@@ -179,11 +175,7 @@ function handleMinimapCloseVerifyTimeout(): void {
   broadcastMinimapState();
   if (S.mapOpen) return;
   S.minimapLost = false;
-  hideOverlay();
-  clearMinimapRoster();
-  clearOverlayInputTargets();
-  clearBroadcastMarkers();
-  broadcast('engine:location', { located: false, reason: '지도 닫힘 위치 확인 실패 · 지도 재개방 필요' });
+  hideMinimapPresentation('지도 닫힘 위치 확인 실패 · 지도 재개방 필요', { clearInputTargets: true });
 }
 
 function updateGameWindowMinimized(msg: GameWindowMessage): void {
@@ -204,18 +196,6 @@ function updateGameWindowMinimized(msg: GameWindowMessage): void {
   }
 }
 
-function broadcastGameWindowState(msg: GameWindowMessage, geo: GameGeometry | null, ok: boolean): void {
-  broadcast('game_window', {
-    ok,
-    rect: geo?.rect ?? null,
-    reason: msg.reason,
-    minimized: msg.minimized,
-    visible: msg.visible,
-    active: msg.active,
-    title: msg.window_title,
-  });
-}
-
 function handleImplausibleGeometry(msg: GameWindowMessage, geo: GameGeometry | null): boolean {
   // 최소화 복귀 애니메이션 중에는 macOS가 실제 창 크기가 아닌 111×155 같은
   // 축소된 content rect를 보고한다. 이 프레임을 적용하면 gameScale이 16배로
@@ -232,7 +212,6 @@ function handleImplausibleGeometry(msg: GameWindowMessage, geo: GameGeometry | n
     S.restoreGeometryWaitLogged = true;
     log(S.db, 'info', 'capture', `게임 창 복귀 대기 · 일시적 창 크기 ${Math.round(geo.rect.width)}×${Math.round(geo.rect.height)} 무시`);
   }
-  broadcastGameWindowState(msg, geo, false);
   return true;
 }
 
@@ -341,7 +320,6 @@ function handleTemporaryGameWindowLoss(msg: GameWindowMessage, geo: GameGeometry
   S.gameWindowVisible = false;
   S.gameWindowActive = false;
   hideOverlay();
-  broadcastGameWindowState(msg, geo, false);
   return true;
 }
 
@@ -399,12 +377,10 @@ export function handleGameWindow(msg: GameWindowMessage): void {
     S.gameWindowSuspended = false;
     preserveAnchorWhileGameWindowHidden();
   }
-  broadcastGameWindowState(msg, geo, S.gameWindowReady);
   scheduleHoyolabMapTick();
 }
 
-/** 지도/미니맵 모드 전환 시 이전 모드의 히트 rect가 남지 않게 비운다. */
-
+/** 캡처 복귀 직후 첫 검출을 새 지도 세션으로 오인하지 않도록 유예 시간을 무장한다. */
 export function armMapResumeGrace(): void {
   S.mapResumeGraceUntil = Date.now() + S.MAP_RESUME_GRACE_MS;
   S.mapResumeMaskLogged = false;

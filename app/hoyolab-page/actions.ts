@@ -94,7 +94,6 @@ interface QueryOptions {
   mapId: number;
   bbox: QueryBBox | null;
   labelIds: number[] | null;
-  floorId: number | null;
   includeMarkers: boolean;
 }
 interface QueryMarkerRow {
@@ -119,12 +118,6 @@ function parseQueryLabelIds(value: unknown): number[] | null {
   return value.filter((id): id is number => Number.isSafeInteger(id) && Number(id) > 0);
 }
 
-function parsePositiveFloorId(value: unknown): number | null {
-  if (!Number.isSafeInteger(value)) return null;
-  if (Number(value) <= 0) return null;
-  return Number(value);
-}
-
 function parseQueryOptions(input: unknown): QueryOptions {
   const msg = isRecord(input) ? input : {};
   const mapId = Number(msg.mapId ?? 0);
@@ -133,7 +126,6 @@ function parseQueryOptions(input: unknown): QueryOptions {
     mapId,
     bbox: parseBbox(msg.bbox),
     labelIds: parseQueryLabelIds(msg.labelIds),
-    floorId: parsePositiveFloorId(msg.floorId),
     includeMarkers: msg.includeMarkers !== false,
   };
 }
@@ -162,7 +154,6 @@ function filterQueryPoints(
   for (const point of points) {
     if (!matchesQueryBbox(point, options.bbox)) continue;
     if (options.labelIds && !options.labelIds.includes(point.label_id)) continue;
-    if (options.floorId !== null && (point.point_group?.floor_id ?? null) !== options.floorId) continue;
     filtered.push(point);
   }
   if (filtered.length > MAX_MARKERS) return { markers: [], truncated: true };

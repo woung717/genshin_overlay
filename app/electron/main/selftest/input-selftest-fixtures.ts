@@ -7,6 +7,7 @@ import { handleLocation } from '../runtime/calibration/location-apply';
 import { readOverlayScript, pushInputCheck } from './input-selftest-support';
 import type { Probe } from '../../main-types';
 import { S } from '../../main-state';
+import { panelPreferences } from '../panel/panel-preferences';
 
 const ZOOM_POSES: Array<[number, number]> = [[.75, 1], [1, 4 / 3], [1.5, 36 / 25], [.75, 1]];
 
@@ -106,7 +107,7 @@ async function verifyZoomPoses(): Promise<void> {
   const originalPose = S.latestLocation;
   const zoomEvidence: ZoomPoseEvidence[] = [];
   if (originalPose) {
-    const manual = S.persist.getSetting<{ markerSize?: number }>('panel', { markerSize: 1 }).markerSize ?? 1;
+    const manual = panelPreferences().markerSize;
     try {
       for (const [factor, expectedScale] of ZOOM_POSES) {
         zoomEvidence.push(await verifyOneZoomPose(originalPose, factor, expectedScale, manual));

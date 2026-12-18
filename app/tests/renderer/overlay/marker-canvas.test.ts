@@ -88,10 +88,21 @@ describe('markerCanvasModel', () => {
   });
 
   it('normalizes detail responses, error text, hover anchors and tooltip data', () => {
-    const valid = sanitizeDetailResult({ ok: true, point_id: 1 });
-    expect(valid).toEqual({ ok: true, point_id: 1 });
+    const detail = {
+      ok: true, point_id: 1, label_id: 4, label_name: '신상', content: '설명',
+      image_url: null, fetched_at: 1234,
+    };
+    expect(sanitizeDetailResult(detail)).toEqual(detail);
     expect(sanitizeDetailResult(null)).toEqual({ ok: false, error: 'HoYoLAB 응답 형식 오류' });
     expect(sanitizeDetailResult({ ok: 'yes' })).toEqual({ ok: false, error: 'HoYoLAB 응답 형식 오류' });
+    expect(sanitizeDetailResult({ ok: true, point_id: 1 })).toEqual({ ok: false, error: 'HoYoLAB 응답 형식 오류' });
+    expect(sanitizeDetailResult({ ...detail, point_id: 0 })).toEqual({ ok: false, error: 'HoYoLAB 응답 형식 오류' });
+    expect(sanitizeDetailResult({ ...detail, label_id: '4' })).toEqual({ ok: false, error: 'HoYoLAB 응답 형식 오류' });
+    expect(sanitizeDetailResult({ ...detail, content: 5 })).toEqual({ ok: false, error: 'HoYoLAB 응답 형식 오류' });
+    expect(sanitizeDetailResult({ ...detail, image_url: 5 })).toEqual({ ok: false, error: 'HoYoLAB 응답 형식 오류' });
+    expect(sanitizeDetailResult({ ...detail, fetched_at: Number.NaN })).toEqual({ ok: false, error: 'HoYoLAB 응답 형식 오류' });
+    expect(sanitizeDetailResult({ ok: false })).toEqual({ ok: false, error: 'HoYoLAB 마커 상세를 읽지 못했습니다.' });
+    expect(sanitizeDetailResult({ ok: false, error: 'x'.repeat(400) }).error).toHaveLength(300);
     expect(detailErrorText({})).toBe('HoYoLAB 마커 상세를 읽지 못했습니다.');
     expect(detailErrorText({ error: 'x'.repeat(400) })).toHaveLength(300);
 

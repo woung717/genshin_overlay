@@ -65,19 +65,63 @@ function prepareUpdateChild(updatesDir: string, zipPath: string): { ok: false; e
   }
 }
 
-function waitForChildSpawn(child: ReturnType<typeof spawn>): Promise<Error | null> {
+function terminateUpdateChild(child: ReturnType<typeof spawn>): Promise<void> {
   return new Promise((resolve) => {
     let settled = false;
-    let timer: NodeJS.Timeout;
-    const finish = (result: Error | null): void => {
+    const done = (): void => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      resolve(result);
+      resolve();
     };
-    timer = setTimeout(() => finish(new Error('업데이트 적용 스크립트 실행 시간 초과')), UPDATE_CHILD_SPAWN_TIMEOUT_MS);
-    child.once('error', (error) => finish(error));
-    child.once('spawn', () => finish(null));
+    child.once('close', done);
+    child.once('exit', done);
+    child.once('error', done);
+    try {
+      if (!child.kill('SIGKILL')) done();
+    } catch {
+      done();
+    }
+  });
+}
+
+interface SpawnWaitState {
+  settled: boolean;
+  timedOut: boolean;
+  timer?: NodeJS.Timeout;
+  resolve: (result: Error | null) => void;
+}
+
+function finishSpawnWait(state: SpawnWaitState, result: Error | null): void {
+  if (state.settled || state.timedOut) return;
+  state.settled = true;
+  if (state.timer) clearTimeout(state.timer);
+  state.resolve(result);
+}
+
+function onSpawnError(state: SpawnWaitState, error: Error): void {
+  finishSpawnWait(state, error);
+}
+
+function onSpawnSuccess(state: SpawnWaitState): void {
+  finishSpawnWait(state, null);
+}
+
+async function onSpawnTimeout(state: SpawnWaitState, child: ReturnType<typeof spawn>): Promise<void> {
+  if (state.settled) return;
+  state.timedOut = true;
+  if (state.timer) clearTimeout(state.timer);
+  const error = new Error('업데이트 적용 스크립트 실행 시간 초과');
+  await terminateUpdateChild(child);
+  state.settled = true;
+  state.resolve(error);
+}
+
+function waitForChildSpawn(child: ReturnType<typeof spawn>): Promise<Error | null> {
+  return new Promise((resolve) => {
+    const state: SpawnWaitState = { settled: false, timedOut: false, resolve };
+    state.timer = setTimeout(onSpawnTimeout, UPDATE_CHILD_SPAWN_TIMEOUT_MS, state, child);
+    child.once('error', onSpawnError.bind(null, state));
+    child.once('spawn', onSpawnSuccess.bind(null, state));
   });
 }
 

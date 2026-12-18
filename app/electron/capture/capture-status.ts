@@ -1,9 +1,12 @@
 // Shared, image-free status model used by the main process and the settings UI.
+import type { EngineState } from '../data/protocol/protocol-game';
+export const CAPTURE_SELECTIONS = ['none', 'pending', 'confirmed', 'failed'] as const;
+export type CaptureSelection = typeof CAPTURE_SELECTIONS[number];
 export interface CaptureDiagnostics {
   revision?:number;
   selected: {pid:number;window_id?:string;title:string} | null;
-  selection: 'none'|'pending'|'confirmed'|'failed';
-  requested: boolean; engineReady:boolean; engineState:string; detail:string;
+  selection: CaptureSelection;
+  requested: boolean; engineReady:boolean; engineState:EngineState; detail:string;
   frames: number; lastFrameAt:number; width:number; height:number;
   window: {active?:boolean;visible:boolean;minimized:boolean;reason?:string|null} | null;
   mapOpen:boolean; located:boolean; mapId:number|null; floorId:number|null;

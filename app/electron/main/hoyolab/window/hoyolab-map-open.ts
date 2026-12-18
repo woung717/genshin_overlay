@@ -3,10 +3,11 @@ import { shouldCenterHoyolabMap, hoyolabMapTarget, findWholeMapArea, type Hoyola
 import type { FocusPoint } from '../../../hoyolab/browser-focus';
 import { log } from '../../../data/db';
 import { activeMarkerPose } from '../../minimap/minimap-pose-projection';
-import { ensureHoyolabPageBridge, hoyolabWebContents } from '../hoyolab-page-bridge';
+import { hoyolabPageBridge, hoyolabWebContents } from '../hoyolab-page-bridge';
 import { broadcastHoyolabMapState, hoyolabMapFollowGame } from './hoyolab-map-state';
 import { broadcast } from '../../overlay/broadcast';
 import type { HoyolabAreaResult, HoyolabCenterResult, HoyolabMapCenterResult } from '../../../main-types';
+import { logFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
 
 function missingHoyolabTargetResult(pose: ReturnType<typeof activeMarkerPose>, force: boolean): HoyolabMapCenterResult {
@@ -134,7 +135,7 @@ function logWholeAreaSetFailure(mapId: number, area: HoyolabArea, reason: string
 function logWholeAreaException(error: unknown): void {
   if (Date.now() - S.hoyolabMapAreaErrorAt <= 10_000) return;
   S.hoyolabMapAreaErrorAt = Date.now();
-  log(S.db, 'warn', 'hoyolab-map', `지역 전체 고정 실패: ${String(error).slice(0, 180)}`);
+  logFailure(S.db, 'warn', 'hoyolab-map', '지역 전체 고정 실패', error);
 }
 
 function applyWholeAreaResult(mapId: number, area: HoyolabArea, result: HoyolabAreaResult): void {
@@ -180,26 +181,9 @@ export async function syncHoyolabMapWholeArea(mapId: number): Promise<void> {
   }
 }
 
-/** 게임 UI(큰 지도/미니맵) 기준으로 지도 창의 화면 위치를 계산한다. */
+/** 지도 창이 조작 모드이거나 관리 창 모드로 열려 있는지 판정한다. */
 export function hoyolabWindowInteractive(): boolean {
   return S.hoyolabMapInteraction || S.hoyolabManagerMode;
-}
-
-interface HoyolabAreasPageResult {
-  ok?: unknown;
-  areas?: unknown;
-  current?: unknown;
-}
-
-function readPageAreaSelection(result: HoyolabAreasPageResult): HoyolabArea[] {
-  const current = result.current && typeof result.current === 'object'
-    ? result.current as Record<string, unknown>
-    : null;
-  const currentId = Number(current?.id);
-  const currentMapId = Number(current?.map_id);
-  S.hoyolabMapPageAreaId = Number.isSafeInteger(currentId) && currentId >= 0 ? currentId : null;
-  S.hoyolabMapPageAreaMapId = Number.isSafeInteger(currentMapId) && currentMapId > 0 ? currentMapId : null;
-  return parseHoyolabAreas(result.areas);
 }
 
 function rememberHoyolabAreaList(areas: HoyolabArea[], now: number): HoyolabArea[] | null {
@@ -210,14 +194,12 @@ function rememberHoyolabAreaList(areas: HoyolabArea[], now: number): HoyolabArea
   return areas;
 }
 
-async function fetchHoyolabAreasFromPage(wc: Electron.WebContents, now: number): Promise<HoyolabArea[] | null> {
-  if (!(await ensureHoyolabPageBridge())) return null;
-  const result = await wc.executeJavaScript(
-    `window.__genshinOverlayHoyolab.areas()`,
-    true,
-  ) as HoyolabAreasPageResult | null;
-  if (!result || result.ok !== true) return null;
-  return rememberHoyolabAreaList(readPageAreaSelection(result), now);
+async function fetchHoyolabAreasFromPage(now: number): Promise<HoyolabArea[] | null> {
+  const page = await hoyolabPageBridge.areas();
+  if (!page) return null;
+  S.hoyolabMapPageAreaId = page.currentId;
+  S.hoyolabMapPageAreaMapId = page.currentMapId;
+  return rememberHoyolabAreaList(page.areas, now);
 }
 
 function areaListCacheFresh(force: boolean, now: number): boolean {
@@ -234,15 +216,6 @@ function cachedHoyolabAreas(): HoyolabArea[] {
   return S.hoyolabMapAreas ?? [];
 }
 
-async function fetchHoyolabAreasSafely(wc: Electron.WebContents, now: number): Promise<HoyolabArea[] | null> {
-  try {
-    return await fetchHoyolabAreasFromPage(wc, now);
-  } catch {
-    S.hoyolabMapBridgeReady = false;
-    return null;
-  }
-}
-
 function markHoyolabAreaFetchFailed(now: number): HoyolabArea[] {
   S.hoyolabMapAreasRetryAt = now + S.HOYOLAB_AREA_RETRY_MS;
   return cachedHoyolabAreas();
@@ -255,67 +228,14 @@ export async function refreshHoyolabAreaList(force = false): Promise<HoyolabArea
   if (areaListRetryBackoff(force, now)) return cachedHoyolabAreas();
   const wc = hoyolabWebContents();
   if (!wc || wc.isLoading()) return cachedHoyolabAreas();
-  const fetchResult = await fetchHoyolabAreasSafely(wc, now);
+  const fetchResult = await fetchHoyolabAreasFromPage(now);
   return fetchResult ?? markHoyolabAreaFetchFailed(now);
 }
 
-interface HoyolabSetAreaPageResult {
-  ok?: unknown;
-  changed?: unknown;
-  paused?: unknown;
-  reason?: unknown;
-  area?: { id?: unknown; name?: unknown; map_id?: unknown };
+export function setHoyolabPageArea(areaId: number): Promise<HoyolabAreaResult> {
+  return hoyolabPageBridge.setArea(areaId);
 }
 
-function parseHoyolabSetAreaResult(result: HoyolabSetAreaPageResult | null): HoyolabAreaResult {
-  if (!result || typeof result !== 'object') return { ok: false, reason: 'bad-result' };
-  if (result.ok !== true) {
-    return { ok: false, reason: typeof result.reason === 'string' ? result.reason : 'page-rejected' };
-  }
-  return {
-    ok: true,
-    changed: result.changed === true,
-    paused: result.paused === true,
-    area: result.area,
-  };
-}
-
-export async function setHoyolabPageArea(areaId: number): Promise<HoyolabAreaResult> {
-  const wc = hoyolabWebContents();
-  if (!wc) return { ok: false, reason: 'window-closed' };
-  if (wc.isLoading()) return { ok: false, reason: 'loading' };
-  try {
-    if (!(await ensureHoyolabPageBridge())) return { ok: false, reason: 'loading' };
-    const result = await wc.executeJavaScript(
-      `window.__genshinOverlayHoyolab.setArea(${Math.round(areaId)})`,
-      true,
-    ) as HoyolabSetAreaPageResult | null;
-    return parseHoyolabSetAreaResult(result);
-  } catch (error) {
-    S.hoyolabMapBridgeReady = false;
-    return { ok: false, reason: String(error).slice(0, 180) };
-  }
-}
-
-export async function setHoyolabPageCenter(mapId: number, x: number, y: number): Promise<HoyolabCenterResult> {
-  const wc = hoyolabWebContents();
-  if (!wc) return { ok: false, reason: 'window-closed' };
-  if (wc.isLoading()) return { ok: false, reason: 'loading' };
-  try {
-    if (!(await ensureHoyolabPageBridge())) return { ok: false, reason: 'loading' };
-    const result = await wc.executeJavaScript(
-      `window.__genshinOverlayHoyolab.setCenter(${Math.round(mapId)}, ${Number(x)}, ${Number(y)})`,
-      true,
-    ) as { ok?: unknown; via?: unknown; paused?: unknown; reason?: unknown } | null;
-    if (!result || typeof result !== 'object') return { ok: false, reason: 'bad-result' };
-    if (result.ok !== true) return { ok: false, reason: typeof result.reason === 'string' ? result.reason : 'page-rejected' };
-    return {
-      ok: true,
-      via: result.via === 'router' ? 'router' : 'map',
-      paused: result.paused === true,
-    };
-  } catch (error) {
-    S.hoyolabMapBridgeReady = false;
-    return { ok: false, reason: String(error).slice(0, 180) };
-  }
+export function setHoyolabPageCenter(mapId: number, x: number, y: number): Promise<HoyolabCenterResult> {
+  return hoyolabPageBridge.setCenter(mapId, x, y);
 }

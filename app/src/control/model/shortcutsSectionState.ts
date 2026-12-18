@@ -1,22 +1,6 @@
-// 단축키 섹션의 입력 상태·저장된 단축키·리듀서.
+// 단축키 섹션의 UI 상태·리듀서. 입력 페이로드 파싱은 shortcutsInputParsing이 담당한다.
 import { DEFAULT_CLICK_CHORD, parseClickChord } from '../../../electron/input/click-chord';
-
-export interface InputStatus {
-  clickChord?: string;
-  clickChordMask?: number;
-  healthy?: boolean;
-  receiving?: boolean;
-  state?: number;
-  clickMode?: boolean;
-  mode?: 'map' | 'minimap';
-  protection?: { ok?: boolean; error?: string };
-  elevation?: { self?: boolean; game?: boolean | null } | null;
-}
-
-export interface InputStateResponse {
-  shortcuts?: { toggle: string; quit: string };
-  input?: InputStatus;
-}
+import type { InputStatus } from './shortcutsInputParsing';
 
 export interface SavedShortcuts {
   toggle: string;
@@ -83,16 +67,4 @@ export function shortcutsReducer(state: ShortcutsUiState, action: ShortcutsActio
     default:
       return state;
   }
-}
-
-export function resolveInitialShortcut(s: InputStateResponse | null): {
-  input: InputStatus | null;
-  shortcut: { toggle: string; quit: string; chord: string } | null;
-} {
-  const sc = s && s.shortcuts ? s.shortcuts : null;
-  const input = s && s.input ? s.input : null;
-  let chord = 'Shift';
-  if (input && typeof input.clickChord === 'string') chord = input.clickChord;
-  if (!sc || !sc.toggle) return { input, shortcut: null };
-  return { input, shortcut: { toggle: sc.toggle, quit: sc.quit || '', chord } };
 }

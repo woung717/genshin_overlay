@@ -140,4 +140,16 @@ describe('useUpdateSection', () => {
       message: '릴리즈 페이지를 열지 못했어요: closed',
     });
   });
+
+  it('surfaces status polling failures and stops the timer', async () => {
+    const api = useUpdateSection();
+    h.invoke.mockResolvedValueOnce({ ok: true });
+    h.invoke.mockRejectedValueOnce(new Error('status down'));
+    await api.startDownload();
+    await flush();
+    expect(h.state).toMatchObject({
+      failed: true,
+      message: '업데이트 상태를 확인하지 못했습니다: Error: status down',
+    });
+  });
 });

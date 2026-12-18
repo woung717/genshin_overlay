@@ -20,6 +20,7 @@ export const HOYOLAB_MAP_DEFAULT_OPACITY = 0.8;
 export const HOYOLAB_MAP_MIN_OPACITY = 0.3;
 export const HOYOLAB_MAP_MAX_OPACITY = 1;
 
-/** 미니맵 이동 벡터에서 캐릭터 방향(위쪽=0°, 시계 방향)을 계산한다. */
+/** 미니맵 방향을 갱신할 최소 이동량(정규화 벡터 크기). */
 export const MINIMAP_HEADING_MIN_MOVE = 0.08;
+/** 이전 방향 벡터에 새 방향을 섞는 비율. */
 export const MINIMAP_HEADING_BLEND = 0.35;

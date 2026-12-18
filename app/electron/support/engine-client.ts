@@ -119,7 +119,8 @@ export class EngineClient {
   }
 
   configure(config: ConfigureCommand['config']): void {
-    this.command({ v: PROTOCOL_VERSION, type: 'app.configure', config } as ConfigureCommand);
+    const command: ConfigureCommand = { v: PROTOCOL_VERSION, type: 'app.configure', config };
+    this.command(command);
   }
 
   setSource(source: 'window' | 'fixture', window_title_hint?: string, fixture_key?: string): void {

@@ -135,4 +135,64 @@ describe('useShortcutsSection', () => {
     await api.toggleClickMode();
     expect(h.state).toMatchObject({ failed: false, message: ko.settings.clickModeOn });
   });
+
+  it('surfaces initial and polling load failures without noisy repeats', async () => {
+    vi.useFakeTimers();
+    h.invoke.mockRejectedValueOnce(new Error('offline'));
+    const api = useShortcutsSection();
+    const cleanup = h.effects[0]();
+    await flush();
+    expect(h.state).toMatchObject({
+      failed: true,
+      message: '단축키 설정을 불러오지 못했습니다: Error: offline',
+    });
+
+    h.invoke.mockRejectedValue(new Error('poll down'));
+    vi.advanceTimersByTime(INPUT_STATUS_POLL_MS);
+    await flush();
+    expect(h.state).toMatchObject({
+      failed: true,
+      message: '입력 상태를 갱신하지 못했습니다: Error: poll down',
+    });
+    vi.advanceTimersByTime(INPUT_STATUS_POLL_MS);
+    await flush();
+    expect(h.actions.filter((action) => action.type === 'failed')).toHaveLength(2);
+    expect(typeof api.ui.failed).toBe('boolean');
+    cleanup?.();
+  });
+
+  it('converts rejected shortcut apply and click-mode invokes into failure status', async () => {
+    const api = useShortcutsSection();
+    const mask = (h.state as { mask: number }).mask;
+    h.invoke.mockRejectedValueOnce(new Error('apply down'));
+    await api.apply('Ctrl+O', 'Ctrl+Q', mask);
+    expect(h.state).toMatchObject({ failed: true, message: '단축키 적용 실패: Error: apply down' });
+
+    h.invoke.mockRejectedValueOnce(new Error('mode down'));
+    await api.toggleClickMode();
+    expect(h.state).toMatchObject({ failed: true, message: '클릭 모드 전환 실패: Error: mode down' });
+  });
+});
+
+describe('useShortcutsSection failure envelopes', () => {
+  it('surfaces resolved state:get failure envelopes for initial load and polling', async () => {
+    vi.useFakeTimers();
+    h.invoke.mockResolvedValueOnce({ ok: false, error: 'state denied' });
+    const api = useShortcutsSection();
+    const cleanup = h.effects[0]();
+    await flush();
+    expect(h.state).toMatchObject({
+      failed: true,
+      message: '단축키 설정을 불러오지 못했습니다: state denied',
+    });
+    h.invoke.mockResolvedValueOnce({ error: 'poll denied' });
+    vi.advanceTimersByTime(INPUT_STATUS_POLL_MS);
+    await flush();
+    expect(h.state).toMatchObject({
+      failed: true,
+      message: '입력 상태를 갱신하지 못했습니다: poll denied',
+    });
+    expect(typeof api.ui.failed).toBe('boolean');
+    cleanup?.();
+  });
 });

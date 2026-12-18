@@ -130,11 +130,8 @@ describe('loadAssetsIntoDb', () => {
 
     expect(log).toHaveBeenCalledWith(S.db, 'info', 'assets', expect.stringContaining('맵 2 마커 2개'));
     expect(log).toHaveBeenCalledWith(S.db, 'info', 'assets', expect.stringContaining('맵 7 마커 0개'));
-    expect(log).toHaveBeenCalledWith(S.db, 'warn', 'assets', expect.stringContaining('맵 9 마커 로딩 실패'));
-    expect(log).toHaveBeenCalledWith(S.db, 'warn', 'assets', expect.stringContaining('맵 34 마커 로딩 실패'));
-    expect(log).toHaveBeenCalledWith(
-      S.db, 'warn', 'assets', expect.stringContaining('번들 에셋 파싱 실패'),
-    );
+    expect(log).toHaveBeenCalledWith(S.db, 'warn', 'assets', '맵 9 마커 로딩 실패', expect.stringContaining('번들 에셋 파싱 실패'));
+    expect(log).toHaveBeenCalledWith(S.db, 'warn', 'assets', '맵 34 마커 로딩 실패', expect.stringContaining('번들 에셋 파싱 실패'));
   });
 
   it('rolls back a failed write and continues loading the remaining maps', () => {
@@ -151,7 +148,7 @@ describe('loadAssetsIntoDb', () => {
       'BEGIN', 'ROLLBACK', 'BEGIN', 'COMMIT',
     ]);
     expect(log).toHaveBeenCalledWith(
-      S.db, 'warn', 'assets', expect.stringContaining('upsert failed'),
+      S.db, 'warn', 'assets', '맵 2 마커 로딩 실패', expect.stringContaining('upsert failed'),
     );
     // 실패한 map 2의 라벨은 저장되지 않았고, 이어지는 map 7은 정상 처리되었다.
     expect(upsertLabelMeta).toHaveBeenCalledTimes(1);
@@ -160,5 +157,49 @@ describe('loadAssetsIntoDb', () => {
     ]);
     // map2 성공 + map7 성공 정보 로그 + 실패/미존재 경고 로그.
     expect(log).toHaveBeenCalledWith(S.db, 'info', 'assets', expect.stringContaining('맵 7 마커 0개'));
+  });
+});
+
+describe('loadAssetsIntoDb malformed fixtures', () => {
+  it('rejects malformed top-level, point, and label shapes without writing partial data', () => {
+    const appRoot = writeBundledFixtures();
+    const assetsDir = path.join(appRoot, 'assets');
+    writeFileSync(path.join(assetsDir, 'points_map2.json'), JSON.stringify([]));
+    writeFileSync(path.join(assetsDir, 'points_map7.json'), JSON.stringify({ points: [] }));
+    writeFileSync(path.join(assetsDir, 'label_tree_map7.json'), JSON.stringify({
+      labels: { '5': { id: 5, name: 123, parent: 0 } },
+    }));
+    writeFileSync(path.join(assetsDir, 'points_map9.json'), JSON.stringify({
+      points: [{ id: 101, label_id: 13, x_pos: 'bad', y_pos: 100, area_id: 7 }],
+    }));
+    const { exec, upsertMarkers, upsertLabelMeta } = installFakes(appRoot);
+
+    loadAssetsIntoDb();
+
+    expect(exec).not.toHaveBeenCalled();
+    expect(upsertMarkers).not.toHaveBeenCalled();
+    expect(upsertLabelMeta).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(S.db, 'warn', 'assets', '맵 2 마커 로딩 실패', expect.stringContaining('최상위 객체 아님'));
+    expect(log).toHaveBeenCalledWith(S.db, 'warn', 'assets', '맵 7 마커 로딩 실패', expect.stringContaining('label 5 name 오류'));
+    expect(log).toHaveBeenCalledWith(S.db, 'warn', 'assets', '맵 9 마커 로딩 실패', expect.stringContaining('point 0 좌표 오류'));
+  });
+
+  it('reports malformed JSON through the existing bundled parse error path without writing', () => {
+    const appRoot = writeBundledFixtures();
+    const assetsDir = path.join(appRoot, 'assets');
+    writeFileSync(path.join(assetsDir, 'points_map2.json'), '{not-json');
+    const { exec, upsertMarkers, upsertLabelMeta } = installFakes(appRoot);
+
+    loadAssetsIntoDb();
+
+    expect(exec.mock.calls.map(([sql]) => sql)).toEqual(['BEGIN', 'COMMIT']);
+    expect(upsertMarkers).toHaveBeenCalledTimes(1);
+    expect(upsertMarkers).toHaveBeenCalledWith([]);
+    expect(log).toHaveBeenCalledWith(
+      S.db, 'warn', 'assets', '맵 2 마커 로딩 실패',
+      expect.stringContaining('번들 에셋 파싱 실패'),
+    );
+    expect(log).toHaveBeenCalledWith(S.db, 'info', 'assets', '맵 7 마커 0개 캐싱 완료');
+    expect(upsertLabelMeta).toHaveBeenCalledTimes(1);
   });
 });

@@ -14,6 +14,7 @@ import { clearMinimapRoster, invalidateMarkerDataCaches, pushMarkers, resetMarke
 import { commitMinimapAnchor } from './minimap-anchor-state';
 import { notifyEngineMinimapAnchor } from './engine-anchor-sync';
 import type { MinimapSettingsState } from '../../main-types';
+import { positiveInt } from '../../data/number-guards';
 import { S } from '../../main-state';
 
 interface AutoCalibrationInput {
@@ -26,7 +27,7 @@ interface AutoCalibrationInput {
   track: MinimapTrack;
 }
 
-function buildMinimapAutoStatus(
+export function buildMinimapAutoStatus(
   state: NonNullable<typeof S.minimapAutoStatus>['state'],
   scale: number | null,
   metrics: { inliers?: unknown; score?: unknown },
@@ -59,7 +60,7 @@ function parseCalibrationCoreFields(cal: NonNullable<MinimapMessage['calibration
   const scale = Number(cal.scale);
   const ax = Number(cal.anchor_x);
   const ay = Number(cal.anchor_y);
-  if (!Number.isSafeInteger(mapId) || !mapId) return null;
+  if (!positiveInt(mapId)) return null;
   if (!Number.isFinite(scale) || scale < .1 || scale > 8) return null;
   if (!Number.isFinite(ax) || !Number.isFinite(ay)) return null;
   return { mapId, scale, ax, ay };
@@ -76,7 +77,7 @@ function parseAutoCalibrationInput(cal: NonNullable<MinimapMessage['calibration'
   // 현재 캡처 폭 기준 배율을 1920px 기준으로 정규화해 저장한다.
   const storedScale = minimapScaleToReference(core.scale, minimapCaptureWidth());
   if (storedScale === null) return null;
-  const calFloor = Number.isSafeInteger(cal.floor_id) && Number(cal.floor_id) > 0 ? Number(cal.floor_id) : null;
+  const calFloor = positiveInt(cal.floor_id) ? cal.floor_id : null;
   if (!calibrationAnchorMatches(core.mapId, calFloor)) return null;
   const track = S.minimapTrack ?? { dx: Number(cal.dx) || 0, dy: Number(cal.dy) || 0 };
   return { ...core, calFloor, storedScale, track };
@@ -321,6 +322,8 @@ function resyncAccepted(resync: MinimapResyncMessage, msg: MinimapMessage, ancho
  * 추적값을 함께 교체해야 이후 이동량이 중복 반영되지 않는다.
  */
 export function applyMinimapResync(resync: MinimapResyncMessage, msg: MinimapMessage): boolean {
+  // 자동 보정/동적 보정과 동일하게 자동 조정(auto)만 게이트한다. enabled는 표시/입력 활성화 담당.
+  if (!minimapSettings().auto) return false;
   const anchor = S.minimapAnchor;
   if (!anchor) return false;
   if (!resyncAccepted(resync, msg, anchor)) return false;
@@ -338,7 +341,7 @@ export function applyMinimapResync(resync: MinimapResyncMessage, msg: MinimapMes
   return true;
 }
 
-function shouldUpdateMinimapHeading(previous: MinimapTrack | null, msg: MinimapMessage, sessionChanged: boolean, wasVisible: boolean): boolean {
+function shouldUpdateMinimapHeading(previous: MinimapTrack | null, msg: MinimapMessage, sessionChanged: boolean, wasVisible: boolean): previous is MinimapTrack {
   if (!previous || sessionChanged || !wasVisible || !msg.visible || msg.lost) return false;
   // 보정 패킷은 dx/dy 기준을 0으로 재설정하므로 방향 계산에서 제외한다.
   return !(msg.calibration || msg.correction || msg.close_verify || msg.resync);
@@ -346,7 +349,7 @@ function shouldUpdateMinimapHeading(previous: MinimapTrack | null, msg: MinimapM
 
 /** 미니맵 지형 이동 증분으로 캐릭터 방향 화살표를 갱신한다. 정지 중에는 마지막 방향 유지. */
 export function updateMinimapHeading(previous: MinimapTrack | null, msg: MinimapMessage, sessionChanged: boolean, wasVisible: boolean): void {
-  if (!shouldUpdateMinimapHeading(previous, msg, sessionChanged, wasVisible) || !previous) return;
+  if (!shouldUpdateMinimapHeading(previous, msg, sessionChanged, wasVisible)) return;
   const next = nextMinimapHeading(
     S.minimapHeadingVector,
     msg.dx - previous.dx,

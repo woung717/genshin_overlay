@@ -22,8 +22,9 @@ async function pollUpdateStatus(dispatch: Dispatch<UpdateAction>, pollRef: PollR
     const s = await bridge.invoke<UpdateStatusView>('update:status');
     dispatch({ type: 'status', status: s });
     if (s.phase !== 'downloading') stopPollTimer(pollRef);
-  } catch {
+  } catch (error) {
     stopPollTimer(pollRef);
+    dispatch({ type: 'message', failed: true, message: '업데이트 상태를 확인하지 못했습니다: ' + String(error) });
   }
 }
 

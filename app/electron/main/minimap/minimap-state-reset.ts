@@ -1,10 +1,11 @@
 // 미니맵 추적 상태 초기화/검증 대기 정리.
-import { clearMinimapRoster } from './minimap-roster-push';
+import { clearBroadcastMarkers, clearMinimapRoster } from './minimap-roster-push';
 import { clearMinimapAnchor } from './minimap-anchor-state';
 import { notifyEngineMinimapAnchor } from './engine-anchor-sync';
 import { broadcast } from '../overlay/broadcast';
 import { broadcastMinimapState, logMinimapDiagnostic } from './minimap-state-payload';
 import { hideOverlay } from '../overlay/overlay-visibility';
+import { clearOverlayInputTargets } from '../overlay/overlay-input-targets';
 import { S } from '../../main-state';
 
 export function resetMinimapState(): void {
@@ -31,15 +32,20 @@ export function resetMinimapState(): void {
   S.minimapMarkerCount = 0;
   clearMinimapRoster();
   if (!S.mapOpen) {
-    S.currentMarkers = [];
-    S.rosterSignature = '';
-    broadcast('markers:set', []);
-    broadcast('engine:location', { located: false, reason: '미니맵 기준 초기화' });
-    hideOverlay();
+    hideMinimapPresentation('미니맵 기준 초기화', { clearInputTargets: false });
   }
   notifyEngineMinimapAnchor(null, true);
   broadcastMinimapState();
   logMinimapDiagnostic('reset');
+}
+
+/** 미니맵/오버레이를 숨기고 마커 표시를 비운 뒤 위치 무효를 방송한다. */
+export function hideMinimapPresentation(reason: string, options: { clearInputTargets?: boolean } = {}): void {
+  hideOverlay();
+  clearMinimapRoster();
+  if (options.clearInputTargets !== false) clearOverlayInputTargets();
+  clearBroadcastMarkers();
+  broadcast('engine:location', { located: false, reason });
 }
 
 /** 지도 닫힘 지형 확인 대기 상태와 그 기준 앵커를 버린다. */

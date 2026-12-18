@@ -1,8 +1,10 @@
 // main에서 오는 미니맵 상태 payload를 렌더러 store용으로 안전하게 정규화한다.
-import type { MinimapState } from '../../store';
+import { MINIMAP_AUTO_STATES, type MinimapAutoState } from '../../../electron/main-types';
+import { MINIMAP_ANCHOR_SOURCES } from '../../../electron/map/minimap/types';
+import type { MinimapAnchorSource, MinimapState } from '../../store';
 import {
   finiteOr, finiteOrNull, isFiniteNumberValue, nonNegativeRoundedOr,
-  objectOrEmpty, positiveFiniteOr,
+  positiveFiniteOr, recordOrEmpty,
   safePositiveIntOrNull, stringOrNull,
 } from './sanitizeShared';
 
@@ -14,15 +16,16 @@ function sanitizeMinimapCircle(c: unknown): { x: number; y: number; radius: numb
   return { x: raw.x, y: raw.y, radius: raw.radius };
 }
 
-const CALIBRATION_STATES = ['idle', 'applied', 'failed', 'manual', 'off'];
+const CALIBRATION_STATE_SET: ReadonlySet<string> = new Set(MINIMAP_AUTO_STATES);
 
-function calibrationStateOf(rawCal: unknown): NonNullable<MinimapState['calibration']>['state'] {
+function isCalibrationState(value: unknown): value is MinimapAutoState {
+  return typeof value === 'string' && CALIBRATION_STATE_SET.has(value);
+}
+
+function calibrationStateOf(rawCal: unknown): MinimapAutoState {
   if (!rawCal || typeof rawCal !== 'object') return 'idle';
   const state = (rawCal as Record<string, unknown>).state;
-  if (typeof state === 'string' && CALIBRATION_STATES.includes(state)) {
-    return state as NonNullable<MinimapState['calibration']>['state'];
-  }
-  return 'idle';
+  return isCalibrationState(state) ? state : 'idle';
 }
 
 function sanitizeMinimapCalibration(rawCal: unknown): NonNullable<MinimapState['calibration']> {
@@ -54,11 +57,14 @@ function sanitizeMinimapPlaceCache(rawPlace: unknown): MinimapState['place_cache
   };
 }
 
-const ANCHOR_SOURCES = ['player', 'center', 'manual', 'auto', 'place'];
+const ANCHOR_SOURCE_SET: ReadonlySet<string> = new Set(MINIMAP_ANCHOR_SOURCES);
 
-function sanitizeAnchorSource(value: unknown): MinimapState['anchor_source'] {
-  if (typeof value === 'string' && ANCHOR_SOURCES.includes(value)) return value as MinimapState['anchor_source'];
-  return null;
+function isAnchorSource(value: unknown): value is MinimapAnchorSource {
+  return typeof value === 'string' && ANCHOR_SOURCE_SET.has(value);
+}
+
+function sanitizeAnchorSource(value: unknown): MinimapAnchorSource | null {
+  return isAnchorSource(value) ? value : null;
 }
 
 function sanitizeScaleByMap(value: unknown): Record<string, number> {
@@ -76,7 +82,7 @@ function sanitizeCapturedAt(value: unknown): number | undefined {
 }
 
 export function sanitizeMinimap(v: unknown): MinimapState {
-  const m = objectOrEmpty<MinimapState>(v);
+  const m = recordOrEmpty(v);
   return {
     enabled: m.enabled !== false,
     auto: m.auto !== false,

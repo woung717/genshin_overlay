@@ -1,6 +1,6 @@
 // 미니맵 저장 배율 정규화/검증 순수 함수.
 import { isFiniteNumber } from '../../data/number-guards';
-import type { MinimapCircle, MinimapTrack } from './types';
+import type { MinimapAnchorSource, MinimapCircle, MinimapTrack } from './types';
 
 /**
  * 저장 배율의 기준 캡처 폭. atlas px / 캡처 px는 캡처 해상도에 반비례하므로
@@ -76,7 +76,7 @@ export function minimapStoredScale(
  * 쓰면 잘못된 atlas 위치를 캐시에 남길 수 있다.
  */
 export function minimapScaleVerified(
-  source: 'player' | 'center' | 'manual' | 'auto' | 'place' | null | undefined,
+  source: MinimapAnchorSource | undefined,
   scaleByMap: Readonly<Record<string, number>>,
   mapId: number | null | undefined,
   floor: number | null | undefined,

@@ -1,11 +1,21 @@
 // 버전 있는 엔진 메시지 스키마와 런타임 검증.
 import { PROTOCOL_VERSION, ENGINE_MESSAGE_TYPES, ENGINE_COMMAND_TYPES, MAP_ICON_KINDS, MAP_ICON_MAX_PER_FRAME, MAP_ICON_MAX_PER_KIND } from './protocol-constants';
-import type { EngineMessage } from './protocol-game';
+import { ENGINE_STATES, ERROR_SCOPES, COORDINATE_SPACES, RECT_KINDS, type EngineMessage } from './protocol-game';
 import type { EngineCommand } from './protocol-commands';
-import type { RectF } from './protocol-messages';
-import { isFiniteNumber } from '../number-guards';
+import {
+  DETECTION_METHODS,
+  LOCATION_MODES,
+  PLAYER_STYLES,
+  MINIMAP_CORRECTION_METHODS,
+  MINIMAP_CLOSE_VERIFICATION_METHODS,
+  MINIMAP_PLACE_METHODS,
+  type RectF,
+} from './protocol-messages';
+import { isFiniteNumber, isNullablePositiveInt, isOptionalNullablePositiveInt, isRecord, nonNegativeInt, positiveInt } from '../number-guards';
 
 export { PROTOCOL_VERSION, ENGINE_MESSAGE_TYPES, ENGINE_COMMAND_TYPES };
+export { DETECTION_METHODS, LOCATION_MODES, PLAYER_STYLES, MINIMAP_CORRECTION_METHODS, MINIMAP_CLOSE_VERIFICATION_METHODS, MINIMAP_PLACE_METHODS } from './protocol-messages';
+export { ENGINE_STATES, ERROR_SCOPES, COORDINATE_SPACES, RECT_KINDS } from './protocol-game';
 export type {
   EngineHello,
   RectF,
@@ -28,6 +38,7 @@ export type {
   GameWindowMessage,
   EngineMessage,
   GameWindowsMessage,
+  EngineState,
 } from './protocol-game';
 export type {
   ConfigureCommand,
@@ -53,25 +64,21 @@ export function isEngineMessage(x: unknown): x is EngineMessage {
 const MAX_PREVIEW_IMAGE_CHARS = 270_000;
 const MAX_GAME_WINDOWS = 1_000;
 const msgTypeSet = new Set<string>(ENGINE_MESSAGE_TYPES);
-const cmdTypeSet = new Set<string>(ENGINE_COMMAND_TYPES);
 
 function engineMessageTypesIncludes(t: unknown): t is EngineMessage['type'] {
   return typeof t === 'string' && msgTypeSet.has(t);
 }
 
-const positiveInt = (x: unknown): x is number => Number.isSafeInteger(x) && Number(x) > 0;
-const nonNegativeInt = (x: unknown): x is number => Number.isSafeInteger(x) && Number(x) >= 0;
-const nullableId = (x: unknown): boolean => x === null || positiveInt(x);
-const optionalPositiveId = (x: unknown): boolean => x === undefined || x === null || positiveInt(x);
-
-
-const STATUS_STATES = new Set(['starting', 'idle', 'capturing', 'primary_ok', 'tracking', 'map_open_no_position', 'failed']);
-const ERROR_SCOPES = new Set(['capture', 'detect', 'match', 'config', 'protocol', 'window']);
-const DETECTION_METHODS = new Set(['template_close', 'template_anchors']);
-const COORDINATE_SPACES = new Set(['dip', 'physical']);
-const RECT_KINDS = new Set(['client', 'window', 'cropped']);
-
-const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const STATUS_STATES = new Set<string>(ENGINE_STATES);
+const ERROR_SCOPE_SET = new Set<string>(ERROR_SCOPES);
+const DETECTION_METHOD_SET = new Set<string>(DETECTION_METHODS);
+const LOCATION_MODE_SET = new Set<string>(LOCATION_MODES);
+const PLAYER_STYLE_SET = new Set<string>(PLAYER_STYLES);
+const CORRECTION_METHOD_SET = new Set<string>(MINIMAP_CORRECTION_METHODS);
+const CLOSE_VERIFICATION_METHOD_SET = new Set<string>(MINIMAP_CLOSE_VERIFICATION_METHODS);
+const PLACE_METHOD_SET = new Set<string>(MINIMAP_PLACE_METHODS);
+const COORDINATE_SPACE_SET = new Set<string>(COORDINATE_SPACES);
+const RECT_KIND_SET = new Set<string>(RECT_KINDS);
 
 export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMessage } | { ok: false; reason: string } {
   const fail = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
@@ -85,9 +92,17 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
     return ['x', 'y', 'width', 'height'].every((k) => isFiniteNumber(r[k]))
       && Number(r.width) >= 0 && Number(r.height) >= 0;
   };
-  const optionalFinite = (value: unknown): boolean => value === undefined || isFiniteNumber(value);
-  const optionalStringOrNull = (value: unknown): boolean => value === undefined || value === null || typeof value === 'string';
-  const optionalBoolean = (value: unknown): boolean => value === undefined || typeof value === 'boolean';
+  function optionalFinite(value: unknown): boolean {
+    return value === undefined || isFiniteNumber(value);
+  }
+
+  function optionalStringOrNull(value: unknown): boolean {
+    return value === undefined || value === null || typeof value === 'string';
+  }
+
+  function optionalBoolean(value: unknown): boolean {
+    return value === undefined || typeof value === 'boolean';
+  }
   switch (m.type) {
     case 'engine.location': {
       if (m.captured_at !== undefined && (!isFiniteNumber(m.captured_at) || Number(m.captured_at) <= 0)) return fail('invalid capture timestamp');
@@ -99,10 +114,10 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
       }
       if (!Array.isArray(m.affine) || m.affine.length !== 6 || !m.affine.every(isFiniteNumber)) return fail('location.affine must be 6 finite numbers');
       if (!isFiniteNumber(m.zoom) || m.zoom <= 0 || !nonNegativeInt(m.inliers)) return fail('location metrics invalid');
-      if (!isFiniteNumber(m.score) || m.score < 0 || m.score > 1 || !nullableId(m.floor_id) || !nullableId(m.map_id) || typeof m.seeded !== 'boolean') return fail('location scope invalid');
+      if (!isFiniteNumber(m.score) || m.score < 0 || m.score > 1 || !isNullablePositiveInt(m.floor_id) || !isNullablePositiveInt(m.map_id) || typeof m.seeded !== 'boolean') return fail('location scope invalid');
       if (m.layer_known !== undefined && typeof m.layer_known !== 'boolean') return fail('layer_known invalid');
       if (m.generation !== undefined && !nonNegativeInt(m.generation)) return fail('location generation invalid');
-      if (m.mode !== undefined && m.mode !== 'sift' && m.mode !== 'flow') return fail('location mode invalid');
+      if (m.mode !== undefined && !LOCATION_MODE_SET.has(String(m.mode))) return fail('location mode invalid');
       if (!optionalStringOrNull(m.flow_failure) || !optionalStringOrNull(m.anchor_failure)) return fail('location failure fields invalid');
       if (m.reason !== undefined && typeof m.reason !== 'string') return fail('location reason invalid');
       if (m.player !== undefined) {
@@ -110,14 +125,14 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
         const p = m.player;
         if (!isFiniteNumber(p.x) || !isFiniteNumber(p.y) || !isFiniteNumber(p.radius) || Number(p.radius) <= 0 || !isFiniteNumber(p.score)) return fail('location.player invalid');
         if (!optionalFinite(p.cyan) || !optionalFinite(p.dark) || !optionalFinite(p.gold)) return fail('location.player metrics invalid');
-        if (p.style !== undefined && p.style !== 'disk' && p.style !== 'glow') return fail('location.player style invalid');
+        if (p.style !== undefined && !PLAYER_STYLE_SET.has(String(p.style))) return fail('location.player style invalid');
       }
       if (m.icons !== undefined) {
         if (!Array.isArray(m.icons) || m.icons.length > MAP_ICON_MAX_PER_FRAME) return fail('location.icons invalid');
         const perKind = new Map<string, number>();
         for (const icon of m.icons) {
           if (!isRecord(icon)) return fail('location.icons invalid');
-          if (typeof icon.kind !== 'string' || !MAP_ICON_KINDS.has(icon.kind as never)) return fail('location.icons kind invalid');
+          if (typeof icon.kind !== 'string' || !MAP_ICON_KINDS.has(icon.kind)) return fail('location.icons kind invalid');
           if (!isFiniteNumber(icon.x) || Number(icon.x) < 0 || !isFiniteNumber(icon.y) || Number(icon.y) < 0) return fail('location.icons position invalid');
           if (!isFiniteNumber(icon.confidence) || Number(icon.confidence) < 0 || Number(icon.confidence) > 1) return fail('location.icons confidence invalid');
           const count = (perKind.get(icon.kind) ?? 0) + 1;
@@ -128,7 +143,7 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
       break;
     }
     case 'engine.detection':
-      if (typeof m.map_open !== 'boolean' || !DETECTION_METHODS.has(String(m.method))
+      if (typeof m.map_open !== 'boolean' || !DETECTION_METHOD_SET.has(String(m.method))
         || !isFiniteNumber(m.score) || m.score < 0 || m.score > 1
         || !nonNegativeInt(m.open_frames) || !nonNegativeInt(m.close_frames)
         || !Array.isArray(m.masked_regions) || !m.masked_regions.every(rect)
@@ -152,7 +167,7 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
           if (!isFiniteNumber(cal.scale) || Number(cal.scale) <= 0 || !isFiniteNumber(cal.anchor_x) || !isFiniteNumber(cal.anchor_y)) return fail('minimap calibration pose invalid');
           if (!nonNegativeInt(cal.inliers) || !isFiniteNumber(cal.score) || !isFiniteNumber(cal.rotation)) return fail('minimap calibration metrics invalid');
           if (!positiveInt(cal.map_id)) return fail('minimap calibration scope invalid');
-          if (!nullableId(cal.floor_id)) return fail('minimap calibration floor invalid');
+          if (!isNullablePositiveInt(cal.floor_id)) return fail('minimap calibration floor invalid');
           if (!isFiniteNumber(cal.dx) || !isFiniteNumber(cal.dy)) return fail('minimap calibration track invalid');
         } else if (typeof cal.reason !== 'string') return fail('minimap calibration reason invalid');
       }
@@ -160,14 +175,14 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
         const corr = m.correction;
         if (!isRecord(corr)) return fail('minimap correction invalid');
         if (!positiveInt(corr.id)) return fail('minimap correction id invalid');
-        if (corr.method !== 'sift' && corr.method !== 'orb') return fail('minimap correction method invalid');
+        if (!CORRECTION_METHOD_SET.has(String(corr.method))) return fail('minimap correction method invalid');
         if (!isFiniteNumber(corr.scale_factor) || Number(corr.scale_factor) < .25 || Number(corr.scale_factor) > 4) return fail('minimap correction scale invalid');
         if (!Array.isArray(corr.center_shift) || corr.center_shift.length !== 2 || !corr.center_shift.every(isFiniteNumber)) return fail('minimap correction shift invalid');
         const ref = corr.reference_track;
         if (!isRecord(ref) || !isFiniteNumber(ref.dx) || !isFiniteNumber(ref.dy)) return fail('minimap correction reference track invalid');
         if (!nonNegativeInt(corr.reference_session)) return fail('minimap correction session invalid');
-        if (!optionalPositiveId(corr.map_id)) return fail('minimap correction map invalid');
-        if (!optionalPositiveId(corr.floor_id)) return fail('minimap correction floor invalid');
+        if (!isOptionalNullablePositiveInt(corr.map_id)) return fail('minimap correction map invalid');
+        if (!isOptionalNullablePositiveInt(corr.floor_id)) return fail('minimap correction floor invalid');
         if (!nonNegativeInt(corr.inliers)) return fail('minimap correction inliers invalid');
         if (!isFiniteNumber(corr.rotation) || !isFiniteNumber(corr.score)) return fail('minimap correction metrics invalid');
         if (corr.captured_at !== undefined && (!isFiniteNumber(corr.captured_at) || Number(corr.captured_at) <= 0)) return fail('minimap correction timestamp invalid');
@@ -178,7 +193,7 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
         if (!positiveInt(r.id)) return fail('minimap resync id invalid');
         if (!nonNegativeInt(r.session)) return fail('minimap resync session invalid');
         if (!positiveInt(r.map_id)) return fail('minimap resync map invalid');
-        if (!nullableId(r.floor_id)) return fail('minimap resync floor invalid');
+        if (!isNullablePositiveInt(r.floor_id)) return fail('minimap resync floor invalid');
         if (!isFiniteNumber(r.x) || !isFiniteNumber(r.y)) return fail('minimap resync position invalid');
         if (!isFiniteNumber(r.scale) || Number(r.scale) <= 0) return fail('minimap resync scale invalid');
         if (!Array.isArray(r.shift) || r.shift.length !== 2 || !r.shift.every(isFiniteNumber)) return fail('minimap resync shift invalid');
@@ -190,7 +205,7 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
         if (!isRecord(cv)) return fail('minimap close verification invalid');
         if (cv.ok !== true && cv.ok !== false && cv.ok !== null) return fail('minimap close verification state invalid');
         if (cv.ok === true) {
-          if (cv.method !== 'sift' && cv.method !== 'orb' && cv.method !== 'ncc' && cv.method !== 'phase') return fail('minimap close verification method invalid');
+          if (!CLOSE_VERIFICATION_METHOD_SET.has(String(cv.method))) return fail('minimap close verification method invalid');
           if (!isFiniteNumber(cv.scale_factor) || Number(cv.scale_factor) < .25 || Number(cv.scale_factor) > 4) return fail('minimap close verification scale invalid');
           if (!Array.isArray(cv.center_shift) || cv.center_shift.length !== 2 || !cv.center_shift.every(isFiniteNumber)) return fail('minimap close verification shift invalid');
           if (!nonNegativeInt(cv.inliers) || !isFiniteNumber(cv.score)) return fail('minimap close verification metrics invalid');
@@ -200,8 +215,8 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
           if (!isRecord(ref) || !isFiniteNumber(ref.dx) || !isFiniteNumber(ref.dy)) return fail('minimap close verification track invalid');
         }
         if (cv.reference_session !== undefined && !nonNegativeInt(cv.reference_session)) return fail('minimap close verification session invalid');
-        if (!optionalPositiveId(cv.map_id)) return fail('minimap close verification map invalid');
-        if (!optionalPositiveId(cv.floor_id)) return fail('minimap close verification floor invalid');
+        if (!isOptionalNullablePositiveInt(cv.map_id)) return fail('minimap close verification map invalid');
+        if (!isOptionalNullablePositiveInt(cv.floor_id)) return fail('minimap close verification floor invalid');
       }
       break;
     }
@@ -209,11 +224,11 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
       if (!nonNegativeInt(m.session)) return fail('minimap place session invalid');
       if (typeof m.cache_id !== 'string' || m.cache_id.length === 0 || m.cache_id.length > 200) return fail('minimap place cache id invalid');
       if (!positiveInt(m.map_id)) return fail('minimap place map invalid');
-      if (!nullableId(m.floor_id)) return fail('minimap place floor invalid');
+      if (!isNullablePositiveInt(m.floor_id)) return fail('minimap place floor invalid');
       if (!isFiniteNumber(m.x) || !isFiniteNumber(m.y)) return fail('minimap place position invalid');
       if (!isFiniteNumber(m.scale) || Number(m.scale) <= 0) return fail('minimap place scale invalid');
       if (m.scale_1920 !== undefined && (!isFiniteNumber(m.scale_1920) || Number(m.scale_1920) <= 0)) return fail('minimap place scale1920 invalid');
-      if (m.method !== 'sift') return fail('minimap place method invalid');
+      if (!PLACE_METHOD_SET.has(String(m.method))) return fail('minimap place method invalid');
       if (!nonNegativeInt(m.inliers)) return fail('minimap place inliers invalid');
       if (!isFiniteNumber(m.score) || !isFiniteNumber(m.rotation)) return fail('minimap place metrics invalid');
       if (m.stable !== true) return fail('minimap place stable invalid');
@@ -225,14 +240,14 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
       if (m.window_id !== undefined && typeof m.window_id !== 'string') return fail('game_window.window_id invalid');
       if (typeof m.window_title !== 'string') return fail('game_window.window_title invalid');
       if (typeof m.reason !== 'string' && m.reason !== null) return fail('game_window.reason invalid');
-      if (m.rect_kind !== undefined && !RECT_KINDS.has(String(m.rect_kind))) return fail('game_window.rect_kind invalid');
+      if (m.rect_kind !== undefined && !RECT_KIND_SET.has(String(m.rect_kind))) return fail('game_window.rect_kind invalid');
       if (m.preview !== undefined && (typeof m.preview !== 'string' || m.preview.length > MAX_PREVIEW_IMAGE_CHARS || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(m.preview) || !positiveInt(m.pid) || !isFiniteNumber(m.preview_at) || Number(m.preview_at) <= 0)) {
         return fail('invalid game preview');
       }
       if (m.preview_at !== undefined && (!isFiniteNumber(m.preview_at) || Number(m.preview_at) <= 0)) return fail('game_window.preview_at invalid');
       if (!rect(m.content_rect) || typeof m.ok !== 'boolean' || typeof m.visible !== 'boolean' || typeof m.minimized !== 'boolean') return fail('game_window.content_rect or state invalid');
       if (!isFiniteNumber(m.scale_x) || m.scale_x <= 0 || !isFiniteNumber(m.scale_y) || m.scale_y <= 0) return fail('game_window.scale invalid');
-      if (m.coordinate_space !== undefined && !COORDINATE_SPACES.has(String(m.coordinate_space))) return fail('coordinate_space invalid');
+      if (m.coordinate_space !== undefined && !COORDINATE_SPACE_SET.has(String(m.coordinate_space))) return fail('coordinate_space invalid');
       if (m.active !== undefined && typeof m.active !== 'boolean') return fail('game_window.active invalid');
       for (const k of ['capture_width', 'capture_height']) if (m[k] !== undefined && (!isFiniteNumber(m[k]) || Number(m[k]) <= 0)) return fail('capture size invalid');
       break;
@@ -245,8 +260,8 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
         if (typeof w.visible !== 'boolean' || typeof w.minimized !== 'boolean') return false;
         if (w.content_rect !== null && !rect(w.content_rect)) return false;
         if (w.window_id !== undefined && typeof w.window_id !== 'string') return false;
-        if (w.coordinate_space !== undefined && !COORDINATE_SPACES.has(String(w.coordinate_space))) return false;
-        if (w.rect_kind !== undefined && !RECT_KINDS.has(String(w.rect_kind))) return false;
+        if (w.coordinate_space !== undefined && !COORDINATE_SPACE_SET.has(String(w.coordinate_space))) return false;
+        if (w.rect_kind !== undefined && !RECT_KIND_SET.has(String(w.rect_kind))) return false;
         if (w.active !== undefined && typeof w.active !== 'boolean') return false;
         return true;
       };
@@ -268,17 +283,11 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
       break;
     }
     case 'engine.error':
-      if (typeof m.message !== 'string' || typeof m.scope !== 'string' || !ERROR_SCOPES.has(m.scope) || !isRecord(m.circumstance)) return fail('error.message missing');
+      if (typeof m.message !== 'string' || typeof m.scope !== 'string' || !ERROR_SCOPE_SET.has(m.scope) || !isRecord(m.circumstance)) return fail('error.message missing');
       break;
     case 'engine.hello':
       if (['python', 'cv2', 'numpy', 'engine'].some((k) => typeof m[k] !== 'string')) return fail('hello invalid');
       break;
   }
   return { ok: true, value: m as unknown as EngineMessage };
-}
-
-export function isAppCommand(x: unknown): x is EngineCommand {
-  if (typeof x !== 'object' || x === null) return false;
-  const command = x as { v?: unknown; type?: unknown };
-  return command.v === PROTOCOL_VERSION && typeof command.type === 'string' && cmdTypeSet.has(command.type);
 }

@@ -2,17 +2,19 @@
 // Electron은 프로토콜 메시지(engine.game_window / engine.game_windows)로 결과만 라우팅한다.
 // falha는 engine.status / engine.error로 전달되어 패널 상태와 로그에 표시된다.
 import type { EngineClient } from '../support/engine-client';
+import { COORDINATE_SPACES, type CoordinateSpace } from '../data/protocol/protocol-game';
+export { COORDINATE_SPACES, type CoordinateSpace };
 
 export interface GameWindowEntry {
   title: string;
   process_name: string;
   pid: number;
   window_id?: string;
-  coordinate_space?: 'dip' | 'physical';
+  coordinate_space?: CoordinateSpace;
   active?: boolean;
   visible: boolean;
   minimized: boolean;
-  content_rect: { x: number; y: number; width: number; height: number } | null; // DIP
+  content_rect: { x: number; y: number; width: number; height: number } | null; // coordinate_space 기준: physical(Windows)은 물리 px, dip(macOS)은 DIP. 오버레이 좌표는 화면 변환 시 DIP로 정규화한다.
 }
 
 /**

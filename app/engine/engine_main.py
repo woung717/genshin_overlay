@@ -1239,7 +1239,7 @@ class Engine:
             "inliers": int(result.get("inliers", 0)),
         }
 
-    def minimap_message(self, *, visible, lost, circle=None, dx=0., dy=0., reason=None, captured_at=None, calibration=None, correction=None, close_verify=None, hud=True):
+    def minimap_message(self, *, visible, lost, circle=None, dx=0., dy=0., reason=None, captured_at=None, calibration=None, correction=None, close_verify=None, resync=None, hud=True):
         if circle is None:
             circle = {"x": 0., "y": 0., "radius": 0.}
         msg = {"type": "engine.minimap", "visible": bool(visible), "hud": bool(hud), "lost": bool(lost),
@@ -1255,6 +1255,8 @@ class Engine:
             msg["correction"] = correction
         if close_verify is not None:
             msg["close_verify"] = close_verify
+        if resync is not None:
+            msg["resync"] = resync
         return msg
 
     async def handle_command(self, cmd, socket):
@@ -2287,19 +2289,21 @@ class Engine:
             calibration = mm.get("calibration")
             correction = mm.get("correction")
             close_verify = mm.get("close_verify")
+            resync = mm.get("resync")
             circle = mm.get("circle") or {}
             sig = (self.minimap.session, mm["visible"], mm["lost"], round(mm["dx"], 1), round(mm["dy"], 1),
                    round(float(circle.get("x", 0)), 1), round(float(circle.get("y", 0)), 1),
                    round(float(circle.get("radius", 0)), 1), mm.get("reason"), bool(calibration),
                    correction.get("id") if correction else None,
-                   None if close_verify is None else bool(close_verify.get("ok")))
+                   None if close_verify is None else bool(close_verify.get("ok")),
+                   resync.get("id") if isinstance(resync, dict) else None)
             if sig != self._minimap_sig or resume:
                 self._minimap_sig = sig
                 await self.broadcast(self.minimap_message(
                     visible=mm["visible"], lost=mm["lost"], circle=mm["circle"],
                     dx=mm["dx"], dy=mm["dy"], reason=mm.get("reason"), hud=mm.get("hud", True),
                     captured_at=mm.get("captured_at"), calibration=calibration,
-                    correction=correction, close_verify=close_verify,
+                    correction=correction, close_verify=close_verify, resync=resync,
                 ))
             # HUD 없음(메뉴 화면)은 마커만 숨기고 추적은 동결되므로 폴링 간격은
             # 라이브로 유지한다(복귀 감지가 안전망 주기만큼 늦어지지 않게).

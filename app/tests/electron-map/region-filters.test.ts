@@ -34,16 +34,17 @@ it('regional settings persist independently per profile and retain ordinary pane
  const dir=mkdtempSync(path.join(os.tmpdir(),'genshin-overlay-regions-'));let db=openDb(dir,'test');let p=new Persist(db);
  const id=p.profileId;const other=p.createProfile('다른 프로필');
  const panel={opacity:.8,markerSize:1,hideCollected:false,regionFilters:{'2:1:13':false},treeExpanded:{'2:1':false}};
- p.setSetting('panel',panel);expect(other.getSetting('panel',null)).toBeNull();
+ const panelGuard=(value:unknown): value is typeof panel | null => value === null || (typeof value === 'object' && value !== null && !Array.isArray(value));
+ p.setSetting('panel',panel);expect(other.getSettingValidated('panel',null,panelGuard)).toBeNull();
  db.close();db=openDb(dir,'test');p=new Persist(db,id);
- expect(p.getSetting('panel',null)).toEqual(panel);
+ expect(p.getSettingValidated('panel',null,panelGuard)).toEqual(panel);
  const backup=p.exportProfile();const imported=importProfile(p,backup);
- expect(imported.getSetting('panel',null)).toEqual(panel);
+ expect(imported.getSettingValidated('panel',null,panelGuard)).toEqual(panel);
  expect(()=>parseProgress({...backup,display:{...backup.display,regionFilters:{invalid:false}}})).toThrow('지역 표시 설정 오류');
  db.close();
 });
 it('validates scoped filter and collapse actions before any mutation',()=>{
- expect(sanitizePanelActionPayload('filters:region',{map_id:2,area_id:0,label_ids:[13,13],enabled:false})).toEqual({ok:true,value:{map_id:2,area_id:0,label_ids:[13],enabled:false}});
+ expect(sanitizePanelActionPayload('filters:region',{map_id:2,area_id:0,label_ids:[13,13],enabled:false})).toEqual({ok:true,action:'filters:region',value:{map_id:2,area_id:0,label_ids:[13],enabled:false}});
  for(const patch of [{map_id:NaN},{area_id:-1},{label_ids:[]},{label_ids:['13']},{enabled:'yes'}])expect(sanitizePanelActionPayload('filters:region',{map_id:2,area_id:1,label_ids:[13],enabled:true,...patch}).ok).toBe(false);
  expect(sanitizePanelActionPayload('panel:tree',{key:'2:1:13',value:false}).ok).toBe(true);
  expect(sanitizePanelActionPayload('panel:tree',{key:'__proto__',value:false}).ok).toBe(false);

@@ -2,18 +2,26 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { bridge } from '../../bridge';
-import type { MarkerItem } from '../../store';
+import { useApp, type MarkerItem } from '../../store';
 import { recordPress, pressOf, pressDragged } from '../model/press';
 import { markerIconPath } from '../iconAssets';
 import { placeDetailTooltip } from '../model/detailTooltip';
 import { overlayColors } from '../model/overlayTheme';
+import { invokeFailureMessage } from '../../control/model/controlActions';
 import {
   markerHitLayout, markerKey, tooltipImageUrl, tooltipLabel,
   type DetailState, type HoverMarker, type LargeImage,
 } from '../model/markerCanvasModel';
 
-function sendMarkerInput(kind: 'click' | 'contextmenu', target: MarkerItem, el: HTMLElement): void {
-  void bridge.invoke('markers:input', { kind, map_id: target.map_id, point_id: target.point_id, press: pressOf(el) });
+async function sendMarkerInput(kind: 'click' | 'contextmenu', target: MarkerItem, el: HTMLElement): Promise<void> {
+  useApp.getState().setActionError(null);
+  const failure = await invokeFailureMessage(
+    bridge.invoke,
+    'markers:input',
+    { kind, map_id: target.map_id, point_id: target.point_id, press: pressOf(el) },
+    '마커 조작을 적용하지 못했습니다.',
+  );
+  if (failure) useApp.getState().setActionError(failure);
 }
 
 function MarkerHitTarget(props: {
@@ -37,12 +45,12 @@ function MarkerHitTarget(props: {
     // press 식별자로 DOM down 시점과 물리 제스처를 상관시켜 중복·오래된 제스처 재사용을 막는다.
     // 클릭 모드 드래그 보호: 마커 위에서 지도를 끌면 클릭으로 취급하지 않는다.
     if (pressDragged(e.currentTarget, e)) return;
-    sendMarkerInput('click', clickedMarker(m, e), e.currentTarget);
+    void sendMarkerInput('click', clickedMarker(m, e), e.currentTarget);
   };
   const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>): void => {
     e.preventDefault();
     if (pressDragged(e.currentTarget, e)) return;
-    sendMarkerInput('contextmenu', clickedMarker(m, e), e.currentTarget);
+    void sendMarkerInput('contextmenu', clickedMarker(m, e), e.currentTarget);
   };
   return (
     <div

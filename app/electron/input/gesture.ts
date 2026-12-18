@@ -159,27 +159,24 @@ export class GestureTracker {
       if (candidates.length === 0) continue; // 물리 도착 전 — 대기 유지
       const g = free[0];
       this.coupledEdgeIds.add(g.id);
-      const claim = this.claimEdge(g, at, true, { markerKey: p.markerKey, domEvent: p.domEvent, domButton: p.domButton });
+      const { decision: claim, accepted } = this.resolveClaim({
+        gesture: g,
+        at,
+        healthy: true,
+        press: { markerKey: p.markerKey, domEvent: p.domEvent, domButton: p.domButton },
+        origin: 'pending',
+        pressId: p.id,
+        target: p.target,
+        action: p.action,
+        payload: p.payload,
+      });
+      this.pressDecisions.set(p.id, claim);
       if (claim.ok) {
-        this.pressDecisions.set(p.id, claim);
-        const accepted = this.resolver ? this.resolver({
-          gestureId: g.id, kind: claim.kind, markerKey: p.markerKey,
-          domEvent: p.domEvent, pressId: p.id, domButton: p.domButton, origin: 'pending', reason: claim.reason,
-          target: p.target, action: p.action, payload: p.payload ?? null,
-        }) : true;
-        if (!accepted) {
-          // route 검증 실패: mutation 없이 fail closed. press 재시도도 차단한다.
-          this.pressDecisions.set(p.id, { ok: false, gestureId: g.id, kind: null, reason: '해석 시점 route 검증 실패' });
-          this.pendingEvents.push({ at, pressId: p.id, type: 'discarded', reason: 'route 검증 실패' });
-        } else {
-          this.pendingEvents.push({ at, pressId: p.id, type: 'resolved', reason: claim.reason });
-        }
-        this.pendings = this.pendings.filter((q) => q.id !== p.id);
+        this.pendingEvents.push({ at, pressId: p.id, type: 'resolved', reason: claim.reason });
       } else {
-        this.pressDecisions.set(p.id, claim);
-        this.pendingEvents.push({ at, pressId: p.id, type: 'discarded', reason: claim.reason });
-        this.pendings = this.pendings.filter((q) => q.id !== p.id);
+        this.pendingEvents.push({ at, pressId: p.id, type: 'discarded', reason: accepted ? claim.reason : 'route 검증 실패' });
       }
+      this.pendings = this.pendings.filter((q) => q.id !== p.id);
     }
   }
 
@@ -291,6 +288,23 @@ export class GestureTracker {
   get pendingCount(): number { return this.pendings.length; }
   decisionFor(pressId: number): ClaimDecision | undefined { return this.pressDecisions.get(pressId); }
 
+  /** 결합된 edge의 claim 결정과 resolver 실행을 한 경로로 모은다. */
+  private resolveClaim(resolution: ClaimResolution): { decision: ClaimDecision; accepted: boolean } {
+    const { gesture: g, at, healthy, press, origin, pressId, target, action, payload } = resolution;
+    const decision = this.claimEdge(g, at, healthy, press);
+    if (!decision.ok) return { decision, accepted: true };
+    const accepted = this.resolver ? this.resolver({
+      gestureId: g.id, kind: decision.kind, markerKey: press.markerKey,
+      domEvent: press.domEvent, pressId, domButton: press.domButton ?? null, origin, reason: decision.reason,
+      target, action, payload: payload ?? null,
+    }) : true;
+    if (accepted) return { decision, accepted: true };
+    return {
+      decision: { ok: false, gestureId: g.id, kind: null, reason: '해석 시점 route 검증 실패' },
+      accepted: false,
+    };
+  }
+
   /** 렌더러 DOM 이벤트로 마커 변형을 청구한다. 성공 시 1회 mutation, 미결합이면 pending 접수. */
   claimRequest(opts: {
     at: number;
@@ -328,19 +342,21 @@ export class GestureTracker {
       return d;
     }
     if (g !== null) {
-      const decision = this.claimEdge(g, at, healthy, { markerKey: opts.markerKey, domEvent: opts.domEvent, domButton: opts.domButton });
-      if (decision.ok) {
-        // main이 route 검증 후 mutation을 단일 경로로 적용한다. 실패 시 press를 차단한다.
-        const accepted = this.resolver ? this.resolver({
-          gestureId: g.id, kind: decision.kind, markerKey: opts.markerKey,
-          domEvent: opts.domEvent, pressId: press.id, domButton: opts.domButton ?? null, origin: 'direct', reason: decision.reason,
-          target: opts.target ?? 'marker', action: opts.action ?? null, payload: opts.payload ?? null,
-        }) : true;
-        if (!accepted) {
-          const d: ClaimDecision = { ok: false, gestureId: g.id, kind: null, reason: '해석 시점 route 검증 실패' };
-          this.pressDecisions.set(press.id, d);
-          return d;
-        }
+      // main이 route 검증 후 mutation을 단일 경로로 적용한다. 실패 시 press를 차단한다.
+      const { decision, accepted } = this.resolveClaim({
+        gesture: g,
+        at,
+        healthy,
+        press: { markerKey: opts.markerKey, domEvent: opts.domEvent, domButton: opts.domButton },
+        origin: 'direct',
+        pressId: press.id,
+        target: opts.target ?? 'marker',
+        action: opts.action ?? null,
+        payload: opts.payload,
+      });
+      if (!accepted) {
+        this.pressDecisions.set(press.id, decision);
+        return decision;
       }
       if (pended) {
         this.pendings = this.pendings.filter((p) => p.id !== press.id);
@@ -366,6 +382,18 @@ export class GestureTracker {
     this.pendingEvents.push({ at, pressId: press.id, type: 'registered', reason: '물리 down sample 대기 접수' });
     return { ...reject('물리 down sample 대기 접수(기한 내 해석 예정)'), pending: true };
   }
+}
+
+interface ClaimResolution {
+  gesture: Gesture;
+  at: number;
+  healthy: boolean;
+  press: { markerKey: string; domEvent: DomEventKind; domButton?: number | null };
+  origin: 'direct' | 'pending';
+  pressId: number;
+  target: 'marker' | 'panel';
+  action: string | null;
+  payload?: Record<string, unknown> | null;
 }
 
 interface PendingEntry {

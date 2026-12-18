@@ -183,6 +183,18 @@ describe('DOM-first pending(순서 역전)', () => {
     expect(t.claimRequest(claimOpts({ id: 70, downAt: 5 }, 40)).reason).toContain('같은 press 재거부');
   });
 
+  it('direct 해석 결과가 route 검증 실패(false)면 fail closed 결정을 반환한다', () => {
+    const t = new GestureTracker();
+    t.push(2, 0, OWNED);
+    t.push(18, 10, OWNED); t.push(2, 30, OWNED);
+    t.resolver = () => false;
+    const c = t.claimRequest(claimOpts({ id: 85, downAt: 12 }, 40));
+    expect(c.ok).toBe(false);
+    expect(c.reason).toContain('해석 시점 route 검증 실패');
+    expect(t.decisionFor(85)).toEqual(c);
+    t.resolver = null;
+  });
+
   it('pending 해석 결과가 route 검증 실패(false)면 fail closed 기록', () => {
     const t = new GestureTracker();
     t.push(2, 0, OWNED);

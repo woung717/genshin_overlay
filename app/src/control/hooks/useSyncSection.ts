@@ -34,8 +34,18 @@ const invokeBridge: ActionInvoke = (channel, payload) => bridge.invoke(channel, 
 
 async function refreshSyncState(): Promise<void> {
   const state = await bridge.invoke<{ sync?: unknown }>('state:get');
+  const failure = responseEnvelopeFailure(state, '응답 오류');
+  if (failure) throw new Error(failure);
   const sync = parseSyncState(state?.sync);
   if (sync) useApp.getState().setSync(sync);
+}
+
+async function refreshAfterSyncAction(dispatch: Dispatch<SyncAction>): Promise<void> {
+  try {
+    await refreshSyncState();
+  } catch (error) {
+    dispatch({ type: 'fail', message: '동기화 상태를 새로 고치지 못했습니다: ' + String(error) });
+  }
 }
 
 async function runSyncChannel(dispatch: Dispatch<SyncAction>, channel: string, payload?: unknown): Promise<Record<string, unknown> | null> {
@@ -44,7 +54,6 @@ async function runSyncChannel(dispatch: Dispatch<SyncAction>, channel: string, p
     const result = await bridge.invoke<Record<string, unknown> | null>(channel, payload);
     const failure = responseEnvelopeFailure(result, '요청 실패');
     if (failure) { dispatch({ type: 'fail', message: failure }); return null; }
-    await refreshSyncState();
     dispatch({ type: 'setBusy', busy: false });
     return result;
   } catch (error) {
@@ -89,8 +98,8 @@ async function runFlush(dispatch: Dispatch<SyncAction>): Promise<void> {
       return;
     }
     if (typeof result === 'number') {
-      await refreshSyncState();
       dispatch({ type: 'success', message: `남은 변경 ${result}개를 보냈어요.` });
+      await refreshAfterSyncAction(dispatch);
     } else {
       dispatch({ type: 'fail', message: '대기 변경 전송 실패' });
     }
@@ -101,8 +110,17 @@ async function runFlush(dispatch: Dispatch<SyncAction>): Promise<void> {
 
 function loadBrowserFollow(dispatch: Dispatch<SyncAction>): void {
   void bridge.invoke<BrowserFollowResponse>('state:get')
-    .then((state) => dispatch({ type: 'follow', follow: Boolean(state?.browserFollow) }))
-    .catch(() => undefined);
+    .then((state) => {
+      const failure = responseEnvelopeFailure(state, '응답 오류');
+      if (failure) {
+        dispatch({ type: 'fail', message: 'HoYoLAB 설정을 불러오지 못했습니다: ' + failure });
+        return;
+      }
+      dispatch({ type: 'follow', follow: Boolean(state?.browserFollow) });
+    })
+    .catch((error) => {
+      dispatch({ type: 'fail', message: 'HoYoLAB 설정을 불러오지 못했습니다: ' + String(error) });
+    });
 }
 
 function updateBusySeconds(dispatch: Dispatch<SyncAction>, busyAt: number): void {
@@ -132,6 +150,7 @@ async function runSyncConnect(dispatch: Dispatch<SyncAction>): Promise<void> {
   if (result) {
     const name = result.account_name ? `${String(result.account_name)} (${String(result.account)})` : String(result.account);
     dispatch({ type: 'success', message: `HoYoLAB 계정에 연결했어요: ${name}. 원래 기록은 자동으로 바꾸지 않았어요.` });
+    await refreshAfterSyncAction(dispatch);
   }
 }
 
@@ -140,6 +159,7 @@ async function runSyncRefresh(dispatch: Dispatch<SyncAction>): Promise<void> {
   if (result) {
     const count = typeof result.collected === 'number' ? ` (${result.collected}개)` : '';
     dispatch({ type: 'success', message: `HoYoLAB 수집 기록을 불러왔어요${count}.` });
+    await refreshAfterSyncAction(dispatch);
   }
 }
 
@@ -151,6 +171,7 @@ async function prepareSyncPending(dispatch: Dispatch<SyncAction>, direction: Syn
   const changed = Number(diff.changed ?? 0);
   if (!changed) { dispatch({ type: 'setMessage', message: 'HoYoLAB과 앱의 수집 기록이 이미 같습니다.' }); return; }
   dispatch({ type: 'pending', pending: { direction, diff } });
+  await refreshAfterSyncAction(dispatch);
 }
 
 async function runSyncConfirmPending(dispatch: Dispatch<SyncAction>, pending: SyncPending | null): Promise<void> {
@@ -165,6 +186,7 @@ async function runSyncConfirmPending(dispatch: Dispatch<SyncAction>, pending: Sy
   dispatch({ type: 'success', message: direction === 'pull'
     ? `HoYoLAB 기록을 앱에 넣었어요: ${String(result.changed ?? 0)}개를 바꿨어요.`
     : `HoYoLAB에 보내기 시작했어요: ${String(result.queued ?? 0)}개. 연결이 유지되면 자동으로 전송돼요.` });
+  await refreshAfterSyncAction(dispatch);
 }
 
 function cancelSyncPending(dispatch: Dispatch<SyncAction>): void {
@@ -183,6 +205,7 @@ async function runSyncFocusNow(dispatch: Dispatch<SyncAction>): Promise<void> {
   dispatch({ type: 'success', message: result.stale
     ? '마지막으로 인식한 게임 위치로 HoYoLAB 지도를 이동했습니다. (게임 지도를 열면 최신 위치로 갱신됩니다)'
     : '현재 게임 위치로 HoYoLAB 지도를 이동했습니다.' });
+  await refreshAfterSyncAction(dispatch);
 }
 
 // 지도 표시 항목 ↔ 앱 종류 필터. 수동 버튼이며 로그인·프로필 연결이 필요 없다.
@@ -192,6 +215,7 @@ async function runSyncPullFilters(dispatch: Dispatch<SyncAction>): Promise<void>
   if (!result) return;
   const mapLabel = typeof result.mapId === 'number' ? `이 지도에서 ` : '';
   dispatch({ type: 'success', message: `${mapLabel}보이던 마커 종류를 앱에도 그대로 적용했어요: 모두 ${String(result.total)}개 (켜짐 ${String(result.on)} · 꺼짐 ${String(result.off)}). 다른 지역도 똑같이 하려면 그 지역을 지도에서 열고 다시 눌러 주세요.` });
+  await refreshAfterSyncAction(dispatch);
 }
 
 async function runSyncPushFilters(dispatch: Dispatch<SyncAction>): Promise<void> {
@@ -199,6 +223,7 @@ async function runSyncPushFilters(dispatch: Dispatch<SyncAction>): Promise<void>
   if (!result) return;
   const mapLabel = typeof result.mapId === 'number' ? '이 지도에서는 ' : '';
   dispatch({ type: 'success', message: `${mapLabel}앱에서 켜 둔 마커 종류를 HoYoLAB 지도에도 적용했어요: ${String(result.changed ?? 0)}개를 바꿨어요.` });
+  await refreshAfterSyncAction(dispatch);
 }
 
 export function useSyncSection(): SyncSectionApi {

@@ -103,12 +103,37 @@ export function pickClickedMarker(
   return index >= 0 ? markers[index] : clicked;
 }
 
-/** hoyolab:detail 응답의 최소 형식을 검증한다. */
+const DETAIL_FORMAT_ERROR = 'HoYoLAB 응답 형식 오류';
+
+function isNullableDetailField(value: unknown, allowString: boolean): boolean {
+  if (value === null) return true;
+  return allowString ? typeof value === 'string' : typeof value === 'number' && Number.isFinite(value);
+}
+
+function parseMarkerDetail(raw: Record<string, unknown>): MarkerDetail | null {
+  if (!Number.isSafeInteger(raw.point_id) || Number(raw.point_id) <= 0) return null;
+  if (!isNullableDetailField(raw.label_id, false)) return null;
+  if (!isNullableDetailField(raw.label_name, true) || typeof raw.content !== 'string') return null;
+  if (!isNullableDetailField(raw.image_url, true) || !isNullableDetailField(raw.fetched_at, false)) return null;
+  return {
+    point_id: Number(raw.point_id),
+    label_id: raw.label_id === null ? null : Number(raw.label_id),
+    label_name: raw.label_name as string | null,
+    content: raw.content,
+    image_url: raw.image_url as string | null,
+    fetched_at: Number(raw.fetched_at),
+  };
+}
+
+/** hoyolab:detail 응답을 검증하고 성공/실패 계약에 맞게 정규화한다. */
 export function sanitizeDetailResult(value: unknown): MarkerDetailResult {
-  if (!value || typeof value !== 'object' || typeof (value as { ok?: unknown }).ok !== 'boolean') {
-    return { ok: false, error: 'HoYoLAB 응답 형식 오류' };
-  }
-  return value as MarkerDetailResult;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { ok: false, error: DETAIL_FORMAT_ERROR };
+  const raw = value as Record<string, unknown>;
+  if (raw.ok === false) return { ok: false, error: detailErrorText(raw) };
+  if (raw.ok !== true) return { ok: false, error: DETAIL_FORMAT_ERROR };
+  const detail = parseMarkerDetail(raw);
+  if (!detail) return { ok: false, error: DETAIL_FORMAT_ERROR };
+  return { ok: true, ...detail };
 }
 
 export function detailErrorText(result: { error?: unknown }): string {

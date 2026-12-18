@@ -60,13 +60,11 @@ describe('split main-process modules', () => {
       import('../../electron/main/hoyolab/hoyolab-filter-events'),
       import('../../electron/main/hoyolab/hoyolab-filter-push'),
       import('../../electron/main/hoyolab/hoyolab-manager-state'),
-      import('../../electron/main/hoyolab/hoyolab-marked-changes'),
       import('../../electron/main/hoyolab/hoyolab-page-bridge'),
       import('../../electron/main/hoyolab/hoyolab-remote-sync'),
       import('../../electron/main/hoyolab/window/hoyolab-browser-focus'),
       import('../../electron/main/hoyolab/window/hoyolab-collapse'),
       import('../../electron/main/hoyolab/window/hoyolab-manager-window'),
-      import('../../electron/main/hoyolab/window/hoyolab-map-destroy'),
       import('../../electron/main/hoyolab/window/hoyolab-map-flags'),
       import('../../electron/main/hoyolab/window/hoyolab-map-interaction'),
       import('../../electron/main/hoyolab/window/hoyolab-map-open'),
@@ -76,7 +74,6 @@ describe('split main-process modules', () => {
       import('../../electron/main/hoyolab/window/hoyolab-map-window'),
       import('../../electron/main/hoyolab/window/hoyolab-map-window-state'),
       import('../../electron/main/hoyolab/window/hoyolab-marked-input'),
-      import('../../electron/main/hoyolab/window/hoyolab-marked-queue'),
       import('../../electron/main/hoyolab/window/hoyolab-page-view'),
       import('../../electron/main/input/input-diagnostics'),
       import('../../electron/main/input/input-native-state'),
@@ -138,6 +135,7 @@ describe('split main-process modules', () => {
       import('../../electron/main/runtime/update/app-update-apply'),
       import('../../electron/main/runtime/update/app-update-check'),
       import('../../electron/main/runtime/update/app-update-download'),
+      import('../../electron/main/selftest/feedback-thumbnails'),
       import('../../electron/main/selftest/hoyolab-selftest'),
       import('../../electron/main/selftest/input-selftest-basic'),
       import('../../electron/main/selftest/input-selftest-dom'),
@@ -150,7 +148,7 @@ describe('split main-process modules', () => {
       import('../../electron/main/selftest/start-input-selftest'),
       import('../../electron/main/selftest/zero-shown')
     ]);
-    expect(modules.length).toBeGreaterThanOrEqual(91);
+    expect(modules.length).toBeGreaterThanOrEqual(88);
     for (const mod of modules) {
       expect(Object.keys(mod).length).toBeGreaterThan(0);
     }

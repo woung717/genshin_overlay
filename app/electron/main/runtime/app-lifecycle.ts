@@ -16,7 +16,6 @@ function clearAppTimers(): void {
   }
   if (S.hoyolabMapBoundsTimer) clearTimeout(S.hoyolabMapBoundsTimer);
   clearHoyolabInteractionTimer();
-  if (S.hoyolabMapPendingMarkedTimer) clearTimeout(S.hoyolabMapPendingMarkedTimer);
 }
 
 function rejectManagerWaiters(): void {
@@ -38,7 +37,6 @@ export function cleanup(): void {
   S.shuttingDown = true;
   clearAppTimers();
   stopHoyolabMapTracking();
-  S.hoyolabMapPendingMarked.clear();
   rejectManagerWaiters();
   destroyHoyolabResources();
   try { S.stopModifiers(); } catch { /* already stopped */ }

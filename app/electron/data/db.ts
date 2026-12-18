@@ -110,9 +110,17 @@ function migrateV1(db: Db): void {
 }
 
 export function log(db: Db, level: 'info' | 'warn' | 'error', scope: string, message: string, detail?: unknown): void {
-  db.prepare(`INSERT INTO app_log (t, level, scope, message, detail)
-              VALUES (?, ?, ?, ?, ?)`)
-    .run(Date.now(), level, scope, message, detail === undefined ? null : JSON.stringify(detail).slice(0, 4000));
+  try {
+    db.prepare(`INSERT INTO app_log (t, level, scope, message, detail)
+                VALUES (?, ?, ?, ?, ?)`)
+      .run(Date.now(), level, scope, message, detail === undefined ? null : JSON.stringify(detail).slice(0, 4000));
+  } catch (error) {
+    // log()는 실패 보고 경로에서 호출되므로 DB 오류가 원래 예외를 덮지 않게 best-effort로만 남긴다.
+    try {
+      const detail = error instanceof Error ? (error.stack ?? error.message) : String(error);
+      process.stderr.write(`log 실패 [${level}/${scope}] ${message}: ${detail}\n`);
+    } catch { /* ignore stderr failure */ }
+  }
 }
 
 

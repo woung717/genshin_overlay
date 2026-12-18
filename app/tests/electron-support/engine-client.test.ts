@@ -59,7 +59,10 @@ describe('EngineClient', () => {
     expect(messages[0]).toMatchObject({ type: 'engine.hello', seq: 1 });
 
     socket.send(JSON.stringify({ v: 2, type: 'engine.hello', seq: 2 }));
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    expect(messages).toHaveLength(1);
+    socket.send(JSON.stringify({ v: 2, type: 'engine.hello', seq: 3, python: 'p', cv2: 'c', numpy: 'n', engine: 'e' }));
+    await waitFor(() => messages.length === 2);
+    expect(messages).toHaveLength(2);
+    expect(messages[1]).toMatchObject({ type: 'engine.hello', seq: 3 });
+    expect(messages.some((message) => (message as { seq?: number }).seq === 2)).toBe(false);
   });
 });

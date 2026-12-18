@@ -1,15 +1,17 @@
 // HoYoLAB 공유 WebContentsView 생성/셸 부착/관리 어댑터 주입.
 import { BaseWindow, screen, WebContentsView } from 'electron';
 import { log } from '../../../data/db';
-import { HOYOLAB_MAP_BOUNDS_SETTING, HOYOLAB_MAP_PARTITION, HOYOLAB_MAP_URL, isAllowedHoyolabUrl, isAllowedHoyolabAuthUrl } from '../../../hoyolab/hoyolab-map';
+import { HOYOLAB_MAP_BOUNDS_SETTING, HOYOLAB_MAP_PARTITION, HOYOLAB_MAP_URL, isAllowedHoyolabUrl, isAllowedHoyolabAuthUrl, type WindowBounds } from '../../../hoyolab/hoyolab-map';
 import path from 'node:path';
 import fs from 'node:fs';
 import { clearHoyolabMapInteractionAndArea, syncHoyolabMapVisibility, syncHoyolabViewBounds } from './hoyolab-map-tracking';
 import { broadcastHoyolabMapState } from './hoyolab-map-state';
+import { warnHoyolabMapSettingFailure } from './hoyolab-map-flags';
 import { ensureHoyolabPageBridge, sendHoyolabCollapseState } from '../hoyolab-page-bridge';
-import { clearHoyolabMapAccountState, failHoyolabManagerReady, isHoyolabManagerMapUrl, refreshHoyolabMapAccount, resetHoyolabMapAreas, resolveHoyolabManagerWaiters } from '../hoyolab-manager-state';
+import { failHoyolabManagerReady, isHoyolabManagerMapUrl, refreshHoyolabMapAccount, resetHoyolabMapAreas, resetHoyolabPageLifecycle, resolveHoyolabManagerWaiters } from '../hoyolab-manager-state';
 import { snapshotHoyolabManagerLabelFiltersOnce } from '../hoyolab-filter-events';
 import { maybeFocusBrowserMap } from './hoyolab-browser-focus';
+import { logFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
 import { DIST_MAIN_DIR } from '../../../main-state';
 
@@ -77,14 +79,10 @@ export function ensureHoyolabManagerShell(): BaseWindow | null {
   return shell;
 }
 
-function clearManagerInteractionState(): void {
-  clearHoyolabMapInteractionAndArea();
-}
-
 export function exitHoyolabManagerMode(logChange = false): void {
   if (!S.hoyolabManagerMode) return;
   S.hoyolabManagerMode = false;
-  clearManagerInteractionState();
+  clearHoyolabMapInteractionAndArea();
   const shell = S.hoyolabManagerShell;
   if (shell && !shell.isDestroyed() && shell.isVisible()) shell.hide();
   // 같은 페이지를 오버레이 셸로 되돌린다. 오버레이 표시 규칙에 따라 보이거나 숨는다.
@@ -110,15 +108,19 @@ export function scheduleHoyolabMapBoundsSave(): void {
 export function saveHoyolabMapBounds(): void {
   const win = S.hoyolabMapWin;
   if (!win || win.isDestroyed() || S.shuttingDown) return;
+  let bounds: WindowBounds;
   try {
     // 접힌 동안에는 셸 높이가 아닌 펼친 크기를 저장해 다음 실행/펼치기에서 복원한다.
-    const b = (S.hoyolabMapCollapsed && S.hoyolabMapExpandedBounds)
+    bounds = (S.hoyolabMapCollapsed && S.hoyolabMapExpandedBounds)
       ? { ...S.hoyolabMapExpandedBounds }
       : win.getBounds();
-    if ([b.x, b.y, b.width, b.height].every((v) => Number.isFinite(v))) {
-      S.persist.setSetting(HOYOLAB_MAP_BOUNDS_SETTING, { x: b.x, y: b.y, width: b.width, height: b.height });
-    }
-  } catch { /* window may be closing */ }
+  } catch { return; /* window may be closing */ }
+  if (![bounds.x, bounds.y, bounds.width, bounds.height].every((v) => Number.isFinite(v))) return;
+  try {
+    S.persist.setSetting(HOYOLAB_MAP_BOUNDS_SETTING, { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
+  } catch (error) {
+    warnHoyolabMapSettingFailure('지도 창 경계 저장 실패', error);
+  }
 }
 
 /** 같은 HoYoLAB 페이지(view)를 현재 모드의 셸(오버레이/관리)에 붙인다. */
@@ -164,11 +166,7 @@ async function injectBridgeAndAdapter(view: WebContentsView, seq: number): Promi
     if (!isCurrentHoyolabPage(view, view.webContents) || seq !== S.hoyolabManagerNavigationSeq) return;
     await installHoyolabManagerAdapter(view);
   } catch (error) {
-    if (isCurrentHoyolabPage(view, view.webContents) && seq === S.hoyolabManagerNavigationSeq) {
-      const message = `HoYoLAB 페이지 준비 실패: ${String(error).slice(0, 180)}`;
-      log(S.db, 'warn', 'hoyolab-manager', message);
-      failHoyolabManagerReady(message);
-    }
+    reportManagerPrepareFailure(view, view.webContents, seq, error);
   }
 }
 
@@ -181,27 +179,16 @@ interface PageNavigationStart {
 function handlePageNavigationStart(view: WebContentsView, details: PageNavigationStart): void {
   if (!isCurrentHoyolabPage(view) || !details.isMainFrame || details.isSameDocument) return;
   S.hoyolabManagerNavigationSeq += 1;
-  S.hoyolabManagerReady = false;
-  S.hoyolabManagerLoading = true;
-  S.hoyolabManagerLastError = null;
-  S.hoyolabMapBridgeReady = false;
-  S.hoyolabMapPageReady = false;
-  if (S.sync) S.sync.clearTransport();
-  S.hoyolabFilterSyncState.resetSource('mapWindow');
-  clearHoyolabMapAccountState();
+  resetHoyolabPageLifecycle(true);
   broadcastHoyolabMapState(true);
   log(S.db, 'info', 'hoyolab-manager', `HoYoLAB 페이지 이동 시작: ${String(details.url ?? '').slice(0, 160)}`);
 }
 
 function handlePageFinishedLoad(view: WebContentsView): void {
   if (!isCurrentHoyolabPage(view)) return;
-  S.hoyolabMapBridgeReady = false;
-  S.hoyolabMapPageReady = false;
+  resetHoyolabPageLifecycle(true);
   S.hoyolabMapLastError = null;
   resetHoyolabMapAreas();
-  S.hoyolabManagerReady = false;
-  S.hoyolabManagerLoading = true;
-  S.hoyolabManagerLastError = null;
   broadcastHoyolabMapState(true);
   // 같은 페이지에 먼저 지도 브리지를 주입한 뒤 관리 어댑터를 주입한다.
   // 어댑터는 지도 브리지가 있으면 중복 핀/필터 훅을 설치하지 않는다.
@@ -231,13 +218,13 @@ function handlePageProcessGone(view: WebContentsView, details: Electron.RenderPr
 
 function handlePageLoadUrlFailure(view: WebContentsView, error: unknown): void {
   S.hoyolabMapLastError = `페이지 로드 실패: ${String(error).slice(0, 160)}`;
-  log(S.db, 'warn', 'hoyolab-map', S.hoyolabMapLastError);
+  logFailure(S.db, 'warn', 'hoyolab-map', 'HoYoLAB 지도 페이지 로드 실패', error);
   if (S.hoyolabView === view) failHoyolabManagerReady(`HoYoLAB 지도 페이지 로드 실패: ${String(error).slice(0, 160)}`);
   broadcastHoyolabMapState(true);
 }
 
 function onHoyolabPreloadError(_e: Electron.Event, _file: string, error: unknown): void {
-  log(S.db, 'warn', 'hoyolab-map', `지도 페이지 preload 실패: ${String(error)}`);
+  logFailure(S.db, 'warn', 'hoyolab-map', 'HoYoLAB 지도 페이지 preload 실패', error);
 }
 
 function onHoyolabNavigationStart(this: Electron.WebContents, details: PageNavigationStart): void {
@@ -290,11 +277,8 @@ export function createHoyolabPageView(): WebContentsView | null {
   view.setBackgroundColor(S.HOYOLAB_VIEW_BACKGROUND);
   S.hoyolabView = view;
   const wc = view.webContents;
-  S.hoyolabManagerReady = false;
-  S.hoyolabManagerLoading = true;
-  S.hoyolabManagerLastError = null;
   S.hoyolabManagerNavigationSeq += 1;
-  if (S.sync) S.sync.clearTransport();
+  resetHoyolabPageLifecycle(true);
   configureHoyolabManagerContents(wc);
   bindHoyolabPageEvents(view, wc);
   return view;
@@ -359,12 +343,7 @@ function clearManagerStateForNonMapPage(url: string): void {
   // 로그인/OAuth 페이지 등 지도가 아닌 허용 페이지에서는 어댑터를 주입하지 않는다.
   // 지도로 돌아오면 did-finish-load에서 다시 준비한다.
   log(S.db, 'info', 'hoyolab-manager', `HoYoLAB 페이지가 지도 페이지가 아닌 화면입니다(어댑터 대기): ${url.slice(0, 160)}`);
-  S.hoyolabManagerReady = false;
-  S.hoyolabManagerLoading = false;
-  S.hoyolabManagerLastError = null;
-  if (S.sync) S.sync.clearTransport();
-  S.hoyolabFilterSyncState.resetSource('mapWindow');
-  clearHoyolabMapAccountState();
+  resetHoyolabPageLifecycle(false);
   broadcastHoyolabMapState(true);
 }
 
@@ -378,9 +357,8 @@ async function injectManagerAdapterScript(wc: Electron.WebContents): Promise<voi
 
 function reportManagerPrepareFailure(view: WebContentsView, wc: Electron.WebContents, seq: number, error: unknown): void {
   if (S.hoyolabView !== view || wc.isDestroyed() || seq !== S.hoyolabManagerNavigationSeq) return;
-  const message = `HoYoLAB 페이지 준비 실패: ${String(error).slice(0, 180)}`;
-  log(S.db, 'warn', 'hoyolab-manager', message);
-  failHoyolabManagerReady(message);
+  logFailure(S.db, 'warn', 'hoyolab-manager', 'HoYoLAB 페이지 준비 실패', error);
+  failHoyolabManagerReady(`HoYoLAB 페이지 준비 실패: ${String(error).slice(0, 180)}`);
 }
 
 function markManagerAdapterReady(): void {
@@ -394,17 +372,37 @@ function markManagerAdapterReady(): void {
   log(S.db, 'info', 'hoyolab-manager', 'HoYoLAB 지도 페이지 준비됨(어댑터 주입)');
 }
 
+const MANAGER_REFRESH_FAILURE_LOG_INTERVAL_MS = 5_000;
+let lastManagerAccountRefreshFailureLogAt = 0;
+
+function logManagerAccountRefreshFailure(error: unknown): null {
+  const now = Date.now();
+  if (now - lastManagerAccountRefreshFailureLogAt >= MANAGER_REFRESH_FAILURE_LOG_INTERVAL_MS) {
+    lastManagerAccountRefreshFailureLogAt = now;
+    logFailure(S.db, 'warn', 'hoyolab-manager', '관리 창 계정 갱신 실패', error);
+  }
+  return null;
+}
+
 async function refreshManagerStateAfterReady(view: WebContentsView): Promise<void> {
   if (S.hoyolabView !== view || !S.hoyolabManagerReady || S.shuttingDown) return;
-  const result = await refreshHoyolabMapAccount('manager').catch(() => null);
+  const result = await refreshHoyolabMapAccount('manager').catch(logManagerAccountRefreshFailure);
   if (S.hoyolabView !== view || !S.hoyolabManagerReady) return;
   if (result?.ok) S.sync.scheduleFlush();
   maybeFocusBrowserMap({ force: true, requireSetting: true });
-  void snapshotHoyolabManagerLabelFiltersOnce(view);
+  void snapshotHoyolabManagerLabelFiltersOnce(view).catch((error) => {
+    logFailure(S.db, 'warn', 'hoyolab-manager', '마커 표시 선택 초기 읽기 실패', error);
+  });
+}
+
+function logManagerStateRefreshFailure(error: unknown): void {
+  logFailure(S.db, 'warn', 'hoyolab-manager', '관리 창 상태 갱신 실패', error);
 }
 
 function scheduleManagerStateRefresh(view: WebContentsView): void {
-  setTimeout(() => { void refreshManagerStateAfterReady(view); }, 1000);
+  setTimeout(() => {
+    void refreshManagerStateAfterReady(view).catch(logManagerStateRefreshFailure);
+  }, 1000);
 }
 
 export async function installHoyolabManagerAdapter(view: WebContentsView): Promise<void> {
@@ -440,7 +438,7 @@ export function loadHoyolabManagerAdapterScript(): string {
   try {
     S.hoyolabManagerAdapterScript = fs.readFileSync(file, 'utf8');
   } catch (error) {
-    throw new Error(`관리 창 어댑터를 읽지 못했습니다(${file}): ${String(error).slice(0, 160)}`);
+    throw new Error(`관리 창 어댑터를 읽지 못했습니다(${file}): ${String(error).slice(0, 160)}`, { cause: error });
   }
   return S.hoyolabManagerAdapterScript;
 }

@@ -1,11 +1,16 @@
 import { create } from 'zustand';
 import { emptyCaptureDiagnostics, type CaptureDiagnostics } from '../electron/capture/capture-status';
 import type { GameWindowEntry } from '../electron/capture/game-window';
-import type { StatusMessage } from '../electron/data/protocol/protocol-game';
+import type { MinimapAnchorCommand } from '../electron/data/protocol/protocol-messages';
+import type { MinimapPlaceStats, StatusMessage } from '../electron/data/protocol/protocol-game';
 import type { SyncStatus } from '../electron/hoyolab/hoyolab-types';
-import type { MinimapSettingsState } from '../electron/main-types';
+import type { MinimapAutoStatus, MinimapSettingsState } from '../electron/main-types';
+import type { PanelTab } from '../electron/support/panel-schema';
 
-export type { GameWindowEntry, MinimapSettingsState };
+export type { MinimapAutoState } from '../electron/main-types';
+export type { GameWindowEntry, MinimapAutoStatus, MinimapPlaceStats, MinimapSettingsState, PanelTab };
+
+export type MinimapAnchorSource = NonNullable<MinimapAnchorCommand['source']>;
 
 export interface LabelMeta {
   label_id: number;
@@ -28,25 +33,6 @@ export interface MarkerItem {
 
 export interface ProfileInfo { id: string; name: string; kind: 'local'|'sync'; account_id: string|null }
 
-export interface MinimapCalibrationState {
-  state: 'idle' | 'applied' | 'failed' | 'manual' | 'off';
-  scale?: number | null;
-  inliers?: number | null;
-  score?: number | null;
-  reason?: string | null;
-  at?: number | null;
-}
-
-/** 엔진 장소 캐시 진단(키프레임 수·조회/복구 횟수). */
-export interface MinimapPlaceCacheState {
-  entries: number;
-  lookups: number;
-  hits: number;
-  restores: number;
-  last_reason?: string;
-  disk?: boolean;
-}
-
 /** 미니맵 앵커(기준) 정보. */
 export interface MinimapAnchorState {
   anchored: boolean;
@@ -54,7 +40,7 @@ export interface MinimapAnchorState {
   /** 앵커를 잡은 지하층. null/없음 = 지상. */
   anchor_floor?: number | null;
   /** 앵커를 화면 중심/플레이어 마커/자동 보정 중 무엇으로 잡았는지. */
-  anchor_source?: 'player' | 'center' | 'manual' | 'auto' | 'place' | null;
+  anchor_source?: MinimapAnchorSource | null;
 }
 
 /** 미니맵 추적·표시 상태. */
@@ -85,8 +71,8 @@ export type MinimapState =
   & MinimapTrackingState
   & {
     /** 엔진 장소 캐시 진단(키프레임 수·조회/복구 횟수). */
-    place_cache?: MinimapPlaceCacheState | null;
-    calibration?: MinimapCalibrationState | null;
+    place_cache?: MinimapPlaceStats | null;
+    calibration?: MinimapAutoStatus | null;
   };
 
 /** HoYoLAB 지도 창의 창/표시 설정. */
@@ -202,7 +188,7 @@ export interface OverlayDataSlice {
 export interface PanelUiSlice {
   collapsed: boolean;
   panel: OverlayPanelState;
-  panelTab: 'markers' | 'settings';
+  panelTab: PanelTab;
   counts: { total: number; collected: number } | null;
 }
 
@@ -218,6 +204,8 @@ export interface InputSlice {
   clickMode: boolean;
   /** 네이티브 수식 키 상태 비트(입력 진단 표시용). */
   inputState: number;
+  /** 마지막 렌더러 액션 실패 안내(없으면 null). */
+  actionError: string | null;
 }
 
 export interface AppActions {
@@ -238,6 +226,7 @@ export interface AppActions {
   setReceiving: (v: boolean) => void;
   setClickMode: (v: boolean) => void;
   setInputState: (v: number) => void;
+  setActionError: (message: string | null) => void;
 }
 
 /** 평면 속성 접근을 유지하면서 응집된 하위 인터페이스로 합성한 앱 상태. */
@@ -267,7 +256,7 @@ export const useApp = create<AppState>((set) => ({
   markers: [],
   collapsed: false,
   panel: { opacity: 0.9, markerSize: 1.0, hideCollected: false },
-  panelTab: 'markers' as 'markers' | 'settings',
+  panelTab: 'markers' as PanelTab,
   counts: null,
   armed: false,
   clickChord: 'Shift',
@@ -275,6 +264,7 @@ export const useApp = create<AppState>((set) => ({
   receiving: false,
   clickMode: false,
   inputState: 0,
+  actionError: null,
 
   setEngine: (e) => set({ engine: e }),
   setMap: (m) => set({ map: m }),
@@ -293,4 +283,5 @@ export const useApp = create<AppState>((set) => ({
   setReceiving: (v) => set({ receiving: v }),
   setClickMode: (v) => set({ clickMode: v }),
   setInputState: (v) => set({ inputState: v }),
+  setActionError: (actionError) => set({ actionError }),
 }));

@@ -7,17 +7,18 @@ import { centerAnchorAgrees } from '../../../map/minimap/place';
 import { capturePointAtlas, captureCenterAtlas, minimapScaleFor } from '../../minimap/minimap-pose-projection';
 import { broadcastCountsState } from '../../minimap/counts-floor-cache';
 import { broadcastMinimapState, logMinimapDiagnostic } from '../../minimap/minimap-state-payload';
-import { clearMinimapRoster, pushMarkers } from '../../minimap/minimap-roster-push';
-import { commitMinimapAnchor, markMinimapAnchorPending } from '../../minimap/minimap-anchor-state';
+import { clearBroadcastMarkers, clearMinimapRoster, invalidateMarkerDataCaches, pushMarkers } from '../../minimap/minimap-roster-push';
+import { clearMinimapAnchorPending, commitMinimapAnchor, dropMinimapAnchorForScopeChange } from '../../minimap/minimap-anchor-state';
 import { maybeFocusBrowserMap, scheduleBrowserQuery } from '../../hoyolab/window/hoyolab-browser-focus';
 import { notifyEngineMinimapAnchor } from '../../minimap/engine-anchor-sync';
 import { broadcast } from '../../overlay/broadcast';
-import { applyCalibrationIcons, calibrationErrorOnce, clearCalibrationCaches, ensureCalibrationStamps, rebuildCalibrationField } from './calibration-apply';
+import { positiveInt } from '../../../data/number-guards';
+import { applyCalibrationIcons, calibrationErrorOnce, clearCalibrationCaches, ensureCalibrationStamps, isAcceptedLocationFrame, rebuildCalibrationField } from './calibration-apply';
 import { S } from '../../../main-state';
 
 function locationMid(msg: LocationMessage): number | null {
   const mid = msg.map_id ?? S.manualMapId;
-  if (msg.inliers < 12 || msg.score < .45 || msg.layer_known === false || mid === null) return null;
+  if (!isAcceptedLocationFrame(msg) || mid === null) return null;
   return mid;
 }
 
@@ -37,13 +38,12 @@ function handleRejectedLocation(msg: LocationMessage): void {
 function locationFloorId(msg: LocationMessage): number | null {
   // Remote/local data has occasionally used 0 for "surface"; never treat it
   // as an underground floor for marker filtering or minimap anchoring.
-  return Number.isSafeInteger(msg.floor_id) && Number(msg.floor_id) > 0 ? Number(msg.floor_id) : null;
+  return positiveInt(msg.floor_id) ? msg.floor_id : null;
 }
 
 function applyMapFloorTransition(mid: number, floorId: number | null): void {
   if (mid !== S.currentMapId || floorId !== S.lastFloor) {
-    S.candidateCache.clear();
-    S.markerStateCache = null;
+    invalidateMarkerDataCaches();
     clearLocation('지도/층 변경');
   }
   // A different map or floor while the same big-map session is open
@@ -51,9 +51,7 @@ function applyMapFloorTransition(mid: number, floorId: number | null): void {
   // minimap can keep an underground floor: the game minimap shows that floor
   // and the HoYoLAB floor markers share the same atlas coordinates.
   if (S.minimapAnchor && (S.minimapAnchor.mapId !== mid || (S.minimapAnchor.floor ?? null) !== floorId)) {
-    S.minimapAnchor = null;
-    S.minimapAnchorSource = null;
-    markMinimapAnchorPending();
+    dropMinimapAnchorForScopeChange();
   }
 }
 
@@ -138,14 +136,12 @@ function updateMinimapAnchorFromLocation(msg: LocationMessage, mid: number, floo
   } else {
     const keepTracked = !playerPoint && isStrongAnchorSource() && Boolean(trackedPlayer) && !centerAnchorAgrees(trackedPlayer, target, centerLimit);
     if (keepTracked && trackedPlayer) {
-      S.minimapRebasePending = null;
-      S.minimapHoldUntil = 0;
       logHeldCenterAnchor(mid, floorId, target, trackedPlayer, centerLimit);
     } else {
       setCenterAnchorFromLocation(msg, mid, floorId, target, playerPoint, trackedPlayer);
     }
   }
-  S.minimapAnchorPending = false;
+  clearMinimapAnchorPending();
   notifyEngineMinimapAnchor(S.minimapAnchorSource, true);
   broadcastMinimapState();
 }
@@ -184,17 +180,14 @@ export function handleLocation(msg: LocationMessage): void {
 }
 
 export function clearLocation(reason: string): void {
-  S.rosterSignature = '';
   clearMinimapRoster();
+  clearBroadcastMarkers();
   clearCalibrationCaches();
   S.mapLocated = false;
   S.latestLocation = null;
-  S.currentMarkers = [];
-  S.minimapMarkerCount = 0;
   S.currentMapId = null;
   S.lastFloor = null;
   S.lastBrowserFocus = null;
-  broadcast('markers:set', []);
   broadcast('engine:location', { located: false, reason });
   broadcastCountsState();
 }

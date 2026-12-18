@@ -10,13 +10,14 @@ import {
   hoyolabMapSizeForWidth,
   type WindowBounds,
 } from '../../../hoyolab/hoyolab-map';
-import { log } from '../../../data/db';
+import { isFiniteNumber } from '../../../data/number-guards';
+import { isBooleanSetting } from '../../../data/persist/persist-base';
 import { broadcast } from '../../overlay/broadcast';
-import { hoyolabMapEnabled, hoyolabMapVisible } from './hoyolab-map-flags';
+import { hoyolabMapEnabled, hoyolabMapVisible, warnHoyolabMapSettingFailure } from './hoyolab-map-flags';
 import { hoyolabManagerOpen } from '../hoyolab-page-bridge';
 import { S } from '../../../main-state';
 
-function isWindowBounds(value: unknown): value is WindowBounds {
+export function isWindowBounds(value: unknown): value is WindowBounds {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const b = value as Record<string, unknown>;
   return ['x', 'y', 'width', 'height'].every((key) => typeof b[key] === 'number' && Number.isFinite(b[key]));
@@ -58,7 +59,7 @@ export function hoyolabMapStatePayload(): Record<string, unknown> {
   const now = Date.now();
   const targetFresh = S.hoyolabMapLastTargetAt > 0 && now - S.hoyolabMapLastTargetAt < S.HOYOLAB_TARGET_FRESH_MS;
   let savedBounds: WindowBounds | null = null;
-  try { savedBounds = S.persist.getSettingValidated<WindowBounds | null>(HOYOLAB_MAP_BOUNDS_SETTING, null, (value): value is WindowBounds | null => value === null || isWindowBounds(value)); } catch (error) { try { log(S.db, 'warn', 'hoyolab-map', `지도 창 경계 읽기 실패: ${String(error)}`); } catch { /* db unavailable */ } }
+  try { savedBounds = S.persist.getSettingValidated<WindowBounds | null>(HOYOLAB_MAP_BOUNDS_SETTING, null, (value): value is WindowBounds | null => value === null || isWindowBounds(value)); } catch (error) { warnHoyolabMapSettingFailure('지도 창 경계 읽기 실패', error); }
   const bounds = resolveMapStateBounds(savedBounds);
   return {
     enabled: hoyolabMapEnabled(),
@@ -94,15 +95,19 @@ export function hoyolabMapOpen(): boolean {
 }
 
 export function hoyolabMapFollowGame(): boolean {
-  try { return S.persist.getSetting<boolean>(HOYOLAB_MAP_FOLLOW_SETTING, true) !== false; } catch { return true; }
+  try { return S.persist.getSettingValidated<boolean>(HOYOLAB_MAP_FOLLOW_SETTING, true, isBooleanSetting); } catch (error) {
+    warnHoyolabMapSettingFailure('지도 창 추적 설정 읽기 실패', error);
+    return true;
+  }
 }
 
 export function hoyolabMapOpacity(): number {
   try {
     return sanitizeHoyolabMapOpacity(
-      S.persist.getSetting<number>(HOYOLAB_MAP_OPACITY_SETTING, HOYOLAB_MAP_DEFAULT_OPACITY),
+      S.persist.getSettingValidated<number>(HOYOLAB_MAP_OPACITY_SETTING, HOYOLAB_MAP_DEFAULT_OPACITY, isFiniteNumber),
     );
-  } catch {
+  } catch (error) {
+    warnHoyolabMapSettingFailure('지도 창 투명도 읽기 실패', error);
     return HOYOLAB_MAP_DEFAULT_OPACITY;
   }
 }

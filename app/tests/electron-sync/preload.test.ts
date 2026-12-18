@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { isProfileScopedChannel } from '../../electron/ipc-profile-scope';
 
 const mocks = vi.hoisted(() => ({
   on: vi.fn(),
@@ -58,6 +59,27 @@ describe('preload bridge', () => {
     expect(mocks.invoke).toHaveBeenLastCalledWith('capture:status', undefined);
 
     await expect(bridge.invoke('evil:exec')).rejects.toThrow('허용되지 않은 IPC 채널');
+  });
+
+  it('wraps every profile-scoped channel including sync refresh/filter channels', async () => {
+    const bridge = await loadBridge();
+    const profileListener = mocks.on.mock.calls.find(([channel]) => channel === 'profile:changed')?.[1] as
+      ((event: unknown, state: { profileEpoch: number }) => void) | undefined;
+    profileListener?.(null, { profileEpoch: 7 });
+
+    for (const channel of ['sync:refresh', 'sync:filters_pull', 'sync:filters_push', 'profiles:create']) {
+      expect(isProfileScopedChannel(channel)).toBe(true);
+      await bridge.invoke(channel, { marker: channel });
+      expect(mocks.invoke).toHaveBeenLastCalledWith(channel, {
+        __genshinOverlayProfile: 7,
+        payload: { marker: channel },
+      });
+    }
+    for (const channel of ['sync:follow', 'capture:status']) {
+      expect(isProfileScopedChannel(channel)).toBe(false);
+      await bridge.invoke(channel, { marker: channel });
+      expect(mocks.invoke).toHaveBeenLastCalledWith(channel, { marker: channel });
+    }
   });
 
   it('forwards typed calls and returns listener cleanup functions', async () => {

@@ -1,4 +1,5 @@
 // IPC 핸들러: HoYoLAB 지도/관리 창 채널.
+import { isRecord } from '../../data/number-guards';
 import { HOYOLAB_MAP_FOLLOW_SETTING, sanitizeHoyolabMapOpacity, HOYOLAB_MAP_OPACITY_SETTING } from '../../hoyolab/hoyolab-map';
 import { centerHoyolabMap } from '../hoyolab/window/hoyolab-map-open';
 import { broadcastHoyolabMapState, hoyolabMapStatePayload } from '../hoyolab/window/hoyolab-map-state';
@@ -12,7 +13,13 @@ import { clearHoyolabMapSizePreview } from '../hoyolab/window/hoyolab-page-view'
 import { resetHoyolabMapBounds } from '../hoyolab/window/hoyolab-collapse';
 import { refreshHoyolabMapAccount } from '../hoyolab/hoyolab-manager-state';
 import { hoyolabWebContents } from '../hoyolab/hoyolab-page-bridge';
+import { logIpcFailure } from '../../support/errorhandler';
 import { S } from '../../main-state';
+
+function readEnabledPayload(payload: unknown, error: string): { ok: true; value: boolean } | { ok: false; error: string } {
+  if (!isRecord(payload) || typeof payload.enabled !== 'boolean') return { ok: false, error };
+  return { ok: true, value: payload.enabled };
+}
 
 function controlDenied(message: string): { ok: false; error: string } {
   return { ok: false, error: message };
@@ -20,14 +27,16 @@ function controlDenied(message: string): { ok: false; error: string } {
 
 function handleHoyolabMapToggle(payload: unknown, sender?: Electron.WebContents): unknown {
   if (!isControlSender(sender)) return { error: '설정 창에서만 HoYoLAB 지도 창을 전환할 수 있습니다.' };
-  const enabled = Boolean((payload as { enabled?: unknown } | undefined)?.enabled);
-  return setHoyolabMapEnabled(enabled, '설정 창');
+  const enabled = readEnabledPayload(payload, '지도 창 표시 값 오류');
+  if (!enabled.ok) return { ok: false, error: enabled.error };
+  return setHoyolabMapEnabled(enabled.value, '설정 창');
 }
 
 function handleHoyolabMapInteraction(payload: unknown, sender?: Electron.WebContents): unknown {
   if (!isControlSender(sender)) return { error: '설정 창에서만 지도 조작 모드를 전환할 수 있습니다.' };
-  const enabled = Boolean((payload as { enabled?: unknown } | undefined)?.enabled);
-  return setHoyolabMapInteraction(enabled);
+  const enabled = readEnabledPayload(payload, '지도 조작 모드 값 오류');
+  if (!enabled.ok) return { ok: false, error: enabled.error };
+  return setHoyolabMapInteraction(enabled.value);
 }
 
 async function handleHoyolabMapFocusNow(_payload: unknown, sender?: Electron.WebContents): Promise<unknown> {
@@ -37,11 +46,15 @@ async function handleHoyolabMapFocusNow(_payload: unknown, sender?: Electron.Web
 
 function handleHoyolabMapFollow(payload: unknown, sender?: Electron.WebContents): unknown {
   if (!isControlSender(sender)) return controlDenied('설정 창에서만 위치 추적을 전환할 수 있습니다.');
-  const enabled = Boolean((payload as { enabled?: unknown } | undefined)?.enabled);
-  try { S.persist.setSetting(HOYOLAB_MAP_FOLLOW_SETTING, enabled); } catch (error) { return { ok: false, error: String(error) }; }
-  if (enabled) applyHoyolabMapFollow(true);
+  const enabled = readEnabledPayload(payload, '위치 추적 설정 값 오류');
+  if (!enabled.ok) return { ok: false, error: enabled.error };
+  try { S.persist.setSetting(HOYOLAB_MAP_FOLLOW_SETTING, enabled.value); } catch (error) {
+    logIpcFailure(S.db, 'ipc', 'hoyolab_map:follow', error);
+    return { ok: false, error: String(error) };
+  }
+  if (enabled.value) applyHoyolabMapFollow(true);
   broadcastHoyolabMapState(true);
-  return { ok: true, follow: enabled };
+  return { ok: true, follow: enabled.value };
 }
 
 function handleHoyolabManagerOpen(_payload: unknown, sender?: Electron.WebContents): unknown {
@@ -51,10 +64,13 @@ function handleHoyolabManagerOpen(_payload: unknown, sender?: Electron.WebConten
 
 function handleHoyolabMapOpacity(payload: unknown, sender?: Electron.WebContents): unknown {
   if (!isControlSender(sender)) return controlDenied('설정 창에서만 지도 창 투명도를 바꿀 수 있습니다.');
-  const raw = (payload as { opacity?: unknown } | undefined)?.opacity;
+  const raw = isRecord(payload) ? payload.opacity : undefined;
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return controlDenied('지도 창 투명도 값이 올바르지 않습니다.');
   const opacity = sanitizeHoyolabMapOpacity(raw);
-  try { S.persist.setSetting(HOYOLAB_MAP_OPACITY_SETTING, opacity); } catch (error) { return { ok: false, error: String(error) }; }
+  try { S.persist.setSetting(HOYOLAB_MAP_OPACITY_SETTING, opacity); } catch (error) {
+    logIpcFailure(S.db, 'ipc', 'hoyolab_map:opacity', error);
+    return { ok: false, error: String(error) };
+  }
   const win = S.hoyolabMapWin;
   if (win && !win.isDestroyed()) applyHoyolabMapOpacity(win, opacity);
   broadcastHoyolabMapState(true);
@@ -63,14 +79,17 @@ function handleHoyolabMapOpacity(payload: unknown, sender?: Electron.WebContents
 
 function handleHoyolabMapSize(payload: unknown, sender?: Electron.WebContents): unknown {
   if (!isControlSender(sender)) return controlDenied('설정 창에서만 지도 창 크기를 바꿀 수 있습니다.');
-  const raw = (payload as { width?: unknown } | undefined)?.width;
+  const raw = isRecord(payload) ? payload.width : undefined;
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return controlDenied('지도 창 크기 값이 올바르지 않습니다.');
   return resizeHoyolabMapToWidth(raw);
 }
 
 function handleHoyolabMapSizePreview(payload: unknown, sender?: Electron.WebContents): unknown {
   if (!isControlSender(sender)) return controlDenied('설정 창에서만 지도 창 크기를 조절할 수 있습니다.');
-  if ((payload as { show?: unknown } | undefined)?.show === false) {
+  if (isRecord(payload) && payload.show !== undefined && typeof payload.show !== 'boolean') {
+    return controlDenied('지도 창 크기 미리보기 값이 올바르지 않습니다.');
+  }
+  if (isRecord(payload) && payload.show === false) {
     clearHoyolabMapSizePreview();
     syncHoyolabMapVisibility();
   } else {

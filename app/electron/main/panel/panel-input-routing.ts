@@ -1,4 +1,5 @@
 // 패널 press 라우팅과 pending 해석.
+import { isRecord } from '../../data/number-guards';
 import { sanitizePanelActionPayload } from '../../support/panel-schema';
 import type { ResolvedClaim } from '../../input/gesture';
 import { isOverlayWindowAlive } from '../overlay/overlay-input';
@@ -11,7 +12,11 @@ interface PanelInputRequest {
   action: string;
   domEvent: 'click' | 'contextmenu';
   press?: unknown;
-  payload?: Record<string, unknown>;
+  payload?: unknown;
+}
+
+function isPanelDomEvent(value: unknown): value is 'click' | 'contextmenu' {
+  return value === 'click' || value === 'contextmenu';
 }
 
 function rejectPanelInput(p: { action?: unknown; domEvent?: unknown } | null, reason: string): { ok: false; reason: string } {
@@ -71,10 +76,13 @@ export function routePanelInput(
   body: unknown,
   sender: Electron.WebContents | null,
 ): { ok: boolean; reason?: string; executed?: string } {
-  const p = body as PanelInputRequest | null;
-  if (!p || typeof p !== 'object' || typeof p.action !== 'string' || !(p.domEvent === 'click' || p.domEvent === 'contextmenu')) {
-    return rejectPanelInput(p, 'panel payload 형식 오류');
+  if (!isRecord(body)) return rejectPanelInput(null, 'panel payload 형식 오류');
+  const action = body.action;
+  const domEvent = body.domEvent;
+  if (typeof action !== 'string' || !isPanelDomEvent(domEvent)) {
+    return rejectPanelInput(body, 'panel payload 형식 오류');
   }
+  const p: PanelInputRequest = { action, domEvent, press: body.press, payload: body.payload };
   const validation = validatePanelRequest(p);
   if ('reason' in validation) return rejectPanelInput(p, validation.reason);
   if (!isOverlaySender(sender)) return rejectPanelInput(p, 'IPC sender가 overlay 아님');

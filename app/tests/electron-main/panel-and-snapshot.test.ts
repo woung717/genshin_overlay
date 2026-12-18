@@ -51,7 +51,7 @@ vi.mock('electron', () => {
 
 import { S } from '../../electron/main-state';
 import { clearRegionOverrides, panelPreferences } from '../../electron/main/panel/panel-preferences';
-import { buildStateSnapshot } from '../../electron/main/runtime/state-snapshot';
+import { buildProfileChangedPayload, buildStateSnapshot } from '../../electron/main/runtime/state-snapshot';
 
 function mockPersist(initial?: Record<string, unknown>) {
   const values: Record<string, unknown> = { ...(initial ?? {}) };
@@ -96,5 +96,19 @@ describe('buildStateSnapshot', () => {
     const snapshot = buildStateSnapshot();
     expect(snapshot.panel).toEqual(panelPreferences());
     expect(snapshot.panel).toMatchObject({ opacity: 0.9, markerSize: 1, hideCollected: false });
+  });
+
+  it('narrows profile:changed payload to fields consumed by the renderer', () => {
+    S.shuttingDown = true;
+    mockPersist();
+    S.sync = { status: { state: 'disconnected' } } as never;
+    S.gameWindowsService = { list: () => [] } as never;
+    S.currentMarkers = [];
+    S.profileEpoch = 4;
+    const payload = buildProfileChangedPayload();
+    expect(Object.keys(payload).sort((a, b) => a.localeCompare(b))).toEqual([
+      'collapsed', 'counts', 'filters', 'markers', 'panel', 'profile', 'profileEpoch', 'profiles', 'sync',
+    ]);
+    expect(payload.profileEpoch).toBe(4);
   });
 });

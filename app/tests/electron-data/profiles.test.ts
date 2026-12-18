@@ -7,6 +7,7 @@ import { openDb } from '../../electron/data/db';
 import { Persist } from '../../electron/data/persist/persist';
 import { importProfile } from '../../electron/data/persist/progress';
 import { HoYoSync } from '../../electron/hoyolab/hoyolab';
+import { isShortcutSettings } from '../../electron/data/persist/persist-base';
 
 const fresh = () => { const dir=mkdtempSync(path.join(os.tmpdir(),'genshin-overlay-profile-')); const db=openDb(dir,'test');return {dir,db,p:new Persist(db)}; };
 const marker = {map_id:2,point_id:1,label_id:13,area_id:1,x:1,y:1,floor_id:null,group_id:null};
@@ -22,7 +23,7 @@ describe('profiles and portable backups',()=>{
     p.enqueue('a',2,[{point_id:1,action:'mark'}]);p.putRemoteSnapshot(2,'a',[1],true);
     expect(b.getCollected(2).size).toBe(0);expect(b.getFavorites(2).size).toBe(0);expect(b.getLabelFilters().size).toBe(0);
     expect(b.popUndo()).toBeNull();expect(b.pendingOps('a')).toHaveLength(0);expect(b.remoteSnapshotPoints(2,'a').size).toBe(0);
-    expect(b.getSetting('panel',null)).toBeNull();expect(b.markerById(2,1)).not.toBeNull();expect(b.getSetting('shortcuts.global',null)).toEqual({toggle:'X'});
+    expect(b.getSettingValidated('panel', null, (value): value is null => value === null)).toBeNull();expect(b.markerById(2,1)).not.toBeNull();expect(b.getSettingValidated('shortcuts.global', null, (value): value is { toggle?: string; quit?: string } | null => value === null || isShortcutSettings(value))).toEqual({toggle:'X'});
     expect(p.getCollectedCounts(2,13)).toEqual({total:1,collected:1});expect(b.getCollectedCounts(2)).toEqual({total:1,collected:0});
     p.activateProfile(b.profileId); const capturedA=p;capturedA.applyCollected(2,[{point_id:2,collected:true}]);
     expect(b.getCollected(2).has(2)).toBe(false); // immutable context survives async active-profile changes

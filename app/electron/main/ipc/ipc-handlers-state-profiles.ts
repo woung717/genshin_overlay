@@ -1,4 +1,5 @@
 // IPC 핸들러: 상태 조회/프로필 관리 채널.
+import { isRecord } from '../../data/number-guards';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { dialog } from 'electron';
@@ -15,7 +16,13 @@ import { broadcast } from '../overlay/broadcast';
 import { broadcastProfile, importProgress } from '../runtime/profiles-progress';
 import { switchProfile } from '../hoyolab/hoyolab-collection-mutations';
 import { panelPreferences } from '../panel/panel-preferences';
+import { logIpcFailure } from '../../support/errorhandler';
 import { S } from '../../main-state';
+
+function readStringField(payload: unknown, field: string, error: string): { ok: true; value: string } | { ok: false; error: string } {
+  if (!isRecord(payload) || typeof payload[field] !== 'string' || !payload[field].trim()) return { ok: false, error };
+  return { ok: true, value: payload[field] };
+}
 
 function handleDebugCaptureOverlay(payload: unknown): unknown {
   const requested = parseCaptureOverlayPayload(payload);
@@ -27,18 +34,24 @@ function handleDebugCaptureOverlay(payload: unknown): unknown {
 }
 
 function handleProfileCreate(payload: unknown): unknown {
-  const next = S.persist.createProfile((payload as { name: string }).name);
+  const parsed = readStringField(payload, 'name', '프로필 이름 형식 오류');
+  if (!parsed.ok) return parsed;
+  const next = S.persist.createProfile(parsed.value);
   switchProfile(next.profileId);
   return { ok: true };
 }
 
 function handleProfileSwitch(payload: unknown): unknown {
-  switchProfile((payload as { id: string }).id);
+  const parsed = readStringField(payload, 'id', '프로필 ID 형식 오류');
+  if (!parsed.ok) return parsed;
+  switchProfile(parsed.value);
   return { ok: true };
 }
 
 function handleProfileRename(payload: unknown): unknown {
-  S.persist.renameProfile((payload as { name: string }).name);
+  const parsed = readStringField(payload, 'name', '프로필 이름 형식 오류');
+  if (!parsed.ok) return parsed;
+  S.persist.renameProfile(parsed.value);
   broadcastProfile();
   return { ok: true };
 }
@@ -69,6 +82,7 @@ function parseImportedProfileFile(filePath: string): unknown {
   try {
     return importProgress(JSON.parse(fs.readFileSync(filePath, 'utf8')));
   } catch (error) {
+    logIpcFailure(S.db, 'ipc', 'profiles:import_file', error);
     return { ok: false, error: `프로필 파일을 읽지 못했습니다: ${String(error)}` };
   }
 }

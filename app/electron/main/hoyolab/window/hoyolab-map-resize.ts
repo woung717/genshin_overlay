@@ -2,9 +2,10 @@
 import { screen } from 'electron';
 import { WindowBounds, hoyolabMapSizeForWidth } from '../../../hoyolab/hoyolab-map';
 import { broadcastHoyolabMapState } from './hoyolab-map-state';
-import { setHoyolabMapCollapsed } from './hoyolab-collapse';
+import { restoreCollapsedBoundsAfterFailure, setHoyolabMapCollapsed } from './hoyolab-collapse';
 import { scheduleHoyolabMapBoundsSave } from './hoyolab-page-view';
 import { applyHoyolabMapFollow, syncHoyolabMapVisibility } from './hoyolab-map-tracking';
+import { logFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
 
 function clampToWorkArea(current: WindowBounds, workArea: WindowBounds | null, size: { width: number; height: number }): { x: number; y: number } {
@@ -33,13 +34,30 @@ export function resizeHoyolabMapToWidth(requestedWidth: number): {
   const win = S.hoyolabMapWin;
   if (!win || win.isDestroyed()) return { ok: false, error: 'HoYoLAB 지도 창이 열려 있지 않습니다.' };
   // 크기 조절은 펼친 상태를 기준으로 적용한다(접힌 셸 높이를 저장하지 않는다).
-  if (S.hoyolabMapCollapsed) setHoyolabMapCollapsed(false, false);
+  const previousCollapsed = S.hoyolabMapCollapsed;
+  const previousExpanded = S.hoyolabMapExpandedBounds;
+  if (previousCollapsed) {
+    const expanded = setHoyolabMapCollapsed(false, false);
+    if (!expanded.ok) {
+      const error = expanded.error ?? '지도 창을 펼쳐 폭을 조절하지 못했습니다.';
+      logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 폭 조절 준비 실패', error);
+      return { ok: false, error };
+    }
+  }
   let current: WindowBounds;
-  try { current = win.getBounds(); } catch (error) { return { ok: false, error: String(error) }; }
+  try {
+    current = win.getBounds();
+  } catch (error) {
+    logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 크기 읽기 실패', error);
+    if (previousCollapsed) restoreCollapsedBoundsAfterFailure(win, previousExpanded, null);
+    return { ok: false, error: String(error) };
+  }
   const next = nextResizedBounds(current, requestedWidth);
   try {
     win.setBounds(next, false);
   } catch (error) {
+    logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 폭 조절 실패', error);
+    if (previousCollapsed) restoreCollapsedBoundsAfterFailure(win, previousExpanded, current);
     return { ok: false, error: String(error) };
   }
   // 슬라이더는 입력마다 호출되므로 SQLite 저장은 잠시 합쳐서 한 번만 한다.

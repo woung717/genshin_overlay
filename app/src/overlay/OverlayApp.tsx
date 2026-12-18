@@ -40,7 +40,7 @@ function ClickModeBadge(): React.ReactElement {
 // 초기 snapshot(state:get + markers:current)을 zustand로 연결한다.
 export default function OverlayApp(): React.ReactElement {
   const runtime = useOverlayRuntime();
-  const { rootRef, ready, engineState, engineDetail, armed, captureTestUntil, minimapActive, clickMode, windows } = runtime;
+  const { rootRef, ready, engineState, engineDetail, armed, captureTestUntil, minimapActive, clickMode, windows, snapshotError, actionError } = runtime;
 
   if (!ready) return <div ref={rootRef} />;
 
@@ -59,6 +59,16 @@ export default function OverlayApp(): React.ReactElement {
           ? <OverlayTestBanner />
           : <><MarkerCanvas />{!minimapActive && <Panel />}</>}
         {engineState === 'failed' && <EngineFailureBanner detail={engineDetail} />}
+        {snapshotError && (
+          <div data-overlay-snapshot-error="1" role="alert" style={{ position: 'absolute', left: 12, top: 58, padding: '6px 10px', borderRadius: 8, background: overlayColors.engineFailBg, color: overlayColors.engineFailText, fontSize: 11, fontFamily: 'system-ui', pointerEvents: 'none' }}>
+            {snapshotError}
+          </div>
+        )}
+        {actionError && (
+          <div data-overlay-action-error="1" role="alert" style={{ position: 'absolute', left: 12, top: 98, padding: '6px 10px', borderRadius: 8, background: overlayColors.engineFailBg, color: overlayColors.engineFailText, fontSize: 11, fontFamily: 'system-ui', pointerEvents: 'none' }}>
+            {actionError}
+          </div>
+        )}
         {!armed && (<div style={{ position: 'absolute', width: 0, height: 0 }} data-armed-flag="0" />)}
         {clickMode && <ClickModeBadge />}
       </div>

@@ -17,13 +17,21 @@ export function isHoyolabManagerMapUrl(url: string): boolean {
   }
 }
 
-export function failHoyolabManagerReady(error: string): void {
+/** HoYoLAB 페이지 전환/실패 시 공통으로 초기화하는 매니저·브리지 상태. */
+export function resetHoyolabPageLifecycle(loading: boolean): void {
   S.hoyolabManagerReady = false;
-  S.hoyolabManagerLoading = false;
-  S.hoyolabManagerLastError = error;
+  S.hoyolabManagerLoading = loading;
+  S.hoyolabManagerLastError = null;
+  S.hoyolabMapBridgeReady = false;
+  S.hoyolabMapPageReady = false;
   if (S.sync) S.sync.clearTransport();
   S.hoyolabFilterSyncState.resetSource('mapWindow');
   clearHoyolabMapAccountState();
+}
+
+export function failHoyolabManagerReady(error: string): void {
+  resetHoyolabPageLifecycle(false);
+  S.hoyolabManagerLastError = error;
   resolveHoyolabManagerWaiters(false);
   broadcastHoyolabMapState(true);
 }

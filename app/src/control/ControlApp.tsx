@@ -8,12 +8,12 @@
 // - JSON 가져오기는 새 로컬 전용 프로필을 생성하며 기존 프로필을 보존한다.
 import React, { useEffect, useState } from 'react';
 import { bridge } from '../bridge';
-import { useApp } from '../store';
+import { useApp, type EngineStateName } from '../store';
 import { ko } from '../i18n.ko';
 import CaptureControls from './CaptureControls';
 import UpdateSection from './UpdateSection';
 import { useReleaseMode } from './model/release';
-import { wireStoreElectron } from '../overlay/storeSync';
+import { snapshotFailureMessage, wireStoreElectron } from '../overlay/storeSync';
 import { colors, helpTipCss, pageHintStyle, pageTitleStyle } from './model/theme';
 import HelpTip from './HelpTip';
 import { useControlData } from './hooks/useControlData';
@@ -30,6 +30,10 @@ import MapCalibrationSection from './MapCalibrationSection';
 import DebugSection from './DebugSection';
 
 type PageId = 'start' | 'markers' | 'records' | 'map' | 'controls' | 'sync' | 'advanced';
+
+function wireStoreErrors(reportError: (message: string) => void): () => void {
+  return wireStoreElectron(undefined, (failures) => reportError(snapshotFailureMessage(failures)));
+}
 
 const NAV_ITEMS: Array<{ id: PageId; label: string; hint: string }> = [
   { id: 'start', label: '시작하기', hint: '게임 연결·캡처' },
@@ -80,7 +84,7 @@ function NavSidebar({ page, appVersion, onSelect }: { page: PageId; appVersion: 
   );
 }
 
-function LoginToast({ onOpenManager, onDismiss }: { onOpenManager: () => void; onDismiss: () => void }): React.ReactElement {
+function LoginToast({ error, onOpenManager, onDismiss }: { error: string | null; onOpenManager: () => void; onDismiss: () => void }): React.ReactElement {
   return (
     <div
       role="status"
@@ -95,7 +99,10 @@ function LoginToast({ onOpenManager, onDismiss }: { onOpenManager: () => void; o
         fontSize: 12, lineHeight: 1.45,
       }}
     >
-      <span>HoYoLAB 연동하려면 로그인이 필요해요.</span>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+        <span>HoYoLAB 연동하려면 로그인이 필요해요.</span>
+        {error && <span role="alert" data-login-toast-error="1" style={{ color: colors.textPale }}>{error}</span>}
+      </div>
       <button
         type="button"
         onClick={onOpenManager}
@@ -127,7 +134,7 @@ function AdvancedPage({ state, refreshState, release, engineState }: {
   state: Record<string, unknown> | null;
   refreshState: () => Promise<void>;
   release: boolean;
-  engineState: string;
+  engineState: EngineStateName;
 }): React.ReactElement {
   return (
     <>
@@ -147,14 +154,15 @@ function AdvancedPage({ state, refreshState, release, engineState }: {
 
 export default function ControlApp(): React.ReactElement {
   const release = useReleaseMode();
-  const { state, appVersion, refreshState } = useControlData();
+  const { state, appVersion, error: loadError, refreshState } = useControlData();
   const loginToast = useLoginToast();
   const engineState = useApp((s) => s.engine.state);
   const [page, setPage] = useState<PageId>('start');
+  const [snapshotError, setSnapshotError] = useState<string | null>(null);
   const clickChord = useApp((s) => s.clickChord);
 
   // storeSync 배선: 시작 snapshot(state:get)과 이벤트(filters/panel/collapsed 포함)를 여기에도 둔다.
-  useEffect(() => wireStoreElectron(), []);
+  useEffect(() => wireStoreErrors(setSnapshotError), []);
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: colors.bg, color: colors.text, fontFamily: 'system-ui, sans-serif', lineHeight: 1.55 }}>
@@ -162,6 +170,16 @@ export default function ControlApp(): React.ReactElement {
       <NavSidebar page={page} appVersion={appVersion} onSelect={setPage} />
 
       <main style={{ flex: 1, minWidth: 0, padding: '26px 28px 44px', maxWidth: 900, boxSizing: 'border-box' }}>
+        {loadError && (
+          <div role="alert" data-control-load-error="1" style={{ marginBottom: 14, padding: '8px 10px', borderRadius: 8, border: `1px solid ${colors.dangerBorder}`, color: colors.danger, background: colors.surface, fontSize: 12 }}>
+            {loadError}
+          </div>
+        )}
+        {snapshotError && (
+          <div role="alert" data-control-snapshot-error="1" style={{ marginBottom: 14, padding: '8px 10px', borderRadius: 8, border: `1px solid ${colors.dangerBorder}`, color: colors.danger, background: colors.surface, fontSize: 12 }}>
+            {snapshotError}
+          </div>
+        )}
         <div style={{ display: page === 'start' ? 'block' : 'none' }}>
           <h2 style={pageTitleStyle}>시작하기<HelpTip text="처음이라면: 1) 게임 창을 선택하고 캡처 시작 2) 게임으로 돌아가 큰 지도를 열어요. 키 입력이 필요한 설정은 이 창에서 하고, 게임에서는 누를 키를 누른 채 마커를 클릭해요." /></h2>
           <p style={pageHintStyle}>게임 창을 고르고 <b>캡처 시작</b>을 눌러요. 게임으로 돌아간 뒤에는 {clickChord} 키를 누른 채 마커를 클릭하면 수집·즐겨찾기가 바뀌어요.</p>
@@ -204,7 +222,7 @@ export default function ControlApp(): React.ReactElement {
         </div>
       </main>
       {loginToast.visible && (
-        <LoginToast onOpenManager={() => void loginToast.openManager()} onDismiss={loginToast.dismiss} />
+        <LoginToast error={loginToast.error} onOpenManager={() => void loginToast.openManager()} onDismiss={loginToast.dismiss} />
       )}
     </div>
   );

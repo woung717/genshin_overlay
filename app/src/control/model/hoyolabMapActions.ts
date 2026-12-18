@@ -17,13 +17,13 @@ export function interpretHoyolabFollow(response: unknown): HoyolabActionResult {
 }
 
 export function interpretHoyolabOpenManager(response: unknown): HoyolabActionResult {
-  const failure = responseFailure(response, 'HoYoLAB 관리 창을 열지 못했습니다.');
+  const failure = responseFailure(response, 'HoYoLAB 관리 창을 열지 못했습니다.', true);
   if (failure) return failureOutcome(failure);
   return successOutcome('HoYoLAB 지도 페이지를 일반 관리 창으로 열었어요. 같은 페이지라 로그인 상태와 지도가 그대로 이어져요.');
 }
 
 export function interpretHoyolabToggle(response: unknown): HoyolabActionResult {
-  const failure = responseFailure(response, '지도 창 전환 실패');
+  const failure = responseFailure(response, '지도 창 전환 실패', true);
   if (failure) return failureOutcome(failure);
   const rec = responseRecord(response);
   return successOutcome(rec && rec.enabled === true
@@ -32,7 +32,7 @@ export function interpretHoyolabToggle(response: unknown): HoyolabActionResult {
 }
 
 export function interpretHoyolabInteraction(response: unknown): HoyolabActionResult {
-  const failure = responseFailure(response, '조작 모드 전환 실패');
+  const failure = responseFailure(response, '조작 모드 전환 실패', true);
   if (failure) return failureOutcome(failure);
   const rec = responseRecord(response);
   return successOutcome(rec && rec.interaction === true
@@ -41,38 +41,32 @@ export function interpretHoyolabInteraction(response: unknown): HoyolabActionRes
 }
 
 export function interpretHoyolabFocus(response: unknown): HoyolabActionResult {
-  const rec = responseRecord(response);
-  if (rec && rec.ok === true) return successOutcome('지도를 내 위치로 옮겼어요.');
-  const reason = rec ? rec.reason : undefined;
-  const error = rec ? rec.error : undefined;
-  const message = typeof reason === 'string' && reason ? reason
-    : typeof error === 'string' && error ? error
-      : '아직 내 위치를 찾지 못했어요. 게임에서 큰 지도를 한 번 열어 보세요.';
-  return failureOutcome(message);
+  const failure = responseFailure(response, '아직 내 위치를 찾지 못했어요. 게임에서 큰 지도를 한 번 열어 보세요.', true);
+  if (failure) return failureOutcome(failure);
+  return successOutcome('지도를 내 위치로 옮겼어요.');
 }
 
 export function interpretHoyolabAccount(response: unknown): HoyolabActionResult {
+  const failure = responseFailure(response, 'HoYoLAB에 로그인되어 있지 않습니다.', true);
+  if (failure) return failureOutcome(failure);
   const rec = responseRecord(response);
-  if (rec && rec.ok === true && typeof rec.account === 'string' && rec.account) {
+  if (rec && typeof rec.account === 'string' && rec.account) {
     const name = typeof rec.name === 'string' && rec.name ? `${rec.name} (${rec.account})` : rec.account;
     return successOutcome(`HoYoLAB 로그인됨: ${name}`);
   }
-  const error = rec && typeof rec.error === 'string' && rec.error ? rec.error : 'HoYoLAB에 로그인되어 있지 않습니다.';
-  return failureOutcome(error);
+  return failureOutcome('HoYoLAB에 로그인되어 있지 않습니다.');
 }
 
 export function interpretHoyolabResetBounds(response: unknown): HoyolabActionResult {
-  const rec = responseRecord(response);
-  if (rec && rec.ok === true) return successOutcome('지도 창 위치와 크기를 기본값으로 돌렸어요.');
-  const error = rec && typeof rec.error === 'string' && rec.error ? rec.error : '창 위치 초기화 실패';
-  return failureOutcome(error);
+  const failure = responseFailure(response, '창 위치 초기화 실패', true);
+  if (failure) return failureOutcome(failure);
+  return successOutcome('지도 창 위치와 크기를 기본값으로 돌렸어요.');
 }
 
 export function interpretHoyolabReload(response: unknown): HoyolabActionResult {
-  const rec = responseRecord(response);
-  if (rec && rec.ok === true) return successOutcome('지도를 새로고침했어요.');
-  const error = rec && typeof rec.error === 'string' && rec.error ? rec.error : '새로고침 실패';
-  return failureOutcome(error);
+  const failure = responseFailure(response, '새로고침 실패', true);
+  if (failure) return failureOutcome(failure);
+  return successOutcome('지도를 새로고침했어요.');
 }
 
 export async function requestHoyolabAction(

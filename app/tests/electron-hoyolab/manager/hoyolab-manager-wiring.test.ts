@@ -117,7 +117,8 @@ describe('관리 창 전환 회귀 검사', () => {
     expect(main).toContain('width: HOYOLAB_MAP_COLLAPSED_WIDTH');
     expect(main).toContain('collapsedShellBounds');
     expect(main).toContain('collapsedShellOffset');
-    expect(main).toContain('if (S.hoyolabMapCollapsed) setHoyolabMapCollapsed(false, false)');
+    expect(main).toContain('const expanded = setHoyolabMapCollapsed(false, false)');
+    expect(main).toContain('restoreCollapsedBoundsAfterFailure');
     expect(main).toContain("version === 21");
   });
 
@@ -133,7 +134,6 @@ describe('관리 창 전환 회귀 검사', () => {
   it('앱 마커 핀/언핀 변경은 같은 지도 창에 실시간으로 반영된다', () => {
     const mapPreload = readFileSync(path.join(ROOT, 'electron', 'hoyolab-map-preload.ts'), 'utf8');
     expect(main).toContain('applyMarkedChanges');
-    expect(main).toContain('normalizeHoyolabMarkedChanges');
     expect(main).toContain('handleHoyolabPinChanged');
     expect(mapPreload).toContain('record_id');
     expect(readFileSync(path.join(ROOT, 'hoyolab-page', 'manager-adapter.ts'), 'utf8')).toContain('applyMarkedChanges');

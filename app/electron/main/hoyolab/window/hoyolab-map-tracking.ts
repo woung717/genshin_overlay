@@ -1,18 +1,17 @@
 // HoYoLAB 지도 창 추적/표시/위치 동기화.
 import { shouldShowHoyolabMapWindow, HOYOLAB_MAP_TICK_MS, WindowBounds, HOYOLAB_MAP_COLLAPSED_HEIGHT, placeHoyolabMapWindow, HOYOLAB_MAP_COLLAPSED_WIDTH, collapsedShellBounds, collapsedShellOffset } from '../../../hoyolab/hoyolab-map';
 import { log } from '../../../data/db';
-import { setWindowActivationProtection } from '../../../capture/overlay-window';
-import path from 'node:path';
 import { screen } from 'electron';
 import { clearMinimapRoster } from '../../minimap/minimap-roster-push';
 import { notifyEngineMinimapAnchor } from '../../minimap/engine-anchor-sync';
 import { broadcast } from '../../overlay/broadcast';
 import { activeMarkerPose } from '../../minimap/minimap-pose-projection';
 import { broadcastMinimapState, logMinimapDiagnostic } from '../../minimap/minimap-state-payload';
-import { hoyolabMapEnabled, hoyolabMapVisible } from './hoyolab-map-flags';
+import { hoyolabMapEnabled, hoyolabMapVisible, setHoyolabActivationProtection } from './hoyolab-map-flags';
 import { centerHoyolabMap, hoyolabWindowInteractive } from './hoyolab-map-open';
 import { broadcastHoyolabMapState, hoyolabMapFollowGame } from './hoyolab-map-state';
-import { ensureHoyolabPageBridge, hoyolabWebContents } from '../hoyolab-page-bridge';
+import { hoyolabPageBridge } from '../hoyolab-page-bridge';
+import { logFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
 
 function hoyolabVisibilityDecision(): { normalVisible: boolean; shouldShow: boolean; trackingAllowed: boolean } {
@@ -73,6 +72,13 @@ export function syncHoyolabMapVisibility(): void {
   }
 }
 
+/** 지도창이 실제 추적 가능한 상태(표시 설정·캡처 중·관리 모드 아님)인지 판정한다. */
+export function minimapSelfCheckAllowed(): boolean {
+  const win = S.hoyolabMapWin;
+  if (!win || win.isDestroyed() || S.shuttingDown) return false;
+  return hoyolabVisibilityDecision().trackingAllowed;
+}
+
 /** 지도창이 열려 있는 동안 미니맵→atlas 위치 대조(5초 간격)를 켜고 끈다. */
 export function notifyEngineMinimapSelfCheck(enabled: boolean): void {
   S.engineHandleRef?.client.setMinimapSelfCheck(enabled, 5);
@@ -124,11 +130,9 @@ export function stopHoyolabMapInteraction(logChange = false): void {
       win.setFocusable(false);
       win.setMovable(false);
       win.blur();
-      void setWindowActivationProtection(win, path.join(S.APP_ROOT, 'native'), true).then((result) => {
-        if (!result.ok) log(S.db, 'warn', 'hoyolab-map', `지도 창 활성화 보호 재적용 실패: ${result.error ?? ''}`);
-      });
+      void setHoyolabActivationProtection(win, true);
     } catch (error) {
-      log(S.db, 'warn', 'hoyolab-map', `지도 창 플레이 모드 전환 실패: ${String(error)}`);
+      logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 플레이 모드 전환 실패', error);
     }
   }
   if (logChange) log(S.db, 'info', 'hoyolab-map', '지도 창 플레이 모드(비활성 클릭)');
@@ -151,7 +155,7 @@ function shouldShowHoyolabMapMarker(markerWanted: boolean, centered: { ok?: bool
 }
 
 async function hideHoyolabMapMarkerQuietly(): Promise<void> {
-  try { await setHoyolabPageMarker(S.minimapHeadingDeg, false); } catch { /* page may be navigating */ }
+  await setHoyolabPageMarker(S.minimapHeadingDeg, false);
 }
 
 async function performHoyolabMapTick(): Promise<void> {
@@ -178,6 +182,7 @@ function hoyolabMapTickAllowed(): boolean {
 
 async function handleHoyolabMapTickError(error: unknown): Promise<void> {
   S.hoyolabMapLastError = String(error).slice(0, 180);
+  logFailure(S.db, 'warn', 'hoyolab-map', '지도 페이지 추적 갱신 실패', error);
   S.hoyolabMapRetryAt = Date.now() + S.HOYOLAB_CENTER_RETRY_MS;
   await hideHoyolabMapMarkerQuietly();
 }
@@ -224,7 +229,7 @@ export function applyHoyolabMapFollow(force = false): void {
     win.setBounds(target, false);
     if (S.hoyolabMapCollapsed) syncHoyolabViewBounds();
   } catch (error) {
-    log(S.db, 'warn', 'hoyolab-map', `지도 창 위치 이동 실패: ${String(error)}`);
+    logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 위치 이동 실패', error);
   }
 }
 
@@ -294,21 +299,9 @@ export function syncHoyolabViewBounds(): void {
 /** 지도 컨테이너 중앙에 캐릭터 위치/방향 마커를 표시하거나 숨긴다. */
 export async function setHoyolabPageMarker(heading: number, visible: boolean): Promise<boolean> {
   if (!visible && S.hoyolabMapMarkerHidden) return true;
-  const wc = hoyolabWebContents();
-  if (!wc || wc.isLoading()) return false;
-  try {
-    if (!(await ensureHoyolabPageBridge())) return false;
-    const result = await wc.executeJavaScript(
-      `window.__genshinOverlayHoyolab.setPlayerMarker(${Number(heading).toFixed(1)}, ${visible ? 'true' : 'false'})`,
-      true,
-    ) as { ok?: unknown; paused?: unknown } | null;
-    const ok = result?.ok === true;
-    if (ok) S.hoyolabMapMarkerHidden = !visible;
-    return ok && result?.paused !== true;
-  } catch {
-    S.hoyolabMapBridgeReady = false;
-    return false;
-  }
+  const result = await hoyolabPageBridge.setPlayerMarker(heading, visible);
+  if (result.ok) S.hoyolabMapMarkerHidden = !visible;
+  return result.ok && !result.paused;
 }
 
 export function stopHoyolabMapTracking(): void {

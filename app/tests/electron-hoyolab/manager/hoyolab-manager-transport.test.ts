@@ -63,6 +63,20 @@ describe('HoYoLAB 관리 창 직접 호출 트랜스포트', () => {
     expect(managerCallScript('write', { mapId: 2, ops: [] })).toContain('a.write(...[{"mapId":2');
   });
 
+  it('실행 예외는 onError로 원본 오류를 전달하고 짧은 폴백 메시지를 유지한다', async () => {
+    const failure = new Error('execute failed');
+    const onError = vi.fn();
+    const transport = createHoyolabManagerTransport({
+      isReady: () => true,
+      execute: async () => { throw failure; },
+      onError,
+    });
+    const account = await transport.account();
+    expect(account).toMatchObject({ ok: false });
+    expect(account.error).toContain('HoYoLAB 관리 창 호출 실패');
+    expect(onError).toHaveBeenCalledWith('HoYoLAB 관리 창 호출 실패', failure);
+  });
+
   it('응답 검증기는 비정상 행/필드를 거부한다', () => {
     expect(validateManagerAccountResponse({ ok: true, account: '1' })).toMatchObject({ ok: true, account: '1' });
     expect(validateManagerAccountResponse({ ok: true, account: 1 })).toBeNull();

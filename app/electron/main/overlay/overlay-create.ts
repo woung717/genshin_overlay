@@ -3,12 +3,28 @@ import { BrowserWindow } from 'electron';
 import { overlayWindowOptions, protectOverlayActivation } from '../../capture/overlay-window';
 import path from 'node:path';
 import { log } from '../../data/db';
-import { reportError } from '../../support/errorhandler';
+import { logFailure } from '../../support/errorhandler';
 import { asRendererUrl } from '../runtime/app-windows';
 import { captureOverlayEnabled } from './overlay-settings';
 import { broadcastInputState, updateInput } from './overlay-input';
 import { handleOverlayIpcMessage } from './overlay-input-targets';
 import { S } from '../../main-state';
+
+function logOverlayLoadFailure(error: unknown): void {
+  logFailure(S.db, 'error', 'overlay', 'renderer loadURL 실패', error);
+}
+
+function logOverlayPreloadError(_event: Electron.Event, _file: string, error: unknown): void {
+  logFailure(S.db, 'error', 'overlay', 'preload 실패', error);
+}
+
+function logOverlayProcessGone(_event: Electron.Event, details: Electron.RenderProcessGoneDetails): void {
+  log(S.db, 'error', 'overlay', `render process gone: ${JSON.stringify(details)}`);
+}
+
+function logOverlayDidFailLoad(_event: Electron.Event, code: number, desc: string, url: string): void {
+  log(S.db, 'error', 'overlay', `renderer load failed code=${code} desc=${desc} url=${url}`);
+}
 
 export function createOverlay(): void {
   S.overlay = new BrowserWindow(overlayWindowOptions(S.gameContent,path.join(S.APP_ROOT,'dist','main','preload.js')));
@@ -32,19 +48,15 @@ export function createOverlay(): void {
   }
   S.overlay.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   S.overlay.webContents.on('will-navigate', (e) => e.preventDefault());
-  S.overlay.webContents.on('preload-error', (_e, _f, err) => log(S.db, 'error', 'overlay', `preload 실패: ${String(err)}`));
+  S.overlay.webContents.on('preload-error', logOverlayPreloadError);
   S.overlay.webContents.on('ipc-message', (_e, channel, ...args) => handleOverlayIpcMessage(channel, args));
-  S.overlay.webContents.on('render-process-gone', (_e, d) => { reportError('RENDER_GONE', JSON.stringify(d)); return; });
-  S.overlay.webContents.on('did-fail-load', (_e, code, desc) => { reportError('DID_FAIL_LOAD', code, desc); return; });
-  void S.overlay.loadURL(new URL(`${asRendererUrl()}?window=overlay`).href);
+  S.overlay.webContents.on('render-process-gone', logOverlayProcessGone);
+  S.overlay.webContents.on('did-fail-load', logOverlayDidFailLoad);
+  void S.overlay.loadURL(new URL(`${asRendererUrl()}?window=overlay`).href).catch(logOverlayLoadFailure);
   S.overlay.hide();
 }
 
-/**
- * Windows 오버레이 활성화 방지 헬퍼를 비동기로 적용한다(최대 3회 재시도).
- * - SetWindowLongPtr은 대상 창 메시지 루프가 살아 있어야 끝나므로 메인 스레드를 막지 않는다.
- * - Windows에서 최종 실패 시에도 입력은 계속 허용하고 경고만 표시한다(fail-open).
- */
+/** 지정한 회차의 보호 적용을 지연 재시도로 예약한다. */
 function scheduleOverlayProtectionRetry(attempt: number): void {
   setTimeout(() => { if (!S.shuttingDown) applyOverlayProtection(attempt + 1); }, 1000 * (attempt + 1));
 }
@@ -59,7 +71,7 @@ function handleOverlayProtectionSuccess(attempt: number): void {
 }
 
 function handleOverlayProtectionFailure(attempt: number, result: { error?: string }): void {
-  if (process.platform === 'win32' && attempt < MAX_OVERLAY_PROTECTION_ATTEMPTS) {
+  if (process.platform === 'win32' && attempt + 1 < MAX_OVERLAY_PROTECTION_ATTEMPTS) {
     log(S.db, 'warn', 'input', `오버레이 활성화 보호 실패(${attempt + 1}/${MAX_OVERLAY_PROTECTION_ATTEMPTS}): ${result.error} — 재시도`);
     scheduleOverlayProtectionRetry(attempt);
     return;
@@ -75,6 +87,11 @@ function handleOverlayProtectionFailure(attempt: number, result: { error?: strin
   broadcastInputState(true);
 }
 
+/**
+ * Windows 오버레이 활성화 방지 헬퍼를 비동기로 적용한다(최대 3회 재시도).
+ * - SetWindowLongPtr은 대상 창 메시지 루프가 살아 있어야 끝나므로 메인 스레드를 막지 않는다.
+ * - Windows에서 최종 실패 시에도 입력은 계속 허용하고 경고만 표시한다(fail-open).
+ */
 export function applyOverlayProtection(attempt: number): void {
   if (!S.overlay || S.overlay.isDestroyed()) return;
   void protectOverlayActivation(S.overlay, path.join(S.APP_ROOT, 'native')).then(result => {

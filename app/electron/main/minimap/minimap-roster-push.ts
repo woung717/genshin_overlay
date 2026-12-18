@@ -9,11 +9,12 @@ import { minimapCircleToDip, minimapMarkerShift } from '../../map/minimap/pose';
 import type { MinimapCircle } from '../../map/minimap/types';
 import { broadcast } from '../overlay/broadcast';
 import { activeMarkerPose, bboxForPose } from './minimap-pose-projection';
-import { shouldLogMarkerCount, broadcastCountsState, loadFloorRects } from './counts-floor-cache';
+import { isMarkerLogDue, markMarkerLogEmitted, broadcastCountsState, loadFloorRects } from './counts-floor-cache';
 import { broadcastMinimapState, calibrationScopeKey, calibrationSnapAtlas, refreshMinimapMarkerCount } from './minimap-state-payload';
 import { hoyolabMapSuppressesMinimapMarkers } from '../hoyolab/window/hoyolab-map-flags';
 import { sendOverlayHoverMove } from '../overlay/overlay-input';
 import type { MarkerPose, MarkerRow, MinimapRoster } from '../../main-types';
+import { panelPreferences } from '../panel/panel-preferences';
 import { S } from '../../main-state';
 
 type MarkerZones = ReturnType<typeof gameHudExclusions>;
@@ -71,7 +72,7 @@ function ensureMarkerStateCache(pose: MarkerPose): NonNullable<typeof S.markerSt
   if (!S.markerStateCache) {
     S.markerStateCache = {
       filters: S.persist.getLabelFilters(),
-      hideDone: Boolean(S.persist.getSetting<{ hideCollected?: boolean }>('panel', { hideCollected: false }).hideCollected),
+      hideDone: panelPreferences().hideCollected,
       collected: S.persist.getCollected(pose.mapId),
       favorites: S.persist.getFavorites(pose.mapId),
     };
@@ -247,21 +248,17 @@ function logMinimapPush(
   log(S.db, 'info', 'minimap', minimapMarkersLogLine(pose, candidatesCount, scan, hideDone));
 }
 
-function clearMarkersForEmptyPose(): void {
-  clearMinimapRoster();
-  S.currentMarkers = [];
-  S.minimapMarkerCount = 0;
-  S.rosterSignature = '';
-  broadcast('markers:set', []);
+function clearMarkersForEmptyPose(broadcastChanges: boolean): void {
+  clearMinimapRoster(broadcastChanges);
+  if (broadcastChanges) clearBroadcastMarkers();
+  else clearCurrentMarkers();
 }
 
-function hideSuppressedMinimapMarkers(): void {
-  clearMinimapRoster();
-  S.minimapMarkerCount = 0;
+function hideSuppressedMinimapMarkers(broadcastChanges: boolean): void {
+  clearMinimapRoster(broadcastChanges);
   if (S.currentMarkers.length === 0 && S.rosterSignature === '') return;
-  S.currentMarkers = [];
-  S.rosterSignature = '';
-  broadcast('markers:set', []);
+  if (broadcastChanges) clearBroadcastMarkers();
+  else clearCurrentMarkers();
 }
 
 function calibrationFieldForPush(pose: MarkerPose, minimap: boolean): typeof S.calibrationField {
@@ -293,7 +290,7 @@ function createPushContext(
       collectedIds: state.collected,
       favoriteIds: state.favorites,
       globalFilters: Object.fromEntries(state.filters),
-      regionalFilters: S.persist.getSetting<{ regionFilters?: Record<string, boolean> }>('panel', {}).regionFilters ?? {},
+      regionalFilters: panelPreferences().regionFilters ?? {},
     },
     view: {
       width,
@@ -320,20 +317,24 @@ function publishMarkerPush(
   hideDone: boolean,
   candidatesCount: number,
   previousMinimapCount: number,
+  broadcastChanges: boolean,
 ): void {
   S.currentMarkers = scan.list;
   const signature = markerSignature(scan.list, minimap);
-  const shouldBroadcast = minimap || refresh || signature !== S.rosterSignature;
+  const shouldBroadcast = broadcastChanges && (minimap || refresh || signature !== S.rosterSignature);
   S.rosterSignature = signature;
   if (shouldBroadcast) {
     broadcast('markers:set', scan.list);
     // 마커가 커서 아래 새로 나타난 경우에도 이동 없이 말풍선이 뜨도록 호버를 다시 주입한다.
     if (!minimap) sendOverlayHoverMove(true);
   }
-  if (!minimap && scan.list.length > 0 && shouldLogMarkerCount()) log(S.db, 'info', 'overlay', `마커 ${scan.list.length}개 표시`);
+  if (!minimap && scan.list.length > 0 && isMarkerLogDue()) {
+    markMarkerLogEmitted();
+    log(S.db, 'info', 'overlay', `마커 ${scan.list.length}개 표시`);
+  }
   if (!minimap) return;
   logMinimapPush(pose, candidatesCount, scan, hideDone);
-  if (S.minimapMarkerCount !== previousMinimapCount) broadcastMinimapState();
+  if (broadcastChanges && S.minimapMarkerCount !== previousMinimapCount) broadcastMinimapState();
 }
 
 interface MarkerPushPreparation {
@@ -348,7 +349,7 @@ interface MarkerPushPreparation {
 }
 
 function resolvePushGeometry(pose: MarkerPose, minimap: boolean): { markerSize: number; metrics: { radius: number; hitHalf: number }; scale: number; circleDip: ReturnType<typeof minimapCircleToDip> } {
-  const markerSize = S.persist.getSetting<{ markerSize?: number }>('panel', { markerSize: 1 }).markerSize ?? 1;
+  const markerSize = panelPreferences().markerSize;
   const metrics = minimap ? minimapMarkerMetrics(markerSize) : markerMetrics(markerSize, S.markerZoomScale);
   const scale = minimap ? (pose.minimapScale ?? 1) : 1;
   const circleDip = minimap && pose.circle ? minimapCircleToDip(pose.circle, S.gameScale) : null;
@@ -372,24 +373,25 @@ function prepareMarkerPush(pose: MarkerPose, minimap: boolean, refresh: boolean)
   return { markerSize, metrics, scale, circleDip, calibrationField, state, candidates, ctx };
 }
 
-function syncPushCaches(refresh: boolean): void {
+function syncPushCaches(refresh: boolean, broadcastChanges: boolean): void {
   if (refresh) invalidateMarkerDataCaches();
-  if (refresh || !S.markerStateCache) broadcastCountsState();
+  if (broadcastChanges && (refresh || !S.markerStateCache)) broadcastCountsState();
 }
 
-function hideSuppressedMinimapIfNeeded(pose: MarkerPose): boolean {
+function hideSuppressedMinimapIfNeeded(pose: MarkerPose, broadcastChanges: boolean): boolean {
   if (pose.mode !== 'minimap' || !hoyolabMapSuppressesMinimapMarkers()) return false;
-  hideSuppressedMinimapMarkers();
+  hideSuppressedMinimapMarkers(broadcastChanges);
   return true;
 }
 
-export function pushMarkers(refresh = true): void {
-  syncPushCaches(refresh);
+/** 마커 로스터/표시 상태를 갱신한다. broadcastChanges=false면 호출자가 이후에 단일 스냅샷으로 브로드캐스트한다. */
+export function pushMarkers(refresh = true, broadcastChanges = true): void {
+  syncPushCaches(refresh, broadcastChanges);
   const pose = activeMarkerPose();
-  if (!pose) { clearMarkersForEmptyPose(); return; }
+  if (!pose) { clearMarkersForEmptyPose(broadcastChanges); return; }
   // HoYoLAB 지도 창이 떠 있는 동안에는 미니맵 위 마커를 그리지 않는다.
   // 추적 좌표 자체(activeMarkerPose)는 계속 살아 있어 지도 창 중심 이동에 쓴다.
-  if (hideSuppressedMinimapIfNeeded(pose)) return;
+  if (hideSuppressedMinimapIfNeeded(pose, broadcastChanges)) return;
   const minimap = pose.mode === 'minimap';
   const prepared = prepareMarkerPush(pose, minimap, refresh);
   if (!prepared) return;
@@ -399,8 +401,8 @@ export function pushMarkers(refresh = true): void {
   if (calibrationField) S.calibrationFieldStats = calibrationField.stats();
   const previousMinimapCount = S.minimapMarkerCount;
   storeMinimapRosterForPose(pose, minimap, circleDip, scale, markerSize, metrics, scan.list, markerSignature(scan.list, minimap));
-  publishMarkerPush(pose, minimap, refresh, scan, state.hideDone, candidates.length, previousMinimapCount);
-  if (S.minimapRoster) broadcast('markers:shift', { x: 0, y: 0 });
+  publishMarkerPush(pose, minimap, refresh, scan, state.hideDone, candidates.length, previousMinimapCount, broadcastChanges);
+  if (broadcastChanges && S.minimapRoster) broadcast('markers:shift', { x: 0, y: 0 });
 }
 
 
@@ -417,20 +419,25 @@ export function resetMarkerPresentationCaches(): void {
   S.rosterSignature = '';
 }
 
-/** 렌더러 마커 목록을 비우고 변경을 브로드캐스트한다. */
-export function clearBroadcastMarkers(): void {
+/** 렌더러 브로드캐스트 없이 현재 마커 목록/서명만 비운다. */
+export function clearCurrentMarkers(): void {
   S.currentMarkers = [];
   S.rosterSignature = '';
+}
+
+/** 렌더러 마커 목록을 비우고 변경을 브로드캐스트한다. */
+export function clearBroadcastMarkers(): void {
+  clearCurrentMarkers();
   broadcast('markers:set', []);
 }
 
-export function clearMinimapRoster(): void {
+export function clearMinimapRoster(notify = true): void {
   const hadRoster = S.minimapRoster !== null;
   S.minimapRoster = null;
   S.minimapRosterShift = { x: 0, y: 0 };
   S.minimapMarkerCount = 0;
   // 로스터가 사라진 뒤에도 renderer의 마지막 shift가 남지 않게 0을 보낸다.
-  if (hadRoster) broadcast('markers:shift', { x: 0, y: 0 });
+  if (notify && hadRoster) broadcast('markers:shift', { x: 0, y: 0 });
 }
 
 /** 로스터에 담을 반경(DIP). 지금 보이는 한계 + 재구성 여유 + 슬랙. */

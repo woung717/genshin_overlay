@@ -6,7 +6,7 @@ import { hideOverlay } from '../overlay/overlay-visibility';
 import { resolveDataPath } from '../runtime/engine/engine-config';
 import { routeMarkerInput } from '../markers/marker-input-routing';
 import { routePanelInput } from '../panel/panel-input-routing';
-import { startCapture } from '../overlay/capture-start';
+import { startCapture, stopCapture } from '../overlay/capture-start';
 import { broadcastMinimapState } from '../minimap/minimap-state-payload';
 import { broadcast } from '../overlay/broadcast';
 import { clearLocation } from '../runtime/calibration/location-apply';
@@ -16,7 +16,10 @@ import { syncHoyolabMapVisibility } from '../hoyolab/window/hoyolab-map-tracking
 import { applyShortcuts } from '../runtime/shortcuts';
 import { setClickMode } from '../runtime/tray/tray';
 import { resolveMarkerDetail } from '../markers/marker-detail-resolve';
+import { logIpcFailure } from '../../support/errorhandler';
+import { isOptionalNullablePositiveInt, isRecord, positiveInt } from '../../data/number-guards';
 import { S } from '../../main-state';
+
 
 function broadcastCurrentMarkerShift(): void {
   if (S.minimapRoster) broadcast('markers:shift', S.minimapRosterShift);
@@ -29,26 +32,13 @@ function readRecognitionCatalog(): unknown {
       floors: JSON.parse(fs.readFileSync(resolveDataPath('data/floors.json'), 'utf8')),
     };
   } catch (error) {
+    logIpcFailure(S.db, 'ipc', 'recognition:catalog', error);
     return { error: `인식 카탈로그를 읽지 못했습니다: ${String(error)}` };
   }
 }
 
 function stopCaptureHandler(): { ok: true; capture: ReturnType<typeof captureSnapshot> } {
-  S.startRequested = false;
-  S.hoyolabMapExplicitlyOpen = false;
-  S.engineStarted = false;
-  S.gameWindowReady = S.fixtureMode;
-  S.gameWindowVisible = false;
-  S.gameWindowActive = false;
-  S.gameWindowMinimized = false;
-  S.mapOpen = false;
-  hideOverlay();
-  clearLocation('캡처 중지');
-  resetMinimapState();
-  broadcast('engine:map', { open: false, minimap: false });
-  S.engineHandleRef?.client.stopCapture();
-  syncHoyolabMapVisibility();
-  publishCaptureDiagnostics();
+  stopCapture('캡처 중지');
   return { ok: true, capture: captureSnapshot() };
 }
 
@@ -65,44 +55,44 @@ function handleCaptureStart(): unknown {
 
 function handleCaptureSource(payload: unknown): unknown {
   if (S.fixtureGuard.denyCapture('capture:source(window)')) return { error: 'fixture 모드에서 창 캡처 전환 금지' };
-  const p = payload as { source: 'window' | 'fixture' };
-  if (p.source !== 'window' && p.source !== 'fixture') return { error: '캡처 소스 오류' };
-  S.currentSource = p.source;
-  S.gameWindowReady = S.fixtureMode;
-  S.mapOpen = false;
-  hideOverlay();
-  clearLocation('캡처 소스 변경');
-  resetMinimapState();
-  S.engineHandleRef?.client.stopCapture();
-  S.engineHandleRef?.client.setSource(p.source, S.windowTitleHint);
-  if (S.startRequested) S.engineHandleRef?.client.startCapture(p.source);
+  if (!isRecord(payload)) return { error: '캡처 소스 오류' };
+  const source = payload.source;
+  if (source !== 'window' && source !== 'fixture') return { error: '캡처 소스 오류' };
+  stopCapture('캡처 소스 변경', true);
+  S.currentSource = source;
+  S.engineHandleRef?.client.setSource(source, S.windowTitleHint);
+  if (S.startRequested) S.engineHandleRef?.client.startCapture(source);
   return true;
 }
 
 function handleRecognitionLayer(payload: unknown): unknown {
-  const p = payload as { mode: 'auto' | 'surface' | 'floor'; map_id?: number | null; floor_id?: number | null };
-  if (!p || !['auto', 'surface', 'floor'].includes(p.mode)) return { error: '층 모드 오류' };
-  const nextMapId = p.map_id ?? null;
-  const nextFloor = p.mode === 'floor' ? p.floor_id ?? null : null;
-  if (p.mode === 'floor' && !nextFloor) return { error: '층을 선택하세요' };
+  if (!isRecord(payload)) return { error: '층 모드 오류' };
+  const mode = payload.mode;
+  if (mode !== 'auto' && mode !== 'surface' && mode !== 'floor') return { error: '층 모드 오류' };
+  if (!isOptionalNullablePositiveInt(payload.map_id) || !isOptionalNullablePositiveInt(payload.floor_id)) return { error: '층/지도 값 오류' };
+  const nextMapId = (payload.map_id as number | null | undefined) ?? null;
+  const nextFloor = mode === 'floor' ? ((payload.floor_id as number | null | undefined) ?? null) : null;
+  if (mode === 'floor' && !nextFloor) return { error: '층을 선택하세요' };
   S.manualMapId = nextMapId;
   S.manualFloor = nextFloor;
   clearLocation('인식 범위 변경');
   clearMinimapAnchor();
   broadcastMinimapState();
-  S.engineHandleRef?.client.setLayer(p.mode, S.manualFloor, S.manualMapId);
+  S.engineHandleRef?.client.setLayer(mode, S.manualFloor, S.manualMapId);
   return true;
 }
 
 function handlePerformanceRendered(payload: unknown, sender?: Electron.WebContents): boolean {
-  if (sender !== S.overlay?.webContents || !payload || typeof payload !== 'object') return false;
-  const p = payload as { captured_at?: number; render_ms?: number; pixi_renderer?: unknown };
-  if (typeof p.captured_at === 'number' && Date.now() - p.captured_at >= 0 && Date.now() - p.captured_at < S.RECENT_PERF_WINDOW_MS) {
-    S.trackingPerformance = { ...S.trackingPerformance, renderer_age_ms: Date.now() - p.captured_at, render_ms: p.render_ms };
+  if (sender !== S.overlay?.webContents || !isRecord(payload)) return false;
+  const capturedAt = payload.captured_at;
+  const renderMs = payload.render_ms;
+  const pixiRenderer = payload.pixi_renderer;
+  if (typeof capturedAt === 'number' && Date.now() - capturedAt >= 0 && Date.now() - capturedAt < S.RECENT_PERF_WINDOW_MS) {
+    S.trackingPerformance = { ...S.trackingPerformance, renderer_age_ms: Date.now() - capturedAt, render_ms: typeof renderMs === 'number' ? renderMs : undefined };
   }
-  if (typeof p.pixi_renderer === 'string' && p.pixi_renderer && S.trackingPerformance.pixi_renderer !== p.pixi_renderer) {
-    S.trackingPerformance = { ...S.trackingPerformance, pixi_renderer: p.pixi_renderer };
-    log(S.db, 'info', 'gpu', `Pixi renderer: ${p.pixi_renderer}`);
+  if (typeof pixiRenderer === 'string' && pixiRenderer && S.trackingPerformance.pixi_renderer !== pixiRenderer) {
+    S.trackingPerformance = { ...S.trackingPerformance, pixi_renderer: pixiRenderer };
+    log(S.db, 'info', 'gpu', `Pixi renderer: ${pixiRenderer}`);
   }
   return true;
 }
@@ -115,7 +105,7 @@ function handleMarkersCurrent(): typeof S.currentMarkers {
 }
 
 function handleMarkersInput(payload: unknown, sender?: Electron.WebContents): unknown {
-  return routeMarkerInput(payload as { kind: 'click' | 'contextmenu'; map_id: number; point_id: number; press?: { id: number; downAt: number } | null }, sender ?? null);
+  return routeMarkerInput(payload, sender ?? null);
 }
 
 function handleHoyolabDetail(payload: unknown, sender?: Electron.WebContents): unknown {
@@ -123,8 +113,10 @@ function handleHoyolabDetail(payload: unknown, sender?: Electron.WebContents): u
   if (!S.overlay || S.overlay.isDestroyed() || sender !== S.overlay.webContents) {
     return { ok: false, error: '오버레이에서만 마커 상세를 요청할 수 있습니다.' };
   }
-  const pointId = Number((payload as { point_id?: unknown } | null)?.point_id);
-  return resolveMarkerDetail(pointId);
+  if (!isRecord(payload) || !positiveInt(payload.point_id)) {
+    return { ok: false, error: '마커 ID 오류' };
+  }
+  return resolveMarkerDetail(payload.point_id);
 }
 
 function handlePanelInput(payload: unknown, sender?: Electron.WebContents): unknown {
@@ -132,12 +124,14 @@ function handlePanelInput(payload: unknown, sender?: Electron.WebContents): unkn
 }
 
 function handleShortcutsSet(payload: unknown): unknown {
-  const p = payload as { toggle?: string; quit?: string; clickChord?: string };
-  return applyShortcuts({
-    toggle: typeof p.toggle === 'string' && p.toggle.trim() ? p.toggle.trim() : undefined,
-    quit: typeof p.quit === 'string' && p.quit.trim() ? p.quit.trim() : undefined,
-    clickChord: typeof p.clickChord === 'string' && p.clickChord.trim() ? p.clickChord.trim() : undefined,
-  });
+  if (!isRecord(payload)) return { error: '단축키 형식 오류' };
+  for (const key of ['toggle', 'quit', 'clickChord']) {
+    if (payload[key] !== undefined && typeof payload[key] !== 'string') return { error: '단축키 값 오류' };
+  }
+  const toggle = typeof payload.toggle === 'string' && payload.toggle.trim() ? payload.toggle.trim() : undefined;
+  const quit = typeof payload.quit === 'string' && payload.quit.trim() ? payload.quit.trim() : undefined;
+  const clickChord = typeof payload.clickChord === 'string' && payload.clickChord.trim() ? payload.clickChord.trim() : undefined;
+  return applyShortcuts({ toggle, quit, clickChord });
 }
 
 function handleInputSetClickMode(payload: unknown, sender?: Electron.WebContents): unknown {
@@ -145,8 +139,10 @@ function handleInputSetClickMode(payload: unknown, sender?: Electron.WebContents
   if (sender && S.mainWin && !S.mainWin.isDestroyed() && sender !== S.mainWin.webContents) {
     return { ok: false, error: '설정 창에서만 클릭 모드를 변경할 수 있습니다.' };
   }
-  const p = payload as { enabled?: unknown } | null;
-  const enabled = p && typeof p.enabled === 'boolean' ? p.enabled : !S.clickMode;
+  if (isRecord(payload) && 'enabled' in payload && typeof payload.enabled !== 'boolean') {
+    return { ok: false, error: '클릭 모드 값 오류' };
+  }
+  const enabled = isRecord(payload) && typeof payload.enabled === 'boolean' ? payload.enabled : !S.clickMode;
   return setClickMode(enabled, '설정 창');
 }
 

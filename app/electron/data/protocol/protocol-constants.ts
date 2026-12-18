@@ -3,7 +3,7 @@ export const PROTOCOL_VERSION = 2 as const;
 
 export const MAP_ICON_KIND_LIST = ['waypoint', 'statue', 'domain', 'stronghold', 'palace', 'seal'] as const;
 export type MapIconKind = typeof MAP_ICON_KIND_LIST[number];
-export const MAP_ICON_KINDS: ReadonlySet<MapIconKind> = new Set(MAP_ICON_KIND_LIST);
+export const MAP_ICON_KINDS: ReadonlySet<string> = new Set(MAP_ICON_KIND_LIST);
 export const MAP_ICON_MAX_PER_FRAME = 200;
 export const MAP_ICON_MAX_PER_KIND = 20;
 

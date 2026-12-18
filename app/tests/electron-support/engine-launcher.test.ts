@@ -1,5 +1,17 @@
-import {describe, expect, it} from 'vitest';
-import {engineProcessEnv} from '../../electron/support/engine-launcher';
+import {describe, expect, it, vi} from 'vitest';
+import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
+
+const spawnMock = vi.hoisted(() => vi.fn());
+const commandMock = vi.hoisted(() => vi.fn());
+vi.mock('node:child_process', () => ({ spawn: spawnMock }));
+vi.mock('../../electron/support/engine-client', () => ({
+  EngineClient: class {
+    constructor() { commandMock('construct'); }
+    command(...args: unknown[]) { commandMock('command', ...args); }
+  },
+}));
+import {engineProcessEnv, spawnEngineProcess} from '../../electron/support/engine-launcher';
 
 describe('engine process environment', () => {
   const base = {wsPort: 41234, token: 'secret', fixtureMode: false, logFile: 'engine.log'};
@@ -19,5 +31,31 @@ describe('engine process environment', () => {
     expect(env.GENSHIN_OVERLAY_FIXTURE).toBe('1');
     expect(env.GENSHIN_OVERLAY_GUARD_NOCAPTURE).toBe('1');
     expect(env.GENSHIN_OVERLAY_LOG_FILE).toBe('engine.log');
+  });
+});
+
+describe('engine process spawn error handling', () => {
+  it('logs a spawn error and routes it through onExit once', () => {
+    const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough };
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    spawnMock.mockReturnValueOnce(child);
+    const onLog = vi.fn();
+    const onExit = vi.fn();
+    const onMessage = vi.fn();
+    spawnEngineProcess(
+      { wsPort: 41234, token: 'secret', venvPython: 'python', engineEntry: 'engine.py', engineDir: '/tmp', fixtureMode: false, logFile: 'engine.log' },
+      { v: 2, type: 'app.configure', config: {} } as never,
+      onMessage,
+      onLog,
+      onExit,
+    );
+
+    child.emit('error', new Error('spawn EACCES'));
+    child.emit('exit', null);
+
+    expect(onLog).toHaveBeenCalledWith('error', expect.stringContaining('spawn EACCES'));
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(onExit).toHaveBeenCalledWith(null);
   });
 });

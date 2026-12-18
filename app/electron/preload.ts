@@ -1,19 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import { isProfileScopedChannel } from './ipc-profile-scope';
+import type { InputSnapshot } from './main/overlay/overlay-input';
 
 // 제한된 preload IPC: 정해진 채널만 노출, 임의 문자열 채널은 전달하지 않는다.
 let profileEpoch = 0;
 ipcRenderer.on('profile:changed', (_e, state) => { profileEpoch = state.profileEpoch; });
 
-export interface OverlayInputStatePayload {
-  armed: boolean;
-  healthy: boolean;
-  receiving: boolean;
-  chord?: string;
-  chordMask?: number;
-  clickMode?: boolean;
-  state: number;
-  protectionOk: boolean;
-}
+export type OverlayInputStatePayload = InputSnapshot;
 
 const INPUT_API = {
   onGameWindows: (cb:(v:unknown)=>void)=>{const l=(_e:unknown,v:unknown)=>cb(v);ipcRenderer.on('game:windows',l);return ()=>ipcRenderer.removeListener('game:windows',l);},
@@ -121,7 +114,7 @@ const API = {
       'import:progress', 'export:progress', 'panel:input', 'shortcuts:set', 'input:set_click_mode',
     ]);
     if (!allowed.has(channel)) return Promise.reject(new Error(`허용되지 않은 IPC 채널: ${channel}`));
-    const scoped = /^(profiles:|filters:|panel:|collected:|favorites:|markers:input$|undo$|import:|export:|sync:(connect|diff|apply_remote|push_all|flush)$)/.test(channel);
+    const scoped = isProfileScopedChannel(channel);
     return ipcRenderer.invoke(channel, scoped ? {__genshinOverlayProfile:profileEpoch,payload} : payload).then(result => {
       if (channel === 'state:get' && typeof result?.profileEpoch === 'number') profileEpoch = Math.max(profileEpoch,result.profileEpoch);
       return result;

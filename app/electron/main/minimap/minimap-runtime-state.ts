@@ -49,6 +49,26 @@ export function minimapCalibrationHold(): boolean {
     minimapSettings().enabled && minimapPoseAvailable();
 }
 
+interface MinimapSettingsRaw {
+  enabled?: boolean;
+  auto?: boolean;
+  dynamicScale?: boolean;
+  placeCache?: boolean;
+  scaleByMap?: Record<string, unknown>;
+}
+
+function isMinimapSettingsRaw(value: unknown): value is MinimapSettingsRaw {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const raw = value as Record<string, unknown>;
+  for (const key of ['enabled', 'auto', 'dynamicScale', 'placeCache']) {
+    if (raw[key] !== undefined && typeof raw[key] !== 'boolean') return false;
+  }
+  if (raw.scaleByMap !== undefined) {
+    if (!raw.scaleByMap || typeof raw.scaleByMap !== 'object' || Array.isArray(raw.scaleByMap)) return false;
+  }
+  return true;
+}
+
 function readScaleByMap(raw: Record<string, unknown> | undefined): Record<string, number> {
   const scaleByMap: Record<string, number> = {};
   for (const [key, value] of Object.entries(raw ?? {})) {
@@ -71,7 +91,7 @@ function buildMinimapSettings(raw: { enabled?: boolean; auto?: boolean; dynamicS
 
 export function minimapSettings(): MinimapSettingsState {
   if (!S.minimapSettingsCache) {
-    const raw = S.persist.getSetting<{ enabled?: boolean; auto?: boolean; dynamicScale?: boolean; placeCache?: boolean; scaleByMap?: Record<string, unknown> }>('minimap', { enabled: true, auto: true, scaleByMap: {} });
+    const raw = S.persist.getSettingValidated<MinimapSettingsRaw>('minimap', { enabled: true, auto: true, scaleByMap: {} }, isMinimapSettingsRaw);
     S.minimapSettingsCache = buildMinimapSettings(raw);
   }
   return S.minimapSettingsCache;

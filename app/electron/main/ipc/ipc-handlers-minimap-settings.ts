@@ -1,4 +1,5 @@
 // IPC 핸들러: 미니맵 설정 저장/장소 캐시 삭제 채널.
+import { isRecord } from '../../data/number-guards';
 import fs from 'node:fs';
 import path from 'node:path';
 import { log } from '../../data/db';
@@ -7,22 +8,16 @@ import { broadcastMinimapState, minimapStatePayload } from '../minimap/minimap-s
 import { minimapCaptureWidth } from '../minimap/minimap-pose-projection';
 import { broadcast } from '../overlay/broadcast';
 import { minimapDataActive, minimapSettings } from '../minimap/minimap-runtime-state';
-import { clearMinimapRoster, invalidateMarkerDataCaches, pushMarkers } from '../minimap/minimap-roster-push';
+import { clearBroadcastMarkers, clearMinimapRoster, invalidateMarkerDataCaches, pushMarkers } from '../minimap/minimap-roster-push';
 import { notifyEngineMinimapAnchor } from '../minimap/engine-anchor-sync';
 import { hideOverlay, showOverlay } from '../overlay/overlay-visibility';
 import { publishCaptureDiagnostics } from '../overlay/capture-diagnostics';
 import { clearOverlayInputTargets } from '../overlay/overlay-input-targets';
 import { saveMinimapSettings } from '../minimap/minimap-settings-apply';
 import type { MinimapSettingsState } from '../../main-types';
+import { logIpcFailure } from '../../support/errorhandler';
 import { S } from '../../main-state';
 
-interface MinimapSettingsPatch {
-  enabled?: unknown;
-  auto?: unknown;
-  dynamicScale?: unknown;
-  placeCache?: unknown;
-  scale?: unknown;
-}
 
 const MIN_MINIMAP_SCALE = 0.1;
 const MAX_MINIMAP_SCALE = 8;
@@ -33,7 +28,7 @@ function readMinimapBoolean(value: unknown, fallback: boolean, errorMessage: str
   return { ok: true, value };
 }
 
-function parseMinimapSettingsPatch(p: MinimapSettingsPatch): { error: string } | { settings: MinimapSettingsState } {
+function parseMinimapSettingsPatch(p: Record<string, unknown>): { error: string } | { settings: MinimapSettingsState } {
   const cur = minimapSettings();
   const enabled = readMinimapBoolean(p.enabled, cur.enabled, '미니맵 사용 값 오류');
   if (!enabled.ok) return { error: enabled.error };
@@ -46,7 +41,7 @@ function parseMinimapSettingsPatch(p: MinimapSettingsPatch): { error: string } |
   return { settings: { enabled: enabled.value, auto: auto.value, dynamicScale: dynamicScale.value, placeCache: placeCache.value, scaleByMap: { ...cur.scaleByMap } } };
 }
 
-function updateAutoStatusWithoutScale(p: MinimapSettingsPatch, settings: MinimapSettingsState): void {
+function updateAutoStatusWithoutScale(p: Record<string, unknown>, settings: MinimapSettingsState): void {
   if (!settings.auto) S.minimapAutoStatus = { state: 'off' };
   else if (p.auto === true) S.minimapAutoStatus = { state: 'idle' };
 }
@@ -72,7 +67,7 @@ function storeMinimapScale(value: number, mapId: number, floor: number | null, s
   return null;
 }
 
-function applyMinimapScaleSetting(p: MinimapSettingsPatch, settings: MinimapSettingsState): string | null {
+function applyMinimapScaleSetting(p: Record<string, unknown>, settings: MinimapSettingsState): string | null {
   if (p.scale === undefined) {
     updateAutoStatusWithoutScale(p, settings);
     return null;
@@ -96,15 +91,13 @@ function refreshMinimapOverlayAfterSettings(): void {
     hideOverlay();
     clearMinimapRoster();
     clearOverlayInputTargets();
-    S.currentMarkers = [];
-    S.rosterSignature = '';
-    broadcast('markers:set', []);
+    clearBroadcastMarkers();
     return;
   }
   pushMarkers(false);
 }
 
-function updateMinimapSettingsFromPatch(p: MinimapSettingsPatch): string | null {
+function updateMinimapSettingsFromPatch(p: Record<string, unknown>): string | null {
   const parsed = parseMinimapSettingsPatch(p);
   if ('error' in parsed) return parsed.error;
   const settings = parsed.settings;
@@ -128,6 +121,7 @@ function clearMinimapPlaceCache(): { error: string } | { ok: true; entries: 0 } 
     try {
       fs.rmSync(path.join(S.userDataDir, 'minimap-places'), { recursive: true, force: true });
     } catch (err) {
+      logIpcFailure(S.db, 'ipc', 'minimap:place_cache_clear', err);
       return { error: `장소 캐시 삭제 실패: ${String(err)}` };
     }
   }
@@ -146,9 +140,8 @@ function clearMinimapPlaceCache(): { error: string } | { ok: true; entries: 0 } 
 }
 
 function handleMinimapSettings(payload: unknown): unknown {
-  const p = payload as MinimapSettingsPatch | null;
-  if (!p || typeof p !== 'object') return { error: '미니맵 설정 형식 오류' };
-  const error = updateMinimapSettingsFromPatch(p);
+  if (!isRecord(payload)) return { error: '미니맵 설정 형식 오류' };
+  const error = updateMinimapSettingsFromPatch(payload);
   if (error) return { error };
   publishCaptureDiagnostics();
   return { ok: true, ...minimapStatePayload() };

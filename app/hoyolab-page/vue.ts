@@ -152,12 +152,6 @@ export function findMarkStatusComponent(root: VueLike | null, mapId: number, poi
   return state.best;
 }
 
-/**
- * 마커 종류 패널(사이트 코드의 filterPanel)을 찾는다. 이 컴포넌트가 현재 지도의
- * 라벨 트리(filteredMarkerTypesData)와 표시 토글(toggleLayer)을 들고 있다.
- * 체크 상태는 각 leaf 노드의 layerVisible이며, 그룹(부모) 상태는 자식들의 AND로
- * 사이트가 계산한다. 여러 후보가 있으면 데이터가 실제 있는 컴포넌트를 우선한다.
- */
 interface FilterPanelState {
   best: VueLike | null;
   bestScore: number;

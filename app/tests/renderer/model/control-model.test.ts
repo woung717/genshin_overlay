@@ -1,6 +1,9 @@
 // control model의 순수 파서·액션 해석·Pixi 수명주기 가드 테스트.
 import { describe, expect, it, vi } from 'vitest';
-import { parseEngineState, parseSyncState } from '../../../src/control/model/controlSnapshot';
+import { SYNC_STATES } from '../../../electron/hoyolab/hoyolab-types';
+import {
+  parseDebugSnapshot, parseEngineState, parseMapCalibrationSnapshot, parseSyncState,
+} from '../../../src/control/model/controlSnapshot';
 import {
   exceptionOutcome, failureOutcome, responseEnvelopeFailure, responseFailure, responseRecord, successOutcome,
   type ActionInvoke,
@@ -10,7 +13,8 @@ import *
 import { interpretSyncFollowResponse, requestSyncFollow } from '../../../src/control/model/syncActions';
 import { interpretRecognitionLayerResponse } from '../../../src/control/model/recognitionActions';
 import { initialMinimapUi, minimapReducer } from '../../../src/control/model/minimapSectionState';
-import { INITIAL_SHORTCUTS_UI, resolveInitialShortcut, shortcutsReducer } from '../../../src/control/model/shortcutsSectionState';
+import { INITIAL_SHORTCUTS_UI, shortcutsReducer } from '../../../src/control/model/shortcutsSectionState';
+import { parseInputStatus, resolveInitialShortcut } from '../../../src/control/model/shortcutsInputParsing';
 import {
   createPixiTeardown, startGuardedPixiInit,
   type DisposablePixiApp, type PixiInitGuard,
@@ -46,12 +50,56 @@ describe('controlSnapshot parsers', () => {
     expect(parseSyncState(minimal)).toEqual({ ...minimal, account_name: null, page_map_id: null });
     expect(parseSyncState({ ...minimal, account_name: null, page_map_id: null }))
       .toEqual({ ...minimal, account_name: null, page_map_id: null });
+    for (const state of SYNC_STATES) {
+      expect(parseSyncState({ ...minimal, state }))
+        .toEqual({ ...minimal, state, account_name: null, page_map_id: null });
+    }
     expect(parseSyncState({ ...minimal, state: 'connected' })).toBeNull();
     expect(parseSyncState({ ...minimal, account_name: 1 })).toBeNull();
     expect(parseSyncState({ ...minimal, page_map_id: '2' })).toBeNull();
     expect(parseSyncState({ ...minimal, pending_writes: Number.NaN })).toBeNull();
     expect(parseSyncState({ ...minimal, account_known: 'yes' })).toBeNull();
     expect(parseSyncState(null)).toBeNull();
+  });
+
+  it('validates calibration snapshot sub-objects and rejects malformed values', () => {
+    const calibration = {
+      enabled: true,
+      pairs: 12,
+      maps: [{ mapId: 2, floorId: null, pairs: 5, updatedAt: 100 }],
+      current: { mapId: 2, floorId: 1, pairs: 3, mode: 'affine', coverage: 0.75 },
+      lastIcons: { at: 10, count: 2, kinds: { chest: 1, domain: 1 } },
+      lastReject: 'low_confidence',
+    };
+    expect(parseMapCalibrationSnapshot(calibration)).toEqual(calibration);
+    expect(parseMapCalibrationSnapshot({ enabled: false })).toEqual({ enabled: false });
+    expect(parseMapCalibrationSnapshot({ current: null, lastIcons: null, lastReject: null }))
+      .toEqual({ current: null, lastIcons: null, lastReject: null });
+    expect(parseMapCalibrationSnapshot({ maps: [{ mapId: 2, floorId: 0, pairs: 1 }] }))
+      .toEqual({ maps: [{ mapId: 2, floorId: 0, pairs: 1 }] });
+
+    const malformed = [
+      null, [], 'bad',
+      { ...calibration, enabled: 'yes' },
+      { ...calibration, pairs: Number.NaN },
+      { ...calibration, maps: 'bad' },
+      { ...calibration, maps: [{ mapId: 2, floorId: null, pairs: 1, updatedAt: 'today' }] },
+      { ...calibration, current: { ...calibration.current, mode: 'nearest' } },
+      { ...calibration, current: { ...calibration.current, coverage: '0.5' } },
+      { ...calibration, lastIcons: { ...calibration.lastIcons, kinds: { chest: '1' } } },
+      { ...calibration, lastIcons: { ...calibration.lastIcons, kinds: null } },
+      { ...calibration, lastReject: 4 },
+    ];
+    for (const value of malformed) expect(parseMapCalibrationSnapshot(value)).toBeNull();
+  });
+
+  it('validates debug snapshot values', () => {
+    expect(parseDebugSnapshot({ captureOverlay: true })).toEqual({ captureOverlay: true });
+    expect(parseDebugSnapshot({ captureOverlay: false })).toEqual({ captureOverlay: false });
+    expect(parseDebugSnapshot({})).toEqual({});
+    expect(parseDebugSnapshot({ captureOverlay: 'yes' })).toBeNull();
+    expect(parseDebugSnapshot(null)).toBeNull();
+    expect(parseDebugSnapshot([])).toBeNull();
   });
 });
 
@@ -320,13 +368,40 @@ describe('section state reducers', () => {
     expect(ui).toMatchObject({ enabled: false, scale: 3, placeCache: true });
   });
 
+  it('normalizes canonical and legacy overlay input payloads into one typed shape', () => {
+    expect(parseInputStatus({
+      armed: true, clickChord: 'Alt', clickChordMask: 8, healthy: true, receiving: true,
+      state: 3, clickMode: true, mode: 'minimap',
+      protection: { ok: true, error: 'partial' }, elevation: { self: true, game: null },
+    })).toEqual({
+      armed: true, clickChord: 'Alt', clickChordMask: 8, healthy: true, receiving: true,
+      state: 3, clickMode: true, mode: 'minimap',
+      protection: { ok: true, error: 'partial' }, elevation: { self: true, game: null },
+    });
+    expect(parseInputStatus({
+      armed: false, chord: 'Ctrl', chordMask: 2, healthy: false, receiving: false,
+      state: 1, clickMode: false, protectionOk: false, elevation: null,
+    })).toEqual({
+      armed: false, clickChord: 'Ctrl', clickChordMask: 2, healthy: false, receiving: false,
+      state: 1, clickMode: false, protection: { ok: false }, elevation: null,
+    });
+    expect(parseInputStatus({ armed: 'yes' })).toBeNull();
+    expect(parseInputStatus({ clickChordMask: 1.5 })).toBeNull();
+    expect(parseInputStatus({ mode: 'other' })).toBeNull();
+    expect(parseInputStatus({ protection: { ok: true, error: 4 } })).toBeNull();
+    expect(parseInputStatus(null)).toBeNull();
+  });
+
   it('resolves initial shortcut payloads and applies shortcut transitions', () => {
     expect(resolveInitialShortcut(null)).toEqual({ input: null, shortcut: null });
     const resolved = resolveInitialShortcut({
       shortcuts: { toggle: 'Ctrl+Alt+O', quit: 'Ctrl+Alt+Q' },
-      input: { clickChord: 'Ctrl', clickMode: true },
+      input: { clickChord: 'Ctrl', clickMode: true, armed: true },
     });
+    expect(resolved.input).toMatchObject({ clickChord: 'Ctrl', clickMode: true, armed: true });
     expect(resolved.shortcut).toEqual({ toggle: 'Ctrl+Alt+O', quit: 'Ctrl+Alt+Q', chord: 'Ctrl' });
+    expect(resolveInitialShortcut({ shortcuts: { toggle: 'Ctrl+O', quit: 4 }, input: { clickChord: 5 } }))
+      .toEqual({ input: null, shortcut: { toggle: 'Ctrl+O', quit: '', chord: 'Shift' } });
     let ui = shortcutsReducer(INITIAL_SHORTCUTS_UI, { type: 'initial', input: resolved.input, shortcut: resolved.shortcut });
     expect(ui).toMatchObject({ toggle: 'Ctrl+Alt+O', quit: 'Ctrl+Alt+Q', saved: { clickChord: 'Ctrl' } });
     ui = shortcutsReducer(ui, { type: 'toggleBit', bit: 1, on: true });

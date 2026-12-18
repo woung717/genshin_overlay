@@ -3,6 +3,7 @@ import { log } from '../../../data/db';
 import { invalidateMarkerDataCaches, pushMarkers } from '../../minimap/minimap-roster-push';
 import { queueAccount } from '../hoyolab-collection-mutations';
 import { hoyolabWebContents } from '../hoyolab-page-bridge';
+import { logFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
 
 
@@ -59,7 +60,7 @@ export function handleHoyolabPinChanged(payload: unknown, sender: Electron.WebCo
       S.persist.supersedePendingOps(account, mapId, [pointId], 'HoYoLAB 지도에서 직접 변경됨');
     });
   } catch (error) {
-    log(S.db, 'warn', 'hoyolab-map', `지도 창 핀 동기화 실패: ${String(error)}`);
+    logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 핀 동기화 실패', error);
     return;
   }
   invalidateMarkerDataCaches();
@@ -88,7 +89,7 @@ export function handleHoyolabMapMarkerInput(payload: unknown, sender: Electron.W
       S.persist.pushUndo({ kind: 'favorites', map_id: mapId, entries: uh.previous });
     });
   } catch (error) {
-    log(S.db, 'warn', 'hoyolab-map', `지도 창 즐겨찾기 변경 실패: ${String(error)}`);
+    logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 즐겨찾기 변경 실패', error);
     return;
   }
   pushMarkers();

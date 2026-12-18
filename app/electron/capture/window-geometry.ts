@@ -1,4 +1,5 @@
 import type { GameWindowMessage, RectF } from '../data/protocol/protocol';
+import type { CoordinateSpace } from '../data/protocol/protocol-game';
 
 /**
  * 최소화 복귀 애니메이션 중 macOS는 실제 게임 창 대신 아주 작은(예: 111×155)
@@ -19,7 +20,7 @@ export function isPlausibleGameContent(rect: RectF): boolean {
  * desktop origin by a monitor scale is incorrect on mixed-DPI desktops.
  */
 export function windowGeometry(
-  msg: GameWindowMessage & { coordinate_space?: 'dip' | 'physical'; capture_width?: number; capture_height?: number },
+  msg: GameWindowMessage & { coordinate_space?: CoordinateSpace; capture_width?: number; capture_height?: number },
   physicalToDip: (rect: RectF) => RectF,
 ): { rect: RectF; scale: { x: number; y: number } } | null {
   const r = msg.content_rect;

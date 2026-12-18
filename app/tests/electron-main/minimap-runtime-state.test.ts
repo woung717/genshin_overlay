@@ -57,6 +57,8 @@ import {
   minimapRosterMarkerVisible,
   minimapSettings,
 } from '../../electron/main/minimap/minimap-runtime-state';
+import { applyMinimapCalibration, applyMinimapResync } from '../../electron/main/minimap/minimap-settings-apply';
+import type { MinimapMessage } from '../../electron/data/protocol/protocol';
 
 const circleDip = { x: 100, y: 100, radius: 150 };
 
@@ -106,7 +108,60 @@ describe('minimap runtime state predicates', () => {
     S.minimapSettingsCache = null;
     S.persist = {
       getSetting: vi.fn(() => ({ enabled: true, auto: true, scaleByMap: { '2': 0.75 } })),
+      getSettingValidated: vi.fn((_key: string, _fallback: unknown, guard: (value: unknown) => boolean) => {
+        const raw = { enabled: true, auto: true, scaleByMap: { '2': 0.75 } };
+        return guard(raw) ? raw : _fallback;
+      }),
     } as never;
     expect(minimapSettings()).toMatchObject({ enabled: true, auto: true, dynamicScale: true, scaleByMap: { '2': 0.75 } });
+  });
+});
+
+describe('minimap resync auto gate', () => {
+  it('leaves anchor, track, and status untouched when automatic adjustment is disabled', () => {
+    const resync = {
+      id: 1, session: 2, map_id: 2, floor_id: null,
+      x: 500, y: 600, scale: 0.5, shift: [3, -4] as [number, number],
+      inliers: 20, score: 0.9,
+    };
+    const msg: MinimapMessage = {
+      v: 2, type: 'engine.minimap', seq: 1, visible: true, lost: false,
+      circle: { x: 0, y: 0, radius: 10 }, dx: 0, dy: 0, session: 2,
+    };
+    S.minimapAnchor = { mapId: 2, floor: null, x: 100, y: 100 };
+    S.minimapTrack = { dx: 10, dy: 20 };
+    S.minimapAutoStatus = { state: 'manual' };
+    S.minimapSession = 2;
+    S.minimapSettingsCache = { ...(S.minimapSettingsCache ?? minimapSettings()), auto: false };
+    S.db = { prepare: vi.fn(() => ({ run: vi.fn() })) } as never;
+
+    expect(applyMinimapResync(resync, msg)).toBe(false);
+
+    expect(S.minimapAnchor).toEqual({ mapId: 2, floor: null, x: 100, y: 100 });
+    expect(S.minimapTrack).toEqual({ dx: 10, dy: 20 });
+    expect(S.minimapAutoStatus).toEqual({ state: 'manual' });
+
+    S.minimapSettingsCache = { ...minimapSettings(), auto: true };
+    S.candidateCache = { clear: vi.fn() } as never;
+    S.minimapRoster = null;
+    expect(applyMinimapResync(resync, msg)).toBe(true);
+    expect(S.minimapAnchor).toEqual({ mapId: 2, floor: null, x: 500, y: 600 });
+    expect(S.minimapTrack).toEqual({ dx: 0, dy: 0 });
+    expect(S.minimapAutoStatus?.state).toBe('applied');
+  });
+});
+
+describe('minimap calibration validation', () => {
+  it('rejects automatic calibration with non-positive map ids', () => {
+    S.minimapSettingsCache = { ...(S.minimapSettingsCache ?? minimapSettings()), auto: true };
+    S.mapOpen = false;
+    S.db = { prepare: vi.fn(() => ({ run: vi.fn() })) } as never;
+    const calibration = {
+      ok: true, scale: 1, anchor_x: 10, anchor_y: 20, inliers: 10, score: 0.9,
+      rotation: 0, dx: 0, dy: 0, map_id: 2, floor_id: null,
+    } as NonNullable<MinimapMessage['calibration']>;
+    for (const mapId of [0, -2]) {
+      expect(applyMinimapCalibration({ ...calibration, map_id: mapId })).toBe(false);
+    }
   });
 });

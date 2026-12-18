@@ -4,6 +4,8 @@ import path from 'node:path';
 import { broadcastMinimapState } from '../minimap/minimap-state-payload';
 import { minimapDataActive } from '../minimap/minimap-runtime-state';
 import { hideOverlay, showOverlay } from '../overlay/overlay-visibility';
+import { log } from '../../data/db';
+import { logFailure } from '../../support/errorhandler';
 import { S } from '../../main-state';
 
 function restoreMainWindowAfterFocus(): void {
@@ -68,6 +70,10 @@ function onMainWindowHide(): void {
   S.windowThumbnails.clear(true);
 }
 
+function logControlLoadFailure(error: unknown): void {
+  logFailure(S.db, 'error', 'window', 'control renderer load failed', error);
+}
+
 export function createMainWindow(): void {
   if (S.mainWin && !S.mainWin.isDestroyed()) { showControlWindow(); return; }
   S.mainWin = new BrowserWindow({
@@ -76,7 +82,10 @@ export function createMainWindow(): void {
     webPreferences: { nodeIntegration: false, contextIsolation: true, preload: path.join(S.APP_ROOT, 'dist', 'main', 'preload.js') },
   });
   S.mainWin.webContents.setWindowOpenHandler(denyWindowOpen);
-  void S.mainWin.loadURL(new URL(`${asRendererUrl()}?window=control`).href);
+  S.mainWin.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    log(S.db, 'error', 'window', `control renderer load failed code=${code} desc=${desc} url=${url}`);
+  });
+  void S.mainWin.loadURL(new URL(`${asRendererUrl()}?window=control`).href).catch(logControlLoadFailure);
   S.mainWin.show();
   S.mainWin.focus();
   if (!S.fixtureMode && process.platform === 'darwin') app.focus({ steal: true });

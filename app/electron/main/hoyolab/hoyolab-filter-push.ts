@@ -2,7 +2,9 @@
 import { log } from '../../data/db';
 import type { HoyolabFilterSource, HoyolabLabelVisibility } from '../../hoyolab/hoyolab-filter-sync';
 import { HOYOLAB_FILTER_SYNC_RETRY_MS } from '../../hoyolab/hoyolab-filter-sync';
-import { applyHoyolabFilterRows } from './hoyolab-filter-apply';
+import type { HoyolabLabelsWriteResponse } from '../../hoyolab/hoyolab-types';
+import { writeHoyolabMapWindowLabelFilters } from './hoyolab-filter-apply';
+import { logFailure } from '../../support/errorhandler';
 import { S } from '../../main-state';
 
 function filterRowsForLabelIds(labelIds: readonly number[], stored: Map<number, boolean>): HoyolabLabelVisibility[] {
@@ -57,19 +59,28 @@ export function scheduleHoyolabFilterRetry(source: HoyolabFilterSource): void {
   }, HOYOLAB_FILTER_SYNC_RETRY_MS);
 }
 
-/** 기준과 어긋난 행을 한 페이지에 적용한다. 실패하면 짧은 간격으로 최대 3번 재시도한다. */
+function resetHoyolabFilterRetry(source: HoyolabFilterSource): void {
+  S.hoyolabFilterSyncRetryAttempts[source] = 0;
+  const pending = S.hoyolabFilterSyncRetryTimers[source];
+  if (pending) {
+    clearTimeout(pending);
+    S.hoyolabFilterSyncRetryTimers[source] = undefined;
+  }
+}
+
+async function writeAndConfirmHoyolabFilterRows(rows: HoyolabLabelVisibility[]): Promise<HoyolabLabelsWriteResponse | null> {
+  const response = await writeHoyolabMapWindowLabelFilters(rows);
+  if (response?.ok === true) S.hoyolabFilterSyncState.confirmApplied('mapWindow', rows);
+  return response;
+}
+
+/** 기준과 어긋난 행을 공유 페이지에 적용한다. 실패하면 짧은 간격으로 최대 3번 재시도한다. */
 export async function flushHoyolabFilterPending(source: HoyolabFilterSource): Promise<number> {
   const rows = S.hoyolabFilterSyncState.pendingFor(source);
   if (!rows.length) return 0;
-  const ok = await applyHoyolabFilterRows(source, rows);
-  if (ok) {
-    S.hoyolabFilterSyncState.confirmApplied(source, rows);
-    S.hoyolabFilterSyncRetryAttempts[source] = 0;
-    const pending = S.hoyolabFilterSyncRetryTimers[source];
-    if (pending) {
-      clearTimeout(pending);
-      S.hoyolabFilterSyncRetryTimers[source] = undefined;
-    }
+  const response = await writeAndConfirmHoyolabFilterRows(rows);
+  if (response?.ok === true) {
+    resetHoyolabFilterRetry(source);
     return rows.length;
   }
   warnHoyolabFilterSync(`마커 표시 선택 적용 실패 source=${source} rows=${rows.length} (재시도 예약)`);
@@ -77,14 +88,32 @@ export async function flushHoyolabFilterPending(source: HoyolabFilterSource): Pr
   return 0;
 }
 
+export interface HoyolabFilterPushResult {
+  filters: HoyolabLabelVisibility[];
+  response: HoyolabLabelsWriteResponse | null;
+}
+
+/** 앱의 유효 필터 전체를 공유 페이지에 적용한다. 수동 적용도 자동 동기화와 같은 쓰기 경로를 쓴다. */
+export async function pushAllAppLabelFiltersToHoyolab(): Promise<HoyolabFilterPushResult> {
+  const filters = allDefaultFilterRows(S.persist.getLabelFilters());
+  if (!filters.length) return { filters, response: null };
+  S.hoyolabFilterSyncState.setValues(filters);
+  const response = await writeAndConfirmHoyolabFilterRows(filters);
+  if (response?.ok === true) resetHoyolabFilterRetry('mapWindow');
+  return { filters, response };
+}
+
 export function enqueueHoyolabFilterFlush(source: HoyolabFilterSource): void {
   S.hoyolabFilterSyncChain = S.hoyolabFilterSyncChain
     .then(async () => { await flushHoyolabFilterPending(source); })
-    .catch((error) => warnHoyolabFilterSync(`마커 표시 선택 적용 실패: ${String(error).slice(0, 180)}`));
+    .catch((error) => warnHoyolabFilterSync('마커 표시 선택 적용 실패', error));
 }
 
-export function warnHoyolabFilterSync(message: string): void {
+export function warnHoyolabFilterSync(message: string, error?: unknown): void {
   if (Date.now() - S.hoyolabFilterSyncErrorLogAt <= 10_000) return;
   S.hoyolabFilterSyncErrorLogAt = Date.now();
-  try { log(S.db, 'warn', 'hoyolab-map', message); } catch { /* ignore */ }
+  try {
+    if (error === undefined) log(S.db, 'warn', 'hoyolab-map', message);
+    else logFailure(S.db, 'warn', 'hoyolab-map', message, error);
+  } catch { /* ignore */ }
 }

@@ -23,6 +23,7 @@ const LABELS = [
 ];
 
 const baseStore = (): Partial<AppState> => ({
+  actionError: null,
   collapsed: false,
   panelTab: 'markers',
   filters: {},
@@ -72,6 +73,16 @@ describe('Panel helpers', () => {
     expect(useApp.getState().panel.markerSize).toBe(1.5);
     expect(useApp.getState().panel.opacity).toBe(0.6);
     expect(bridge.invoke).toHaveBeenCalledWith('panel:settings', expect.objectContaining({ markerSize: 1.5, opacity: 0.6 }));
+  });
+
+  it('reverts optimistic slider update and surfaces failure when persistence rejects', async () => {
+    const previous = useApp.getState().panel;
+    vi.mocked(bridge.invoke).mockRejectedValueOnce(new Error('save down'));
+    updatePanelSettings({ markerSize: 1.5 });
+    expect(useApp.getState().panel.markerSize).toBe(1.5);
+    for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    expect(useApp.getState().panel).toEqual(previous);
+    expect(useApp.getState().actionError).toContain('Error: save down');
   });
 });
 

@@ -5,7 +5,8 @@ import { colors, compactButtonStyle, compactToggleButtonStyle, textInputStyle } 
 import {
   CHORD_ALT, CHORD_CTRL, CHORD_META, CHORD_SHIFT, clickChordLabel,
 } from '../../electron/input/click-chord';
-import type { InputStatus, SavedShortcuts } from './model/shortcutsSectionState';
+import type { InputStatus } from './model/shortcutsInputParsing';
+import type { SavedShortcuts } from './model/shortcutsSectionState';
 import { useShortcutsSection } from './hooks/useShortcutsSection';
 
 const MODIFIER_CHOICES = [

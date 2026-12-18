@@ -1,4 +1,5 @@
 // IPC 핸들러: 앱 정보/업데이트 관련 채널.
+import { isRecord } from '../../data/number-guards';
 import { app, shell } from 'electron';
 import { isUpdateAvailable, RELEASES_PAGE_URL } from '../../support/updater';
 import { applyDownloadedUpdate } from '../runtime/update/app-update-apply';
@@ -27,7 +28,10 @@ async function handleUpdateCheck(payload: unknown, sender?: Electron.WebContents
   if (!isControlSender(sender)) {
     return { ok: false, current: app.getVersion(), latest: null, updateAvailable: false, error: CONTROL_ONLY_ERROR };
   }
-  const force = !!(payload as { force?: unknown } | undefined)?.force;
+  if (payload !== undefined && payload !== null && !isRecord(payload)) return { ok: false, error: '업데이트 확인 요청 형식 오류' };
+  const forceRaw = isRecord(payload) ? payload.force : undefined;
+  if (forceRaw !== undefined && typeof forceRaw !== 'boolean') return { ok: false, error: '업데이트 확인 요청 형식 오류' };
+  const force = forceRaw === true;
   return await checkForUpdate(force);
 }
 

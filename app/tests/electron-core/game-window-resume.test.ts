@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { isTransientWindowLoss, nextGameWindowMinimized } from '../../electron/capture/game-window';
+import { COORDINATE_SPACES, isTransientWindowLoss, nextGameWindowMinimized } from '../../electron/capture/game-window';
+
+it('exports the canonical coordinate-space list for renderer sanitizers', () => {
+  expect(COORDINATE_SPACES).toEqual(['dip', 'physical']);
+});
 
 describe('game window loss classification', () => {
   it('treats minimize/hidden/inactive as a transient capture gap', () => {

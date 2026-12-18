@@ -1,6 +1,20 @@
 // 엔진 → 앱 메시지 타입 정의.
 import { PROTOCOL_VERSION, type MapIconKind } from './protocol-constants';
+import type { MinimapAnchorSourceValue } from '../../map/minimap/types';
 export type { MapIconKind };
+
+export const DETECTION_METHODS = ['template_close', 'template_anchors'] as const;
+export type DetectionMethod = typeof DETECTION_METHODS[number];
+export const LOCATION_MODES = ['sift', 'flow'] as const;
+export type LocationMode = typeof LOCATION_MODES[number];
+export const PLAYER_STYLES = ['disk', 'glow'] as const;
+export type PlayerStyle = typeof PLAYER_STYLES[number];
+export const MINIMAP_CORRECTION_METHODS = ['sift', 'orb'] as const;
+export type MinimapCorrectionMethod = typeof MINIMAP_CORRECTION_METHODS[number];
+export const MINIMAP_CLOSE_VERIFICATION_METHODS = ['sift', 'orb', 'ncc', 'phase'] as const;
+export type MinimapCloseVerificationMethod = typeof MINIMAP_CLOSE_VERIFICATION_METHODS[number];
+export const MINIMAP_PLACE_METHODS = ['sift'] as const;
+export type MinimapPlaceMethod = typeof MINIMAP_PLACE_METHODS[number];
 
 export interface EngineHello {
   v: typeof PROTOCOL_VERSION;
@@ -24,7 +38,7 @@ export interface DetectionMessage {
   type: 'engine.detection';
   seq: number;
   map_open: boolean;
-  method: 'template_close' | 'template_anchors';
+  method: DetectionMethod;
   score: number;
   open_frames: number;
   close_frames: number;
@@ -61,12 +75,12 @@ export interface LocationMessage {
   map_id: number | null;
   layer_known?: boolean;
   generation?: number;
-  mode?: 'sift' | 'flow';
+  mode?: LocationMode;
   flow_failure?:string|null;anchor_failure?:string|null;
   captured_at?: number;
   timings?: {capture_ms:number;detect_ms:number;match_ms:number};
   /** 큰 지도에서 찾은 플레이어 마커의 캡처 px 좌표. 지도 중심이 플레이어와 다를 때 기준으로 쓴다. */
-  player?: { x: number; y: number; radius: number; score: number; cyan?: number; dark?: number; gold?: number; style?: 'disk' | 'glow' };
+  player?: { x: number; y: number; radius: number; score: number; cyan?: number; dark?: number; gold?: number; style?: PlayerStyle };
   reason?: string;
   seeded: boolean; // 이전 위치에서 팽창 검색으로 갱신됨
   /** 게임 지도에서 검출한 네이티브 아이콘. 없으면 생략(구버전 엔진과 호환). */
@@ -101,7 +115,7 @@ export interface MinimapCalibrationMessage {
 export interface MinimapCorrectionMessage {
   /** 엔진 미니맵 세션 내 단조 증가 id. 같은 id는 1회만 적용한다. */
   id: number;
-  method: 'sift' | 'orb';
+  method: MinimapCorrectionMethod;
   /** 참조 프레임 R → 현재 프레임 C 지형 확대율. 2× 확대면 2에 가깝다. */
   scale_factor: number;
   /** R 중심이 C에서 이동한 capture px. [dx, dy] */
@@ -129,7 +143,7 @@ export interface MinimapCorrectionMessage {
 export interface MinimapCloseVerificationMessage {
   ok: boolean | null;
   reason?: string;
-  method?: 'sift' | 'orb' | 'ncc' | 'phase' | 'none';
+  method?: MinimapCloseVerificationMethod;
   scale_factor?: number;
   center_shift?: [number, number];
   inliers?: number;
@@ -161,7 +175,7 @@ export interface MinimapPlaceMessage {
   scale: number;
   /** 기준 폭 1920px로 정규화한 배율(로그/검증용). */
   scale_1920?: number;
-  method: 'sift';
+  method: MinimapPlaceMethod;
   inliers: number;
   score: number;
   rotation: number;
@@ -182,7 +196,7 @@ export interface MinimapAnchorCommand {
   scale?: number;
   /** 이 배율이 큰 지도 자동 보정/저장값으로 검증됐는지. */
   scale_verified?: boolean;
-  source?: 'player' | 'center' | 'manual' | 'auto' | 'place';
+  source?: MinimapAnchorSourceValue;
 }
 
 export interface MinimapMessage {

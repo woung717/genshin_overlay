@@ -1,4 +1,6 @@
 // main 프로세스 공유 타입 정의.
+import type { PanelTab } from './support/panel-schema';
+import type { EngineState } from './data/protocol/protocol-game';
 import type { MinimapCircle } from './map/minimap/types';
 import type { MapIconKind } from './map/map-calibration';
 
@@ -9,8 +11,6 @@ export type HoyolabManagerReadyResult = { ok: boolean; error?: string };
 export type HoyolabAccountRefreshResult = { ok: boolean; account?: string; name?: string | null; error?: string; retcode?: number };
 
 export type HoyolabInteractionResult = { ok: boolean; interaction: boolean; error?: string };
-
-export type HoyolabMarkedApplyResult = { ok: boolean; reason?: string };
 
 export type HoyolabAreaResult = { ok: boolean; changed?: boolean; paused?: boolean; reason?: string; area?: { id?: unknown; name?: unknown; map_id?: unknown } };
 
@@ -37,11 +37,8 @@ export interface EngineProcessHandle {
 // ── GitHub Release 기반 업데이트 상태 ──
 export interface UpdateDownloadState { phase: 'idle' | 'downloading' | 'downloaded' | 'error'; receivedBytes: number; totalBytes: number; path: string; error: string }
 
-export interface HoyolabMarkedChange { point_id: number; marked: boolean; id?: number; label_id?: number }
-
-export interface HoyolabPendingMarked { change: HoyolabMarkedChange; version: number; at: number }
-
-export type MinimapAutoState = 'idle' | 'applied' | 'failed' | 'manual' | 'off';
+export const MINIMAP_AUTO_STATES = ['idle', 'applied', 'failed', 'manual', 'off'] as const;
+export type MinimapAutoState = typeof MINIMAP_AUTO_STATES[number];
 
 export interface MinimapAutoStatus {
   state: MinimapAutoState;
@@ -131,7 +128,7 @@ export interface SelftestSample {
   firstPointId: number | null;
   mapOpen: boolean;
   located: boolean;
-  engineState: string;
+  engineState: string; // selftest sentinel('probing') 포함
   collapsed: boolean;
   /** probe 실패 유무 및 오류 메시지 */
   error: string | null;
@@ -151,8 +148,8 @@ export interface InputStepCheck { name: string; pass: boolean; detail: string }
 
 export interface Probe {
   markerCount?: number; screenMarkerCount?: number; pixiVisible?: number;
-  mapOpen?: boolean; located?: boolean; engineState?: string; collapsed?: boolean;
-  panelTab?: 'markers' | 'settings';
+  mapOpen?: boolean; located?: boolean; engineState?: EngineState; collapsed?: boolean;
+  panelTab?: PanelTab;
   firstMarker?: { map_id: number; point_id: number; collected: boolean; favorite: boolean; x: number; y: number } | null;
   firstDomMarker?: { x: number; y: number; w: number; h: number; pointId: number; mapId: number } | null;
   markerAtFirstDom?: { x: number; y: number; collected: boolean; favorite: boolean; point_id: number; map_id: number } | null;

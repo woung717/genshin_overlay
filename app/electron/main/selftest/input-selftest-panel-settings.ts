@@ -8,6 +8,7 @@ import { pushInputCheck, readOverlayScript, readStateGet, okRouteCount } from '.
 import { lastRouteOk, lastRouteReason } from '../hoyolab/window/hoyolab-map-flags';
 import type { Probe } from '../../main-types';
 import { S } from '../../main-state';
+import { isBooleanSetting, isPanelSettingsPartial, type PartialPanelSettings } from '../../data/persist/persist-base';
 
 const TAB_SETTINGS_SELECTOR = '[data-press-action="panel:tab"][data-tab="settings"]';
 const TAB_MARKERS_SELECTOR = '[data-press-action="panel:tab"][data-tab="markers"]';
@@ -132,8 +133,8 @@ async function recordRestoreExpected(): Promise<void> {
   try {
     const stFinal = await readStateGet<StateWithPanel>();
     const expected = {
-      panel: S.persist.getSetting('panel', { opacity: 0.7, markerSize: 1.4, hideCollected: false }),
-      collapsed: S.persist.getSetting('panel.collapsed', false),
+      panel: { opacity: 0.7, markerSize: 1.4, hideCollected: false, ...S.persist.getSettingValidated<PartialPanelSettings>('panel', {}, isPanelSettingsPartial) },
+      collapsed: S.persist.getSettingValidated<boolean>('panel.collapsed', false, isBooleanSetting),
       filters: Object.fromEntries(S.persist.getLabelFilters()),
       counts: stFinal?.counts ?? { total: 0, collected: 0 },
     };

@@ -8,19 +8,27 @@
 // - 종류 표시 필터는 collected/favorite 기록을 변경하지 않는다(누적 카운트도 불변).
 import React, { useMemo } from 'react';
 import { bridge } from '../bridge';
-import { useApp, type LabelMeta, type OverlayPanelState } from '../store';
+import { useApp, type LabelMeta, type OverlayPanelState, type PanelTab } from '../store';
 import { ko } from '../i18n.ko';
 import { recordPress, pressOf, pressDragged } from './model/press';
 import { regionGroups, type RegionGroup } from './panelFilter';
 import { regionLabelEnabled } from '../../electron/map/region-filters';
 import { markerIconPath } from './iconAssets';
 import { overlayColors } from './model/overlayTheme';
+import { invokeFailureMessage } from '../control/model/controlActions';
 
-type Tab = 'markers' | 'settings';
+type Tab = PanelTab;
 type PanelPatch = Partial<Pick<OverlayPanelState, 'opacity' | 'markerSize' | 'hideCollected'>>;
 
 function handlePressMouseDown(e: React.MouseEvent<HTMLElement>): void {
   recordPress(e.currentTarget, e);
+}
+
+async function runPanelInput(payload: Record<string, unknown>): Promise<void> {
+  const failure = await invokeFailureMessage(
+    bridge.invoke, 'panel:input', payload, '패널 조작을 적용하지 못했습니다.',
+  );
+  if (failure) useApp.getState().setActionError(failure);
 }
 
 function sendPanelPress(
@@ -32,7 +40,8 @@ function sendPanelPress(
 ): void {
   e.preventDefault();
   if (guardDrag && pressDragged(e.currentTarget, e)) return;
-  void bridge.invoke('panel:input', { action, domEvent, press: pressOf(e.currentTarget), payload });
+  useApp.getState().setActionError(null);
+  void runPanelInput({ action, domEvent, press: pressOf(e.currentTarget), payload });
 }
 
 /** press 상관 경로 조작: click과 contextmenu 모두 동일 액션을 하나의 press로 청구한다. */
@@ -63,12 +72,24 @@ export function panelInputHint(clickMode: boolean, clickChord: string): string {
   return clickMode ? ko.panel.clickModeHint : ko.panel.inputHint.replace('{chord}', clickChord);
 }
 
+async function persistPanelSettings(next: OverlayPanelState, previous: OverlayPanelState): Promise<void> {
+  const failure = await invokeFailureMessage(
+    bridge.invoke, 'panel:settings', next, '패널 설정을 저장하지 못했습니다.',
+  );
+  if (!failure) return;
+  const state = useApp.getState();
+  state.setPanel(previous);
+  state.setActionError(failure);
+}
+
 /** 슬라이더 조작을 store와 main에 즉시 반영한다(press claim 없이 전용 채널 사용). */
 export function updatePanelSettings(patch: PanelPatch): void {
   const state = useApp.getState();
-  const next = { ...state.panel, ...patch };
+  const previous = state.panel;
+  const next = { ...previous, ...patch };
   state.setPanel(next);
-  void bridge.invoke('panel:settings', next);
+  state.setActionError(null);
+  void persistPanelSettings(next, previous);
 }
 
 function regionEnabled(filters: Record<string, boolean>, panel: OverlayPanelState, region: RegionGroup, labelId: number): boolean {
@@ -276,6 +297,7 @@ export default function Panel(): React.ReactElement {
   const counts = useApp((s) => s.counts);
   const clickChord = useApp((s) => s.clickChord);
   const clickMode = useApp((s) => s.clickMode);
+  const actionError = useApp((s) => s.actionError);
   const groups = useMemo(() => regionGroups(labels), [labels]);
   const tab: Tab = panelTab;
 
@@ -289,6 +311,11 @@ export default function Panel(): React.ReactElement {
       fontFamily: 'system-ui, -apple-system, sans-serif', color: overlayColors.panelText,
     }} data-panel-root="1">
       <PanelTabs tab={tab} onSelect={setPanelTab} />
+      {actionError && (
+        <div role="alert" data-panel-error="1" style={{ padding: '6px 10px', fontSize: 11, color: overlayColors.panelErrorText }}>
+          {actionError}
+        </div>
+      )}
       {tab === 'markers' && (
         <MarkersTab groups={groups} filters={filters} panel={panel} counts={counts} clickMode={clickMode} clickChord={clickChord} />
       )}

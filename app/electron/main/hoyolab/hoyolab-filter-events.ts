@@ -6,12 +6,25 @@ import { broadcastFiltersState } from '../runtime/profiles-progress';
 import { flushHoyolabFilterPending, warnHoyolabFilterSync } from './hoyolab-filter-push';
 import { pushMarkers } from '../minimap/minimap-roster-push';
 import { clearRegionOverrides } from '../panel/panel-preferences';
+import { logFailure } from '../../support/errorhandler';
 import { S } from '../../main-state';
+
+const LABEL_FILTER_SNAPSHOT_FAILURE_LOG_INTERVAL_MS = 5_000;
+let lastLabelFilterSnapshotFailureLogAt = 0;
+
+function logLabelFilterSnapshotFailure(error: unknown): null {
+  const now = Date.now();
+  if (now - lastLabelFilterSnapshotFailureLogAt >= LABEL_FILTER_SNAPSHOT_FAILURE_LOG_INTERVAL_MS) {
+    lastLabelFilterSnapshotFailureLogAt = now;
+    logFailure(S.db, 'warn', 'hoyolab-map', '마커 표시 선택 초기 읽기 실패', error);
+  }
+  return null;
+}
 
 /** 지도 페이지 준비 시점에 표시 선택 스냅샷을 한 번 읽어 베이스라인으로 병합한다(페이지 훅 유실 대비). */
 export async function snapshotHoyolabManagerLabelFiltersOnce(view: WebContentsView): Promise<void> {
   if (S.shuttingDown || S.fixtureMode || S.hoyolabView !== view || !S.hoyolabManagerReady) return;
-  const labelsResponse = await S.sync.readLabelFilters(8000).catch(() => null);
+  const labelsResponse = await S.sync.readLabelFilters(8000).catch(logLabelFilterSnapshotFailure);
   if (!labelsResponse?.ok || S.hoyolabView !== view || !S.hoyolabManagerReady) return;
   const rawMapId = Number(labelsResponse.page_map_id);
   enqueueHoyolabFilterEvent(
@@ -30,7 +43,7 @@ export function enqueueHoyolabFilterEvent(
 ): void {
   S.hoyolabFilterSyncChain = S.hoyolabFilterSyncChain
     .then(() => handleHoyolabFilterEvent(source, rowsInput, groupsInput, pageMapId, baseline))
-    .catch((error) => warnHoyolabFilterSync(`마커 표시 선택 동기화 실패: ${String(error).slice(0, 180)}`));
+    .catch((error) => warnHoyolabFilterSync('마커 표시 선택 동기화 실패', error));
 }
 
 /**
@@ -49,8 +62,7 @@ export async function handleHoyolabFilterEvent(
   const rows = sanitizeHoyolabLabelVisibilityRows(rowsInput);
   if (!rows.length) return;
   const groups = sanitizeHoyolabLabelVisibilityRows(groupsInput);
-  S.hoyolabFilterSyncRetryAttempts.manager = 0;
-  S.hoyolabFilterSyncRetryAttempts.mapWindow = 0;
+  S.hoyolabFilterSyncRetryAttempts[source] = 0;
   const { changed } = S.hoyolabFilterSyncState.reconcile(source, rows, pageMapId, baseline);
   const notes: string[] = [];
   if (changed.length) notes.push(`${source} ${changed.length}건`);

@@ -1,6 +1,10 @@
 // 미니맵 앵커/추적/장소 복원 순수 타입.
 import type { Affine6 } from '../projection';
 
+export const MINIMAP_ANCHOR_SOURCES = ['player', 'center', 'manual', 'auto', 'place'] as const;
+export type MinimapAnchorSourceValue = typeof MINIMAP_ANCHOR_SOURCES[number];
+export type MinimapAnchorSource = MinimapAnchorSourceValue | null;
+
 export interface MinimapCircle {
   x: number;
   y: number;
@@ -41,7 +45,7 @@ export interface MinimapPose {
  */
 export interface MinimapCloseVerification {
   ok: boolean | null;
-  method?: 'sift' | 'orb' | 'ncc' | 'phase' | 'none';
+  method?: import('../../data/protocol/protocol-messages').MinimapCloseVerificationMethod;
   scaleFactor?: number;
   centerShift?: readonly [number, number];
   inliers?: number;
@@ -67,7 +71,7 @@ export interface MinimapPlace {
 export interface MinimapPlaceContext {
   mapOpen: boolean;
   closeVerifyPending: boolean;
-  anchorSource: 'player' | 'center' | 'manual' | 'auto' | 'place' | null;
+  anchorSource: MinimapAnchorSource;
   anchor: MinimapAnchor | null;
   lost: boolean;
   session: number;

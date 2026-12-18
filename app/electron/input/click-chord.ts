@@ -2,8 +2,10 @@
 //
 // 네이티브 수식 키 모니터의 상태 비트와 같은 인코딩을 쓴다:
 //   1=Control, 2=Shift, 4=Alt, 8=Meta(Windows 키/Command).
-// 클릭 수신 정책은 조합키가 정확히 일치할 때만 켠다(여분의 Alt/Meta 혼입 금지).
-// Alt 단독은 게임 마우스 포인터와 충돌하므로 허용하지 않는다.
+// 클릭 수신 정책은 설정 조합키와 일치할 때만 켠다. Alt 단독은 게임 마우스
+// 포인터와 충돌해 설정 조합키로 거부되지만 Meta(Windows/Command) 단독은 유효하다.
+// 조합키에 Alt가 없으면 여분의 Alt는 허용하지만, 그 외 여분의 수식 키 혼입은 금지한다.
+// 미니맵에서는 Alt 단독과 Meta 단독(Alt 동반 가능)을 추가로 허용한다.
 
 export const CHORD_CTRL = 1;
 export const CHORD_SHIFT = 2;

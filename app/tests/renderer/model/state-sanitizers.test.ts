@@ -96,6 +96,7 @@ describe('stateSanitizers', () => {
     expect(parseCaptureDiagnostics({ ...capture, mapId: '2' })).toBeNull();
     expect(parseCaptureDiagnostics({ ...capture, events: [{ at: 1, text: 4 }] })).toBeNull();
     expect(parseCaptureDiagnostics({ ...capture, inputError: 5 })).toBeNull();
+    expect(parseCaptureDiagnostics({ ...capture, engineState: 'bogus' })).toBeNull();
     expect(parseCaptureDiagnostics(null)).toBeNull();
   });
 

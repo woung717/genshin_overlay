@@ -13,7 +13,11 @@ it('shows capture status before filters so the user can tell whether capture is 
   expect(html).toContain('캡처 중지');
 });
 
-import {captureFeedback,emptyCaptureDiagnostics} from '../../electron/capture/capture-status';
+import {CAPTURE_SELECTIONS,captureFeedback,emptyCaptureDiagnostics} from '../../electron/capture/capture-status';
+
+it('exports the canonical capture selection list',()=>{
+  expect(CAPTURE_SELECTIONS).toEqual(['none','pending','confirmed','failed']);
+});
 const ready=()=>({...emptyCaptureDiagnostics(),engineReady:true,engineState:'idle',selection:'confirmed' as const,selected:{pid:4242,window_id:'w1',title:'원신'},requested:true});
 it('never calls a start request successful capture until an actual frame arrives',()=>{
   expect(captureFeedback(ready()).title).toBe('첫 프레임 대기');

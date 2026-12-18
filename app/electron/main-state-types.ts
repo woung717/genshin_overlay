@@ -10,7 +10,8 @@ import type { HoyolabFilterSyncState, HoyolabFilterSource } from './hoyolab/hoyo
 import type { CaptureDiagnostics } from './capture/capture-status';
 import type { Exclusion, FloorRect } from './map/marker-visibility';
 import type { LocationMessage, MinimapPlaceStats } from './data/protocol/protocol';
-import type { MinimapAnchor, MinimapTrack, MinimapCircle } from './map/minimap/types';
+import type { MinimapAnchor, MinimapAnchorSource, MinimapTrack, MinimapCircle } from './map/minimap/types';
+import type { EngineState } from './data/protocol/protocol-game';
 import type { LastFocusPoint } from './hoyolab/browser-focus';
 import type { GestureTracker, ClaimKind } from './input/gesture';
 import type { FixtureGuard } from './input/guard';
@@ -20,7 +21,7 @@ import type { SpatialCache } from './map/spatial-cache';
 import type { HoverMoveState } from './input/hover-move';
 import type { WindowThumbnails } from './capture/window-thumbnails';
 import type { MarkerDetail, MarkerDetailResult } from './map/marker-detail';
-import type { CalibrationSnap, CalibrationSynthetic, EngineProcessHandle, HoyolabPendingMarked, InputStepCheck, MarkerRow, MinimapAutoStatus, MinimapRoster, MinimapSettingsState, SelftestSample, UpdateDownloadState } from './main-types';
+import type { CalibrationSnap, CalibrationSynthetic, EngineProcessHandle, InputStepCheck, MarkerRow, MinimapAutoStatus, MinimapRoster, MinimapSettingsState, SelftestSample, UpdateDownloadState } from './main-types';
 
 
 
@@ -42,7 +43,6 @@ MINIMAP_LOG_MIN_INTERVAL_MS: 2000;
 MARKER_LOG_THROTTLE_MS: 60000;
 HOYOLAB_TARGET_FRESH_MS: 3000;
 MS_PER_SECOND: 1000;
-MAX_MARKED_CHANGES: 5000;
 HOYOLAB_AREA_RETRY_MS: 1500;
 HOYOLAB_CENTER_RETRY_MS: 1000;
 MODIFIER_HEARTBEAT_LOG_MS: 2000;
@@ -135,14 +135,6 @@ hoyolabMapStateSignature: string;
 hoyolabMapExplicitlyOpen: boolean;
 }
 
-interface HoyolabMarkedRuntime {
-hoyolabMapPendingMarked: Map<number, Map<number, HoyolabPendingMarked>>;
-hoyolabMapPendingMarkedTimer: NodeJS.Timeout | undefined;
-hoyolabMapPendingMarkedVersion: number;
-hoyolabMapPendingMarkedRetries: number;
-hoyolabMapMarkedApplyBusy: boolean;
-}
-
 interface HoyolabAreaRuntime {
 hoyolabMapAreas: HoyolabArea[] | null;
 hoyolabMapAreasAt: number;
@@ -212,7 +204,7 @@ latestLocation: LocationMessage | null;
 
 interface MinimapTrackingRuntime {
 minimapAnchor: MinimapAnchor | null;
-minimapAnchorSource: 'player' | 'center' | 'manual' | 'auto' | 'place' | null;
+minimapAnchorSource: MinimapAnchorSource;
 minimapAnchorPending: boolean;
 minimapPendingLogged: boolean;
 minimapAutoStatus: MinimapAutoStatus;
@@ -264,7 +256,7 @@ currentMapId: number | null;
 }
 
 interface EngineStatusRuntime {
-engineState: string;
+engineState: EngineState;
 engineDetail: string;
 engineStarted: boolean;
 currentSource: 'window' | 'fixture';
@@ -377,7 +369,7 @@ markerDetailErrorLogAt: number;
 
 interface IpcHandlersRuntime {
 ipcHandlerMap: Record<string, (payload: unknown, sender?: Electron.WebContents) => Promise<unknown> | unknown>;
-panelActionMap: Record<string, (payload: Record<string, unknown>) => unknown>;
+panelActionMap: Record<string, (payload: unknown) => unknown>;
 }
 
 interface SelftestRuntime {
@@ -385,7 +377,6 @@ selftestSamples: SelftestSample[];
 rendererConsoleErrors: string[];
 inputChecks: InputStepCheck[];
 receivingTimeline: Array<{ at: number; note: string; receiving?: boolean; armed?: boolean }>;
-DOM_TARGET_SNIPPET: (sel: string) => string;
 }
 
 interface ShortcutRuntime {
@@ -394,4 +385,4 @@ registeredShortcuts: { toggle: string; quit: string } | null;
 roleByAccelerator: Map<string, "toggle" | "quit">;
 }
 
-export type MainState = RuntimeHelpers & TimingConstantsA & TimingConstantsB & CoreRuntime & UpdateRuntime & WindowRuntime & HoyolabViewRuntime & HoyolabMapRuntimeA & HoyolabMapRuntimeB & HoyolabMarkedRuntime & HoyolabAreaRuntime & HoyolabAccountRuntime & HoyolabFilterRuntime & OverlayCaptureRuntime & GameViewportRuntime & MapLocationRuntime & MinimapTrackingRuntime & MinimapStatusRuntime & MinimapCloseRuntime & MinimapScaleRuntime & MapSelectionRuntime & EngineStatusRuntime & MarkerRosterRuntime & FixtureInputRuntime & CalibrationConfig & CalibrationTrackingRuntime & InputTargetsRuntime & InputReceivingRuntime & InputGestureRuntime & DiagnosticsRuntime & ResourceRuntime & IpcHandlersRuntime & SelftestRuntime & ShortcutRuntime;
+export type MainState = RuntimeHelpers & TimingConstantsA & TimingConstantsB & CoreRuntime & UpdateRuntime & WindowRuntime & HoyolabViewRuntime & HoyolabMapRuntimeA & HoyolabMapRuntimeB & HoyolabAreaRuntime & HoyolabAccountRuntime & HoyolabFilterRuntime & OverlayCaptureRuntime & GameViewportRuntime & MapLocationRuntime & MinimapTrackingRuntime & MinimapStatusRuntime & MinimapCloseRuntime & MinimapScaleRuntime & MapSelectionRuntime & EngineStatusRuntime & MarkerRosterRuntime & FixtureInputRuntime & CalibrationConfig & CalibrationTrackingRuntime & InputTargetsRuntime & InputReceivingRuntime & InputGestureRuntime & DiagnosticsRuntime & ResourceRuntime & IpcHandlersRuntime & SelftestRuntime & ShortcutRuntime;

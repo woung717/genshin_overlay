@@ -5,6 +5,7 @@ import { panelPress, onNativeNative } from '../input/input-native-state';
 import { pushInputCheck, readStateGet } from './input-selftest-support';
 import type { WheelMods } from '../../main-types';
 import { S } from '../../main-state';
+import { panelPreferences } from '../panel/panel-preferences';
 
 export interface PanelCounts { total: number; collected: number }
 
@@ -35,7 +36,7 @@ async function runPanelAllOffScenario(countsBefore: PanelCounts | null): Promise
 }
 
 function regionalFilterState(): Record<string, boolean> {
-  return S.persist.getSetting<{ regionFilters?: Record<string, boolean> }>('panel', {}).regionFilters ?? {};
+  return panelPreferences().regionFilters ?? {};
 }
 
 function allRegionalOff(entries: Array<[string, boolean]>, regionKey: string): boolean {

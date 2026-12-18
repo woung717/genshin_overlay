@@ -210,7 +210,8 @@ Python 3.12 인터프리터가 필요하며, 저장소 `.venv\\Scripts\\python.e
 ## 코드 구조 규칙
 
 - `app/electron/`, `app/hoyolab-page/`: kebab-case 모듈 파일.
-- `app/src/`: React 컴포넌트는 PascalCase, 훅·모델·상태 helper는 camelCase(`control/model/controlSnapshot.ts`, `overlay/model/overlayGeometry.ts` 등). `i18n.ko.ts`와 기존 `overlay/icon-assets.ts`는 역사적 예외다.
+- `app/electron/main/`: 도메인별 폴더(`runtime/`, `overlay/`, `minimap/`, `hoyolab/`, `markers/`, `panel/`, `ipc/`, `input/`, `selftest/`)가 각 런타임·기능을 소유한다.
+- `app/src/`: React 컴포넌트는 PascalCase, 훅·모델·상태 helper는 camelCase(`control/model/controlSnapshot.ts`, `overlay/model/overlayGeometry.ts`, `overlay/iconAssets.ts` 등). `i18n.ko.ts`는 역사적 예외다.
 
 ## 자동 검증
 

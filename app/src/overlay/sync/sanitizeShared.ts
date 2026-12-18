@@ -1,7 +1,10 @@
 // storeSync 이벤트 payload 정규화 공용 헬퍼.
-export function objectOrEmpty<T extends object>(v: unknown): Partial<T> {
-  if (v && typeof v === 'object') return v as Partial<T>;
-  return {};
+export function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function recordOrEmpty(value: unknown): Record<string, unknown> {
+  return isRecordValue(value) ? value : {};
 }
 
 export function isFiniteNumberValue(value: unknown): value is number {

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { app } from 'electron';
 import { log } from '../../../data/db';
 import { findVenvPython, spawnEngineProcess } from '../../../support/engine-launcher';
-import { EngineCommand, PROTOCOL_VERSION } from '../../../data/protocol/protocol';
+import { PROTOCOL_VERSION, type ConfigureCommand } from '../../../data/protocol/protocol';
 import { currentEngineConfig, exists } from './engine-config';
 import { onEngineMessage } from './engine-messages';
 import { clearLocation } from '../calibration/location-apply';
@@ -40,10 +40,12 @@ function failEngineLaunch(detail: string): void {
   broadcast('engine:status', { state: S.engineState, detail: S.engineDetail, fps: 0 });
 }
 
-function handleEngineProcessExit(code: number | null): void {
+export function handleEngineProcessExit(code: number | null): void {
   log(S.db, 'warn', 'engine', `엔진 종료 code=${code}`);
   failEngineLaunch(`엔진 프로세스 종료 code=${code}`);
+  const handle = S.engineHandleRef;
   S.engineHandleRef = null;
+  try { handle?.client.close(); } catch { /* already closed */ }
   S.gameWindowReady = false;
   S.gameWindowVisible = false;
   S.gameWindowActive = false;
@@ -73,7 +75,7 @@ export function launchEngineProcess(): void {
     failEngineLaunch('엔진 진입점 없음');
     return;
   }
-  const engineCmd: EngineCommand = { v: PROTOCOL_VERSION, type: 'app.configure', config: currentEngineConfig() as EngineCommand extends { config: infer C } ? C : never };
+  const engineCmd: ConfigureCommand = { v: PROTOCOL_VERSION, type: 'app.configure', config: currentEngineConfig() };
   const handle = spawnEngineProcess(
     {
       wsPort: S.wsPort,

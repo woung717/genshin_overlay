@@ -7,6 +7,7 @@
 import { clampFieldOffset, fitLocalAffine, inverseDistanceWeighted, median, pointInConvexHull, triangleArea, type FieldPoint, type FieldPair, type FieldOffset, type NearPair } from './calibration-field-math';
 
 import type { MapIcon, MapIconKind } from '../data/protocol/protocol-messages';
+import { MAP_ICON_KIND_LIST } from '../data/protocol/protocol-constants';
 export type { MapIcon, MapIconKind };
 
 export type Affine6 = [number, number, number, number, number, number];
@@ -57,14 +58,7 @@ export const MIN_PAIR_CONFIDENCE = 0.8;
 export const AMBIGUITY_MARGIN = 2;
 export const ICON_MAX_PER_FRAME = 20;
 
-const KIND_ORDER: readonly MapIconKind[] = [
-  'waypoint',
-  'statue',
-  'domain',
-  'stronghold',
-  'palace',
-  'seal',
-];
+const KIND_ORDER: readonly MapIconKind[] = MAP_ICON_KIND_LIST;
 
 /** 캡처 px → atlas. 비정상 입력은 null(마커를 raw 좌표로 유지)로 폴백한다. */
 export function capturePointAtlas(
@@ -174,7 +168,6 @@ export function pairIcons(
     else byLabel.set(candidate.label_id, [{ index, candidate }]);
   });
 
-  const ambiguous = new Set<number>();
   const matches: Match[] = [];
   usableIcons.forEach((icon, iconIndex) => {
     const labels = KIND_LABELS[icon.icon.kind] ?? [];
@@ -199,7 +192,6 @@ export function pairIcons(
       near.length >= 2 &&
       near[1].distance - near[0].distance < AMBIGUITY_MARGIN
     ) {
-      ambiguous.add(iconIndex);
       return;
     }
     for (const match of near) {
@@ -223,7 +215,6 @@ export function pairIcons(
   const usedPoints = new Set<number>();
   const pairs: IconPair[] = [];
   for (const match of matches) {
-    if (ambiguous.has(match.iconIndex)) continue;
     if (usedIcons.has(match.iconIndex)) continue;
     const icon = usableIcons[match.iconIndex];
     const candidate = usableCandidates[match.candidateIndex];
@@ -265,10 +256,7 @@ export const FIELD_MIN_CONFIDENCE = 0.8;
 /** 볼록 껍질 밖이어도 최근접 페어가 이 거리 안이면 로컬 보정을 허용한다. */
 export const FIELD_NEAR_COVERAGE = 128;
 
-/**
- * 계획 7.2: 최근접 K개 페어로 국소 아핀을 피팅하고, 공선/불안정/잔차가 크면
- * IDW로 폴백한다. 커버리지 밖에서는 null(외삽 금지), 결과는 12 px로 clamp.
- */
+/** 유효한 페어만 걸러 hoyolab 기준 game 오프셋(dx/dy)과 confidence를 계산한다. */
 function collectValidFieldPairs(
   pairs: Array<Pick<IconPair, 'hoyolab' | 'game' | 'confidence'>>,
 ): FieldPair[] {
@@ -344,26 +332,33 @@ function resolveFieldOffset(valid: FieldPair[], x: number, y: number): ResolvedF
   return { offset, mode: fitted.mode, coverage };
 }
 
+function fieldLevelStats(valid: FieldPair[]): { pairs: number; mode: 'affine' | 'idw' | null; coverage: number } {
+  if (!valid.length) return { pairs: 0, mode: null, coverage: 0 };
+  const centerX = valid.reduce((sum, pair) => sum + pair.hoyolab.x, 0) / valid.length;
+  const centerY = valid.reduce((sum, pair) => sum + pair.hoyolab.y, 0) / valid.length;
+  const resolved = resolveFieldOffset(valid, centerX, centerY);
+  return {
+    pairs: valid.length,
+    mode: resolved?.mode ?? null,
+    coverage: resolved?.coverage ?? 0,
+  };
+}
+
+/**
+ * 계획 7.2: 최근접 K개 페어로 국소 아핀을 피팅하고, 공선/불안정/잔차가 크면
+ * IDW로 폴백한다. 커버리지 밖에서는 null(외삽 금지), 결과는 12 px로 clamp.
+ */
 export function buildField(
   pairs: Array<Pick<IconPair, 'hoyolab' | 'game' | 'confidence'>>,
 ): CalibrationField {
-  const valid = collectValidFieldPairs(pairs ?? []);
-  let lastMode: 'affine' | 'idw' | null = null;
-  let lastCoverage = 0;
+  const valid = collectValidFieldPairs(pairs);
+  const summary = fieldLevelStats(valid);
   return {
     offsetAt(x: number, y: number): CalibrationOffset | null {
-      const resolved = resolveFieldOffset(valid, x, y);
-      if (!resolved) {
-        lastMode = null;
-        lastCoverage = 0;
-        return null;
-      }
-      lastMode = resolved.mode;
-      lastCoverage = resolved.coverage;
-      return resolved.offset;
+      return resolveFieldOffset(valid, x, y)?.offset ?? null;
     },
     stats(): { pairs: number; mode: 'affine' | 'idw' | null; coverage: number } {
-      return { pairs: valid.length, mode: lastMode, coverage: lastCoverage };
+      return { ...summary };
     },
   };
 }
