@@ -19,6 +19,7 @@ import { notifyEngineMinimapAnchor } from '../../minimap/engine-anchor-sync';
 import { broadcast } from '../../overlay/broadcast';
 import type { CalibrationSynthetic } from '../../../main-types';
 import { logFailure } from '../../../support/errorhandler';
+import { HOYOLAB_MAP_IDS } from '../../../hoyolab/browser-focus';
 import { S } from '../../../main-state';
 
 function recordCalibrationIconStats(icons: NonNullable<LocationMessage['icons']>, mapId: number, floorId: number | null, now: number): void {
@@ -189,7 +190,7 @@ export function persistCalibrationPairs(pairs: IconPair[], candidates: ReturnTyp
 
 function pointsBundleHash(): string {
   const hash = crypto.createHash('sha1');
-  for (const mid of [2, 7, 9, 34]) {
+  for (const mid of HOYOLAB_MAP_IDS) {
     try {
       hash.update(`map${mid}:`);
       hash.update(fs.readFileSync(path.join(S.APP_ROOT, 'assets', `points_map${mid}.json`)));

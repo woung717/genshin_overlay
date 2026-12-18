@@ -28,7 +28,15 @@ function broadcastCurrentMarkerShift(): void {
 function readRecognitionCatalog(): unknown {
   try {
     return {
-      maps: [{ id: 2, name: '테이바트' }, { id: 7, name: '연하궁' }, { id: 9, name: '층암거연 지하' }, { id: 34, name: '지난날의 바다' }],
+      maps: [
+        { id: 2, name: '티바트' },
+        { id: 7, name: '연하궁' },
+        { id: 9, name: '층암거연 지하' },
+        { id: 34, name: '지난날의 바다' },
+        { id: 36, name: '태고의 신성한 산' },
+        { id: 37, name: '공간의 신전' },
+        { id: 40, name: '서리달' },
+      ],
       floors: JSON.parse(fs.readFileSync(resolveDataPath('data/floors.json'), 'utf8')),
     };
   } catch (error) {

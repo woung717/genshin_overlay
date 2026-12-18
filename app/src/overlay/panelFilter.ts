@@ -65,6 +65,6 @@ export function regionGroups(labels:LabelMeta[]):RegionGroup[] {
     category.items.push(label);
   }
   // 공식 지역 목록의 일반적인 탐험 순서. 새 지역/알 수 없는 지역도 누락하지 않는다.
-  const order=[1,2,3,4,8,11,13,16,5,6,9];
+  const order=[1,2,3,4,8,11,13,16,5,6,9,12,14,15];
   return [...regions.values()].sort((a,b)=>(order.indexOf(a.area_id)<0?999:order.indexOf(a.area_id))-(order.indexOf(b.area_id)<0?999:order.indexOf(b.area_id)));
 }

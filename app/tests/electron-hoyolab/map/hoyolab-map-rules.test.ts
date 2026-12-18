@@ -96,6 +96,15 @@ describe('HoYoLAB 지도 창 좌표/스로틀', () => {
       .toEqual({ mapId: 2, x: EXPECTED_FOCUS_X, y: EXPECTED_FOCUS_Y });
   });
 
+  it('추가된 36/37/40 지도도 플레이어 atlas 좌표를 HoYoLAB 원격 좌표로 바꾼다', () => {
+    expect(hoyolabMapTarget({ mapId: 36, mode: 'minimap', player: { x: 19788, y: 7567.5 }, captureWidth: 100, captureHeight: 100 }))
+      .toEqual({ mapId: 36, x: 0, y: 0 });
+    expect(hoyolabMapTarget({ mapId: 37, mode: 'minimap', player: { x: 21749.5, y: 7363.5 }, captureWidth: 100, captureHeight: 100 }))
+      .toEqual({ mapId: 37, x: 0, y: 0 });
+    expect(hoyolabMapTarget({ mapId: 40, mode: 'minimap', player: { x: 19996, y: 2077 }, captureWidth: 100, captureHeight: 100 }))
+      .toEqual({ mapId: 40, x: 0, y: 0 });
+  });
+
   it('지원하지 않는 지도/잘못된 좌표는 null', () => {
     expect(hoyolabMapTarget({ mapId: 999, mode: 'minimap', player: { x: 1, y: 2 }, captureWidth: 100, captureHeight: 100 })).toBeNull();
     expect(hoyolabMapTarget({ mapId: 2, mode: 'minimap', player: { x: Number.NaN, y: 2 }, captureWidth: 100, captureHeight: 100 })).toBeNull();

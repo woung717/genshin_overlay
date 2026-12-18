@@ -8,7 +8,13 @@ export const HOYOLAB_ATLAS_OFFSETS: Record<number, [number, number]> = {
   7: [19612.5, 5241.5],
   9: [22000, 5330],
   34: [24368, 5422],
+  36: [19788, 7567.5],
+  37: [21749.5, 7363.5],
+  40: [19996, 2077],
 };
+
+/** 번들 마커와 HoYoLAB 좌표 변환을 지원하는 지도 id 목록. */
+export const HOYOLAB_MAP_IDS: number[] = Object.keys(HOYOLAB_ATLAS_OFFSETS).map(Number);
 
 export interface FocusPoint {
   mapId: number;

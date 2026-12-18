@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atlasCenter, atlasToHoyolab, focusPointFromPose, pickStaleFocus, shouldFocus, LAST_FOCUS_TTL_MS } from '../../electron/hoyolab/browser-focus';
+import { atlasCenter, atlasToHoyolab, focusPointFromPose, pickStaleFocus, shouldFocus, HOYOLAB_MAP_IDS, LAST_FOCUS_TTL_MS } from '../../electron/hoyolab/browser-focus';
 import type { Affine6 } from '../../electron/map/projection';
 
 const A: Affine6 = [0.5, 0, 9820, 0, 0.5, 4410];
@@ -11,6 +11,13 @@ describe('browser map focus coordinates', () => {
     expect(atlasCenter(A, 1920, 1080)).toEqual(ATLAS_CENTER);
     expect(atlasToHoyolab(2, ATLAS_CENTER)).toEqual(REMOTE_FOCUS);
     expect(focusPointFromPose(2, A, 1920, 1080)).toEqual({ mapId: 2, ...REMOTE_FOCUS });
+  });
+
+  it('추가 지도 36/37/40의 atlas 좌표를 HoYoLAB 원격 좌표로 변환한다', () => {
+    expect(HOYOLAB_MAP_IDS).toEqual([2, 7, 9, 34, 36, 37, 40]);
+    expect(atlasToHoyolab(36, { x: 19788, y: 7567.5 })).toEqual({ x: 0, y: 0 });
+    expect(atlasToHoyolab(37, { x: 21749.5, y: 7363.5 })).toEqual({ x: 0, y: 0 });
+    expect(atlasToHoyolab(40, { x: 19996, y: 2077 })).toEqual({ x: 0, y: 0 });
   });
 
   it('지원하지 않는 지도나 잘못된 캡처 크기는 null', () => {

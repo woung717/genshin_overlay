@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { log } from './db';
 import { isFiniteNumber, isRecord, isSafeIntegerValue } from './number-guards';
 import { logFailure } from '../support/errorhandler';
-import { HOYOLAB_ATLAS_OFFSETS as HOYOLAB_OFFSET } from '../hoyolab/browser-focus';
+import { HOYOLAB_ATLAS_OFFSETS as HOYOLAB_OFFSET, HOYOLAB_MAP_IDS } from '../hoyolab/browser-focus';
 import { S } from '../main-state';
 
 interface BundledLabelRaw {
@@ -159,7 +159,7 @@ function storeBundledMapData(assetsDir: string, mid: number): number {
 
 export function loadAssetsIntoDb(): void {
   const assetsDir = path.join(S.APP_ROOT, 'assets');
-  for (const mid of [2, 7, 9, 34]) {
+  for (const mid of HOYOLAB_MAP_IDS) {
     try {
       const count = storeBundledMapData(assetsDir, mid);
       log(S.db, 'info', 'assets', `맵 ${mid} 마커 ${count}개 캐싱 완료`);

@@ -3,17 +3,30 @@ import {readFileSync,existsSync} from 'node:fs';
 import path from 'node:path';
 import manifest from '../../../assets/marker-icons.json';
 import {IconTextureCache,markerIconPath} from '../../../src/overlay/iconAssets';
+import {HOYOLAB_MAP_IDS} from '../../../electron/hoyolab/browser-focus';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const CACHE_CALL_COUNT=1000;
 
 it('has an official bundled icon for every existing label that supplies one',()=>{
  const expected=new Map<number,string>();
- for(const name of ['label_tree_map2.json','points_map2.json','points_map7.json','points_map9.json','points_map34.json']){
+ for(const name of ['label_tree_map2.json','points_map2.json','points_map7.json','points_map9.json','points_map34.json','points_map36.json','points_map37.json','points_map40.json']){
   const data=JSON.parse(readFileSync(path.resolve('assets',name),'utf8'));
   for(const label of Object.values(data.labels??{}) as Array<{id:number;icon?:string}>)if(label.icon)expected.set(label.id,label.icon);
  }
  expect(expected.size).toBeGreaterThan(800);
  for(const [id,source] of expected){expect(markerIconPath(id)).toBeDefined();expect((manifest.icons as Record<string,{source:string}>)[id]?.source).toBe(source);}
+});
+
+it('bundles marker maps, region catalog and icons for every supported HoYoLAB map',()=>{
+ const regions=JSON.parse(readFileSync(path.resolve('engine','map_regions.json'),'utf8')) as {regions:Array<{map_id:number;rect:number[]}>};
+ const names=JSON.parse(readFileSync(path.resolve('assets','regions.json'),'utf8')) as Array<{map_id:number;area_id:number;name:string}>;
+ expect(regions.regions.map(r=>r.map_id)).toEqual(HOYOLAB_MAP_IDS);
+ for(const mid of HOYOLAB_MAP_IDS){
+  const filename=path.resolve('assets',`points_map${mid}.json`);expect(existsSync(filename)).toBe(true);
+  const data=JSON.parse(readFileSync(filename,'utf8')) as {map_id:number;points:Array<{area_id:number}>};
+  expect(data.map_id).toBe(mid);expect(data.points.length).toBeGreaterThan(0);
+  for(const area of new Set(data.points.map(p=>p.area_id)))if(area!==0)expect(names.some(n=>n.map_id===mid&&n.area_id===area)).toBe(true);
+ }
 });
 
 it('bundles bounded official images without renderer network access',()=>{

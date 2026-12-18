@@ -131,6 +131,24 @@ describe('관리 창 전환 회귀 검사', () => {
     expect(adapter).toContain('__genshinOverlayHoyolabManager');
   });
 
+  it('지원 지도 목록을 좌표 오프셋에서 읽어 마커 번들과 지도 선택 카탈로그에 반영한다', () => {
+    const focus = readFileSync(path.join(ROOT, 'electron', 'hoyolab', 'browser-focus.ts'), 'utf8');
+    for (const line of ['36: [19788, 7567.5]', '37: [21749.5, 7363.5]', '40: [19996, 2077]']) expect(focus).toContain(line);
+    expect(focus).toContain('HOYOLAB_MAP_IDS');
+    const assetsLoad = readFileSync(path.join(ROOT, 'electron', 'data', 'assets-load.ts'), 'utf8');
+    expect(assetsLoad).toContain('HOYOLAB_MAP_IDS');
+    expect(assetsLoad).toMatch(/for\s*\(const mid of HOYOLAB_MAP_IDS\)/);
+    expect(assetsLoad).not.toMatch(/\[2,\s*7,\s*9,\s*34\]/);
+    const calibration = readFileSync(path.join(ROOT, 'electron', 'main', 'runtime', 'calibration', 'calibration-apply.ts'), 'utf8');
+    expect(calibration).toContain('HOYOLAB_MAP_IDS');
+    expect(calibration).toMatch(/for\s*\(const mid of HOYOLAB_MAP_IDS\)/);
+    expect(calibration).not.toMatch(/\[2,\s*7,\s*9,\s*34\]/);
+    const capture = readFileSync(path.join(ROOT, 'electron', 'main', 'ipc', 'ipc-handlers-capture.ts'), 'utf8');
+    for (const line of ["{ id: 2, name: '티바트' }", "{ id: 36, name: '태고의 신성한 산' }", "{ id: 37, name: '공간의 신전' }", "{ id: 40, name: '서리달' }"]) {
+      expect(capture).toContain(line);
+    }
+  });
+
   it('앱 마커 핀/언핀 변경은 같은 지도 창에 실시간으로 반영된다', () => {
     const mapPreload = readFileSync(path.join(ROOT, 'electron', 'hoyolab-map-preload.ts'), 'utf8');
     expect(main).toContain('applyMarkedChanges');

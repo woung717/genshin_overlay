@@ -75,6 +75,7 @@ function parseUndoPayload(db: Db, raw: string): UndoPayload | null {
   return { kind: parsed.kind, map_id: parsed.map_id, entries: parsed.entries };
 }
 
+/** 영속 상태 레이어. atlas 좌표는 지원 지도(map 2/7/9/34/36/37/40)가 하나의 좌표계를 공유한다. */
 export class Persist extends PersistMarkers {
   createProfile(name: string): Persist {
     const clean = name?.trim();

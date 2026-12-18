@@ -8,7 +8,7 @@ const dir=path.join(root,'public/marker-icons');mkdirSync(dir,{recursive:true});
 const manifestFile=path.join(root,'assets/marker-icons.json');
 const previous=existsSync(manifestFile)?JSON.parse(readFileSync(manifestFile,'utf8')).icons:{};
 const labels=new Map();
-for(const name of ['label_tree_map2.json','points_map2.json','points_map7.json','points_map9.json','points_map34.json']){
+for(const name of ['label_tree_map2.json','points_map2.json','points_map7.json','points_map9.json','points_map34.json','points_map36.json','points_map37.json','points_map40.json']){
  const data=JSON.parse(readFileSync(path.join(root,'assets',name),'utf8'));
  for(const label of Object.values(data.labels??{}))if(label.icon)labels.set(label.id,label.icon);
 }

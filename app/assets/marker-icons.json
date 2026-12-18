@@ -3761,6 +3761,11 @@
       "source": "https://act-webstatic.hoyoverse.com/map_manage/20260707/589ba4b65bf2c554863a8b012ea5f180_3004371925445343510.png",
       "normalized": true
     },
+    "832": {
+      "file": "8f091747eba9444c5317b07d.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261105/c7b7396e22852977fe1cd06a6b3e8237_2146215123755941050.png",
+      "normalized": true
+    },
     "833": {
       "file": "571fed0037c7186f4a2378e7.png",
       "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/365c30cd1b0d7d4f4af90aba63fefa5e_6592700272999708900.png",
@@ -3779,11 +3784,6 @@
     "836": {
       "file": "2537c6144dd4f832f82ba543.png",
       "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/2fbd39df82a6afa79a38836772736f86_1790857250104283435.png",
-      "normalized": true
-    },
-    "837": {
-      "file": "2537c6144dd4f832f82ba543.png",
-      "source": "https://act-webstatic.hoyoverse.com/map_manage/20260715/2fbd39df82a6afa79a38836772736f86_5762399395984901745.png",
       "normalized": true
     },
     "838": {
@@ -4029,6 +4029,26 @@
     "886": {
       "file": "be01140b17331c1dd754a517.png",
       "source": "https://act-webstatic.hoyoverse.com/map_manage/20261026/2e5659a9cae16ced6a3e8091754af7f9_6712829901063606769.png",
+      "normalized": true
+    },
+    "887": {
+      "file": "cc249f5dfe70646d6c324f15.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261105/04923ce94c6dfa1c8bebbbb190389dc2_138827448140308918.png",
+      "normalized": true
+    },
+    "888": {
+      "file": "60b39f06540eb3e292a21c47.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261113/7d17e28b862f1403a678128928344fb4_5264978926191458970.png",
+      "normalized": true
+    },
+    "889": {
+      "file": "18cf20cf5bc2a16436eb4fe2.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261123/fc6441a7b3ff322bd2d1aa89af744aff_7173803776504755406.png",
+      "normalized": true
+    },
+    "890": {
+      "file": "4491c4b95554df1280ae706f.png",
+      "source": "https://act-webstatic.hoyoverse.com/map_manage/20261211/108aeeda0b55587eec0a3beb3e386809_1453882525563390070.jpg",
       "normalized": true
     }
   }
