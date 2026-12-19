@@ -13,8 +13,14 @@ export interface MarkerHitTarget {
   visible: boolean;
 }
 
-function inside(t: MarkerHitTarget, x: number, y: number): boolean {
+/** 유한값 검사 포함: 점이 정사각 히트박스 안인지. */
+export function markerHitTargetContainsPoint(t: MarkerHitTarget, x: number, y: number): boolean {
+  if (![t.x, t.y, t.half, x, y].every(Number.isFinite)) return false;
   return Math.abs(t.x - x) <= t.half && Math.abs(t.y - y) <= t.half;
+}
+
+function inside(t: MarkerHitTarget, x: number, y: number): boolean {
+  return markerHitTargetContainsPoint(t, x, y);
 }
 
 function distance2(t: MarkerHitTarget, x: number, y: number): number {

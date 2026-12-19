@@ -16,7 +16,7 @@ import {
   clipElementRect, clipRectToViewport, intersectRects, isEmptyRect, occlusionFractions,
   rectInsideViewport, subtractRect, subtractRects,
 } from '../../../src/overlay/model/overlayGeometry';
-import { buildOverlayProbe, countPixiVisible, isVisibleProbeRect } from '../../../src/overlay/model/overlayProbe';
+import { buildOverlayProbe, buildProbeMarkerRects, countPixiVisible, isVisibleProbeRect } from '../../../src/overlay/model/overlayProbe';
 import { overlayColors } from '../../../src/overlay/model/overlayTheme';
 import { useOverlayRuntime } from '../../../src/overlay/hooks/useOverlayRuntime';
 
@@ -82,7 +82,7 @@ describe('overlay geometry', () => {
 });
 
 describe('overlay probe', () => {
-  it('filters offscreen DOM markers and counts visible Pixi children', () => {
+  it('filters offscreen geometric marker boxes and counts visible Pixi children', () => {
     expect(isVisibleProbeRect({ x: 10, y: 20, w: 20, h: 20 }, { width: 100, height: 100 })).toBe(true);
     expect(isVisibleProbeRect({ x: -100, y: 20, w: 20, h: 20 }, { width: 100, height: 100 })).toBe(false);
     expect(isVisibleProbeRect({ x: 10, y: 20, w: 0, h: 20 }, { width: 100, height: 100 })).toBe(false);
@@ -95,32 +95,75 @@ describe('overlay probe', () => {
     expect(countPixiVisible(pixi)).toBe(1);
 
     const marker: MarkerItem = { map_id: 2, point_id: 7, label_id: 4, x: 10, y: 20, collected: false, favorite: false };
+    const offscreen: MarkerItem = { map_id: 2, point_id: 8, label_id: 4, x: -100, y: -100, collected: false, favorite: false };
     const state = {
       ...useApp.getState(),
-      markers: [marker],
+      markers: [marker, offscreen],
       counts: { total: 1, collected: 0 },
       profile: { id: 'p1', name: '기본', kind: 'local', account_id: null },
     } as AppState;
     const probe = buildOverlayProbe(state, {
-      domMarkers: [
-        { x: 10, y: 20, w: 20, h: 20, pointId: 7, mapId: 2 },
-        { x: -100, y: -100, w: 20, h: 20, pointId: 8, mapId: 2 },
-      ],
       domTargets: [{ x: 0, y: 0, w: 10, h: 10 }, { x: 0, y: 0, w: 0, h: 10 }],
       pixiState: pixi,
       published: { rects: 2, markerKeys: 1, occludedMarkers: 0, offscreenMarkers: 1, scrollClippedTargets: 0, viewportClippedTargets: 0, ok: true },
       viewport: { width: 100, height: 100 },
     });
     expect(probe.profileId).toBe('p1');
-    expect(probe.markerCount).toBe(1);
+    expect(probe.markerCount).toBe(2);
     expect(probe.screenMarkerCount).toBe(1);
     expect(probe.pixiVisible).toBe(1);
     expect(probe.domAllTargets).toBe(1);
     expect(probe.firstDomPointId).toBe(7);
+    expect(probe.firstDomMarker).toEqual({ x: -3, y: 7, w: 26, h: 26, pointId: 7, mapId: 2 });
     expect(probe.markerAtFirstDom).toEqual(marker);
     expect(probe.canvasCss).toEqual({ w: 100, h: 100 });
     expect(probe.pixiRenderer).toEqual({ name: 'webgl', type: 1, tickerStarted: false });
     expect(probe.publishedStats).toMatchObject({ rects: 2, markerKeys: 1, ok: true });
+  });
+
+  it('computes probe marker boxes from map anchor dy, zoom scale and minimap shift/visibility', () => {
+    const base = useApp.getState();
+    const pin: MarkerItem = { map_id: 2, point_id: 9, label_id: 2, x: 200, y: 80, collected: false, favorite: false };
+    const mapState = {
+      ...base,
+      markers: [pin],
+      panel: { ...base.panel, markerSize: 1 },
+      map: { ...base.map, open: true, marker_zoom_scale: 1 },
+      minimap: { ...base.minimap, active: false },
+    } as AppState;
+    const mapProbe = buildOverlayProbe(mapState, {
+      markerGeometry: {},
+      domTargets: [],
+      pixiState: null,
+      published: null,
+      viewport: { width: 500, height: 500 },
+    });
+    // 핀 중심 y = 80 - 12.5 = 67.5, 반폭 13 → top 54.5
+    expect(mapProbe.firstDomMarker).toEqual({ x: 187, y: 54.5, w: 26, h: 26, pointId: 9, mapId: 2 });
+    expect(mapProbe.markerAtFirstDom).toEqual(pin);
+
+    const near: MarkerItem = { map_id: 2, point_id: 1, label_id: 2, x: 100, y: 100, collected: false, favorite: false };
+    const far: MarkerItem = { map_id: 2, point_id: 2, label_id: 2, x: 300, y: 100, collected: false, favorite: false };
+    const minimapState = {
+      ...base,
+      markers: [near, far],
+      panel: { ...base.panel, markerSize: 1 },
+      map: { ...base.map, marker_zoom_scale: 1 },
+      minimap: { ...base.minimap, active: true, circle: { x: 120, y: 100, radius: 100 } },
+    } as AppState;
+    const rects = buildProbeMarkerRects(minimapState, { shift: { x: 10, y: 5 } });
+    // 미니맵 반폭 14, shift (110,105) → top-left (96,91); 원 밖 먼 마커는 가시성 필터로 빠짐.
+    expect(rects).toEqual([{ x: 96, y: 91, w: 28, h: 28, pointId: 1, mapId: 2 }]);
+    const miniProbe = buildOverlayProbe(minimapState, {
+      markerGeometry: { shift: { x: 10, y: 5 } },
+      domTargets: [],
+      pixiState: null,
+      published: null,
+      viewport: { width: 500, height: 500 },
+    });
+    expect(miniProbe.screenMarkerCount).toBe(1);
+    expect(miniProbe.firstDomPointId).toBe(1);
+    expect(miniProbe.markerAtFirstDom).toEqual(near);
   });
 
   it('renders nothing until the store snapshot is ready', () => {

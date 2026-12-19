@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { bridge } from '../bridge';
 import HelpTip from './HelpTip';
-import { colors, checkboxLabelStyle, compactButtonStyle, compactDangerButtonStyle, compactWarningButtonStyle, sectionStyle } from './model/theme';
 import { useSectionStatus } from './hooks/useSectionStatus';
 import { responseEnvelopeFailure } from './model/controlActions';
 import { parseMapCalibrationSnapshot } from './model/controlSnapshot';
@@ -72,10 +71,14 @@ export default function MapCalibrationSection({ state, onRefresh }: {
   const savedMaps = cal?.maps?.length ?? 0;
 
   return (
-    <section style={sectionStyle}>
-      <h2 style={{ fontSize: 15, margin: '0 0 4px' }}>마커 위치 자동 맞춤<HelpTip text="게임 지도에 보이는 신상·워프·도메인 아이콘을 보고 같은 종류의 HoYoLAB 마커를 살짝 옮겨 맞춰요. 맞출 정보가 부족하면 원래 위치를 그대로 써요. 이 맞춤 정보는 내 컴퓨터에만 저장되고 인터넷으로 보내지 않아요." /></h2>
-      <p style={{ fontSize: 12, color: colors.textMuted, margin: '0 0 8px' }}>게임 지도에 보이는 신상·워프·도메인 아이콘에 맞춰, 마커가 어긋나지 않게 해줘요.</p>
-      <label style={checkboxLabelStyle}>
+    <section className="card">
+      <div className="card-head">
+        <div className="card-heading">
+          <h2 className="card-title">마커 위치 자동 맞춤<HelpTip text="게임 지도 아이콘에 맞춰 HoYoLAB 마커 위치를 조정해요." /></h2>
+        </div>
+      </div>
+
+      <label className="check check-main">
         <input
           type="checkbox"
           checked={enabled === true}
@@ -84,19 +87,24 @@ export default function MapCalibrationSection({ state, onRefresh }: {
         />
         마커 위치 자동으로 맞추기
       </label>
-      <p style={{ fontSize: 12, color: failed ? colors.danger : colors.textMuted, margin: '8px 0' }}>
-        저장된 맞춤 {cal?.pairs ?? 0}개 · {savedMaps}개 지도에서 배웠어요 · {currentStatus}
-      </p>
-      <p style={{ fontSize: 12, color: colors.textMuted, margin: '0 0 8px' }}>
-        {iconStatus} · 마지막으로 안 쓴 이유: {rejectLabelFor(cal?.lastReject)}
-      </p>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <button type="button" disabled={busy} onClick={() => void reset()} style={compactDangerButtonStyle}>맞춤 정보 모두 지우기</button>
+
+      <div className="status-strip" style={{ color: failed ? 'var(--c-danger)' : undefined, marginTop: 12 }}>
+        <span className="status-item">
+          <i className={`status-dot${failed ? ' is-danger' : ''}`} aria-hidden="true" />
+          저장된 맞춤 {cal?.pairs ?? 0}개 · {savedMaps}개 지도에서 배웠어요
+        </span>
+        <span>{currentStatus}</span>
+        <span>{iconStatus} · 마지막으로 안 쓴 이유: {rejectLabelFor(cal?.lastReject)}</span>
+      </div>
+
+      <div className="action-bar">
+        <button type="button" disabled={busy} onClick={() => void reset()} className="btn btn-danger btn-sm">맞춤 정보 모두 지우기</button>
         {current && (
-          <button type="button" disabled={busy} onClick={() => void reset(current.mapId)} style={compactWarningButtonStyle}>지금 지도만 지우기</button>
+          <button type="button" disabled={busy} onClick={() => void reset(current.mapId)} className="btn btn-secondary btn-sm">지금 지도만 지우기</button>
         )}
       </div>
-      <div role="status" style={{ fontSize: 12, marginTop: 6, color: failed ? colors.danger : colors.brandDark }}>{message}</div>
+
+      <div role="status" className={`status-line${failed ? ' status-error' : ' status-ok'}`}>{message}</div>
     </section>
   );
 }

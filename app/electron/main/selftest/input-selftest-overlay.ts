@@ -38,17 +38,21 @@ async function rejectUnregisteredMarker(marker: MarkerIdentity): Promise<void> {
 
 async function rejectMissingMarker(): Promise<void> {
   // fixture bbox에는 화면밖/가림 마커가 없는 순간일 수 있으므로, 현재 표시에 없는 지도 정체로 검증한다.
-  const response = await invokeMarkersIpc({ kind: 'click', map_id: 999, point_id: 0 });
+  const marker = S.currentMarkers.some((m) => m.map_id === 999 && m.point_id === 0)
+    ? { map_id: 999, point_id: 999999 }
+    : { map_id: 999, point_id: 0 };
+  const response = await invokeMarkersIpc({ kind: 'click', map_id: marker.map_id, point_id: marker.point_id });
   const rejected = response?.ok === false && (response?.reason?.includes('표시 중 마커 없음') ?? false);
-  pushInputCheck('unregisteredMarkerRouteRejected', rejected, `대상=999:0(현재 표시 외 정체) → ${response?.reason}`);
+  pushInputCheck('unregisteredMarkerRouteRejected', rejected, `대상=${marker.map_id}:${marker.point_id}(현재 표시 외 정체) → ${response?.reason}`);
 }
 
 async function verifyUnregisteredMarkerRoute(): Promise<void> {
-  // O/P: 현재 히트타깃 등록 검증(review 2·4): (O) 등록되지 않은 마커(패널 가림/절단) 또는
-  //      현재 표시 외 지도 정체의 직접 IPC → 진짜 경로가 아니므로 거부.
-  const unregistered = S.currentMarkers.find((m) => !S.registeredMarkerKeys.has(`${m.map_id}:${m.point_id}`));
-  if (unregistered) {
-    await rejectUnregisteredMarker(unregistered);
+  // O/P: 지도 모드 등록 검증은 현재 표시 목록(S.currentMarkers)과 공용 기하로 재검증한다.
+  //    비정상 좌표로 기하 검증을 거부하는 마커가 있으면 '히트타깃 등록 없음' 경로를,
+  //    정상 상태에서는 현재 표시 외 지도 정체로 미표시 거부 경로를 검증한다.
+  const invalidGeometry = S.currentMarkers.find((m) => !Number.isFinite(m.x) || !Number.isFinite(m.y));
+  if (invalidGeometry) {
+    await rejectUnregisteredMarker(invalidGeometry);
     return;
   }
   await rejectMissingMarker();

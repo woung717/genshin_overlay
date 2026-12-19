@@ -5,8 +5,9 @@ const h = vi.hoisted(() => ({
   slots: [] as unknown[],
   cursor: 0,
   invoke: vi.fn(async (_channel: string, _payload?: unknown): Promise<unknown> => ({ ok: true })),
-  labels: [{ label_id: 1, name: '상자', parent_id: 0 }],
+  labels: [{ label_id: 1, name: '상자', parent_id: 0, regions: [{ map_id: 2, area_id: 1, name: '몬드' }] }],
   filters: {} as Record<string, boolean>,
+  panel: { opacity: 0.9, markerSize: 1, hideCollected: false, regionFilters: {} as Record<string, boolean> },
 }));
 
 vi.mock('react', async () => {
@@ -27,8 +28,8 @@ vi.mock('react', async () => {
 
 vi.mock('../../../src/bridge', () => ({ bridge: { invoke: h.invoke } }));
 vi.mock('../../../src/store', () => ({
-  useApp: (selector: (state: { labels: typeof h.labels; filters: Record<string, boolean> }) => unknown) =>
-    selector({ labels: h.labels, filters: h.filters }),
+  useApp: (selector: (state: { labels: typeof h.labels; filters: Record<string, boolean>; panel: typeof h.panel }) => unknown) =>
+    selector({ labels: h.labels, filters: h.filters, panel: h.panel }),
 }));
 
 import LabelSearchSection from '../../../src/control/LabelSearchSection';
@@ -47,6 +48,7 @@ function findCheckbox(node: unknown): { props: { onChange?: (e: { target: { chec
   }
   if (!node || typeof node !== 'object') return null;
   const element = node as { type?: unknown; props?: { type?: unknown; children?: unknown; onChange?: (e: { target: { checked: boolean } }) => void } };
+  if (typeof element.type === 'function') return findCheckbox((element.type as (props: unknown) => unknown)(element.props));
   if (element.type === 'input' && element.props?.type === 'checkbox') return element;
   return findCheckbox(element.props?.children);
 }
@@ -65,7 +67,7 @@ describe('LabelSearchSection', () => {
     h.invoke.mockRejectedValueOnce(new Error('ipc down'));
     checkbox?.props.onChange?.({ target: { checked: false } });
     await flush();
-    expect(h.invoke).toHaveBeenCalledWith('filters:set', { label_id: 1, enabled: false });
+    expect(h.invoke).toHaveBeenCalledWith('filters:region', { map_id: 2, area_id: 1, label_ids: [1], enabled: false });
     expect(h.slots[1]).toBe('필터 변경 실패: Error: ipc down');
     expect(h.filters).toEqual({});
   });

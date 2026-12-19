@@ -21,7 +21,9 @@ import numpy as np
 
 from minimap_place_cache import DEFAULT_MAX_BYTES, DEFAULT_MAX_ENTRIES, PlaceKeyframe
 
-INDEX_VERSION = 1
+# v2: 보정 실패 세션에서 이전 세션 저장 배율로 저장된 키프레임이 잘못된
+# zoom_level/scale 라벨을 갖는 문제가 있어 기존 캐시를 한 번 격리한다.
+INDEX_VERSION = 2
 DEFAULT_TTL_SECONDS = 30 * 24 * 60 * 60
 LOCK_STALE_SECONDS = 30.0
 MAX_FEATURES = 2000

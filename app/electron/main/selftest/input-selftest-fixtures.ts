@@ -1,6 +1,7 @@
 // 입력 셀프테스트 시작 준비: 마커/타깃 대기와 시각 fixture 검증.
 import type { LocationMessage } from '../../data/protocol/protocol';
 import { markerMetrics } from '../../map/marker-sizing';
+import { markerAnchorDy } from '../../map/marker-anchor';
 import { app } from 'electron';
 import { readProbe, sleep } from '../overlay/probe';
 import { handleLocation } from '../runtime/calibration/location-apply';
@@ -61,7 +62,7 @@ async function verifyBundledIconsOverlay(): Promise<void> {
 }
 
 async function readRenderedMarker(): Promise<RenderedMarker | null> {
-  const result = await readOverlayScript(`({diameter:window.__pixi_state?.().markerDiameter??0,iconExtent:window.__pixi_state?.().iconExtent??0,hit:document.querySelector('[data-marker-hit]')?.getBoundingClientRect().width??0})`);
+  const result = await readOverlayScript(`({diameter:window.__pixi_state?.().markerDiameter??0,iconExtent:window.__pixi_state?.().iconExtent??0,hit:window.__genshinOverlayProbe?.()?.firstDomMarker?.w??0})`);
   return result as RenderedMarker | null;
 }
 
@@ -177,19 +178,21 @@ async function collectMarkerGeometry(): Promise<MarkerGeometry> {
 
 function hitRectMatchesGeometry(geo: MarkerGeometry): boolean {
   if (!geo.dom || !geo.marker) return false;
-  const expectedHalf = markerMetrics(geo.size, geo.zoom).hitHalf;
+  const metrics = markerMetrics(geo.size, geo.zoom);
+  const anchorDy = markerAnchorDy(geo.marker.label_id ?? 0, false, metrics.radius);
   const centerX = geo.dom.x + geo.dom.w / 2;
   const centerY = geo.dom.y + geo.dom.h / 2;
   if (Math.abs(centerX - geo.marker.x) > 2) return false;
-  if (Math.abs(centerY - geo.marker.y) > 2) return false;
-  return geo.dom.w === expectedHalf * 2 && geo.dom.h === expectedHalf * 2;
+  if (Math.abs(centerY - (geo.marker.y + anchorDy)) > 2) return false;
+  return geo.dom.w === metrics.hitHalf * 2 && geo.dom.h === metrics.hitHalf * 2;
 }
 
 function geometryDomDetail(geo: MarkerGeometry, expectedHalf: number): string {
   const domText = geo.dom ? `${Math.round(geo.dom.x)},${Math.round(geo.dom.y)},${Math.round(geo.dom.w)}×${Math.round(geo.dom.h)}` : 'none';
   const mx = geo.marker ? Math.round(geo.marker.x) : 'n/a';
   const my = geo.marker ? Math.round(geo.marker.y) : 'n/a';
-  return `dom(${domText}) marker(${mx},${my}) expectedSize=${expectedHalf * 2}`;
+  const dy = geo.marker ? markerAnchorDy(geo.marker.label_id ?? 0, false, markerMetrics(geo.size, geo.zoom).radius) : 0;
+  return `geom(${domText}) marker(${mx},${my}${dy ? `,dy=${dy}` : ''}) expectedSize=${expectedHalf * 2}`;
 }
 
 function screenVisibleOnlyRegisteredOk(counts: Probe | null): boolean {
@@ -201,7 +204,7 @@ function screenVisibleOnlyRegisteredOk(counts: Probe | null): boolean {
 
 function screenVisibleOnlyRegisteredDetail(counts: Probe | null): string {
   const stats = counts?.publishedStats;
-  return `등록 마커=${stats?.markerKeys} store=${counts?.markerCount} 가림=${stats?.occludedMarkers} 화면밖=${stats?.offscreenMarkers} 스크롤절단=${stats?.scrollClippedTargets}(클리핑 통과분만 등록)`;
+  return `등록 마커=${stats?.markerKeys} store=${counts?.markerCount} 가림=${stats?.occludedMarkers} 화면밖=${stats?.offscreenMarkers} 스크롤절단=${stats?.scrollClippedTargets}(표시 마커 키만 등록)`;
 }
 
 async function verifyMarkerGeometry(): Promise<Probe | null> {

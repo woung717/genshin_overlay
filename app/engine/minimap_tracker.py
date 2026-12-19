@@ -45,6 +45,12 @@ HUD_MISS_LONG_SECONDS = 2.0
 POST_CLOSE_GRACE_SECONDS = 2.0
 # 큰 이동·텔레포트로 간주할 화면 반경 대비 이동량.
 MAX_JUMP_RATIO = 0.55
+# 미니맵 정지 판정: 그레이스케일 미니맵 크롭을 64×64(INTER_AREA)로 줄여 직전
+# 썸네일과 평균 절대 차이가 이 값 이하이면 지형이 멈춘 것으로 보고 LK/위상상관을
+# 생략한다. 설원/정지 화면에서 광류 비용을 없애되, 첫 이동 프레임은 차이가 커서
+# 정상적으로 LK가 다시 돌아 이동량을 누적한다.
+STATIONARY_DIFF_THRESHOLD = 1.2
+STATIONARY_THUMB_SIZE = 64
 
 # 지도 닫힘 직후 옛 앵커가 현재 지형과 같은 곳인지 확인하는 기준.
 # 지도가 열려 있는 동안 플레이어는 움직이지 않으므로, 열기 직전 미니맵과
@@ -202,6 +208,7 @@ def detect_player_center(frame_bgr, expected: dict | None = None) -> tuple[float
 class MinimapTracker:
     def __init__(self) -> None:
         self.session = 1
+        self.stationary_threshold = STATIONARY_DIFF_THRESHOLD
         self._clear()
 
     def reset(self, *, force_session: bool = False) -> None:
@@ -247,12 +254,18 @@ class MinimapTracker:
         self.last_flow_inliers = 0
         # 체커가 사용할 마지막 ROI(그레이스케일)와 크롭 기준. step()에서 갱신한다.
         self.last_gray = None
+        # 지도 열림 가드/장소 캐시에 쓸 '정상 월드 미니맵'(플레이어 받침이 검출된)
+        # 마지막 그레이스케일. 지도 열림 애니메이션 첫 프레임이 last_gray를 덮어써도
+        # 가드가 오염되지 않게 별도로 보존한다.
+        self.last_clean_gray = None
         self.last_crop_origin = (0, 0)
         # 마지막 step()의 깨끗함 판정용 신호. 엔진이 메뉴 진입 전 스냅샷을
         # 찍을 때 이 값들로 오염된 프레임(패널 애니메이션 등)을 거른다.
         self._last_pedestal_hit = False
         self._last_delta: tuple[float, float] | None = None
         self._last_flow_ok = False
+        self._prev_thumb: np.ndarray | None = None
+        self._last_stationary = False
 
     def grace(self, seconds: float) -> None:
         """추적 공백·점프를 lost로 확정하지 않는 유예를 연장한다.
@@ -286,6 +299,9 @@ class MinimapTracker:
         self._last_pedestal_hit = False
         self._last_delta = None
         self._last_flow_ok = False
+        self._prev_thumb = None
+        self._last_stationary = False
+        self.last_clean_gray = None
 
     def hold(self, *, reason: str = "지도 여는 중") -> None:
         """큰 지도가 열리는 전환 프레임에서 이동량을 누적하지 않는다.
@@ -312,6 +328,8 @@ class MinimapTracker:
         self._last_pedestal_hit = False
         self._last_delta = None
         self._last_flow_ok = False
+        self._prev_thumb = None
+        self._last_stationary = False
 
     def clear_lost(self) -> None:
         """절대 위치 재대조(SIFT)로 dx/dy를 되돌린 뒤 추적을 재개한다.
@@ -326,6 +344,8 @@ class MinimapTracker:
         self._points = None
         self._point_age = 0
         self.warmup = max(1, int(self.warmup))
+        self._prev_thumb = None
+        self._last_stationary = False
 
     def _resume_grace_active(self) -> bool:
         return time.monotonic() < self.resume_grace_until
@@ -361,6 +381,8 @@ class MinimapTracker:
         self.last_frame_scale = None
         self._last_delta = None
         self._last_flow_ok = False
+        self._prev_thumb = None
+        self._last_stationary = False
 
     def _update_center(self, frame_bgr, circle: dict) -> None:
         """플레이어 받침 중심을 갱신한다.
@@ -418,6 +440,7 @@ class MinimapTracker:
             "pedestal": bool(self._last_pedestal_hit),
             "delta": self._last_delta,
             "flow_ok": bool(self._last_flow_ok),
+            "stationary": bool(self._last_stationary),
         }
 
     def _blank(self, reason: str) -> dict:
@@ -464,13 +487,26 @@ class MinimapTracker:
             self._hud_miss_steps >= HUD_MISS_STEPS and elapsed >= HUD_MISS_SECONDS
         )
 
+    @staticmethod
+    def _stationary_thumb(gray: np.ndarray) -> np.ndarray:
+        return cv2.resize(gray, (STATIONARY_THUMB_SIZE, STATIONARY_THUMB_SIZE),
+                          interpolation=cv2.INTER_AREA)
+
+    def _thumb_diff(self, thumb: np.ndarray) -> float | None:
+        prev = self._prev_thumb
+        if prev is None or prev.shape != thumb.shape:
+            return None
+        return float(np.mean(np.abs(thumb.astype(np.int16) - prev.astype(np.int16))))
+
     def step(self, frame_bgr, *, hud_confirmed: bool = False) -> dict:
         self._last_pedestal_hit = False
         self._last_delta = None
         self._last_flow_ok = False
+        self._last_stationary = False
         if frame_bgr is None or frame_bgr.size == 0:
             self.prev_gray = None
             self.last_gray = None
+            self._prev_thumb = None
             return self._blank("프레임 없음")
         h, w = frame_bgr.shape[:2]
         circle = minimap_circle(w, h)
@@ -487,6 +523,7 @@ class MinimapTracker:
         if size < 40:
             self.prev_gray = None
             self.last_gray = None
+            self._prev_thumb = None
             return self._blank("미니맵 영역 없음")
         crop = frame_bgr[y0:y0 + size, x0:x0 + size]
         gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
@@ -495,6 +532,7 @@ class MinimapTracker:
         if float(gray.std()) < 6.0:
             self.prev_gray = None
             self.last_gray = None
+            self._prev_thumb = None
             return self._blank("미니맵 화면 없음")
         # HUD 게이트: 받침이 계속 검출되지 않으면 메뉴·비게임 화면으로 보고
         # 추적을 동결한 채 숨긴다. 전체 검출기가 월드 HUD를 확인한 프레임에서는
@@ -506,31 +544,56 @@ class MinimapTracker:
             self.prev_shape = None
             self._points = None
             self._point_age = 0
+            self._prev_thumb = None
             return self.state(visible=False, reason="미니맵 HUD 없음 · 메뉴 화면")
         self.blank_frames = 0
         self.last_gray = gray
         self.last_crop_origin = (x0, y0)
+        if detected is not None and not self.lost:
+            self.last_clean_gray = gray
 
         radius = size // 2
         # 화살표 받침이 원 중심에서 수십 px 밀려도 고정홀(반지름 0.24r)이
         # 화살표를 모두 덮는다. 받침 검출값으로 홀을 옮기면 지형 특징점이
         # 잘려 누적 오차가 오히려 늘어나므로 마스크는 공식 중심을 쓴다.
         mask = tracking_mask(radius)
+        thumb = self._stationary_thumb(gray)
         if self.prev_gray is None or self.prev_shape != gray.shape:
             self.prev_gray = gray
             self.prev_shape = gray.shape
+            self._prev_thumb = thumb
             self.warmup = 2
             self._last_flow_ok = True
             return self.state(visible=True, reason="미니맵 추적 시작")
         if self.lost:
             # 재앵커(큰 지도 재개방) 전에는 누적 위치를 신뢰하지 않는다.
             self.prev_gray = gray
+            self._prev_thumb = thumb
             return self.state(visible=True, reason="미니맵 추적 끊김 · 지도 재개방 필요")
+
+        # 정지 미니맵: 썸네일 평균 절대 차이가 임계 이하이면 LK/위상상관을 생략한다.
+        # dx/dy 유지, failures=0, flow_ok=True로 엔진의 깨끗함 판정과 HUD 게이트를
+        # 유지하며, 움직임이 시작된 첫 프레임은 차이가 커서 정상 LK 경로로 복귀한다.
+        diff = self._thumb_diff(thumb)
+        if diff is not None and diff <= float(self.stationary_threshold):
+            self.failures = 0
+            self._last_flow_ok = True
+            self._last_delta = None
+            self._last_stationary = True
+            self.last_frame_scale = 1.0
+            self._scale_streak = 0
+            self.prev_gray = gray
+            self._prev_thumb = thumb
+            if self.warmup > 0:
+                self.warmup -= 1
+                return self.state(visible=True, reason="미니맵 안정화 중")
+            return self.state(visible=True, reason="미니맵 정지")
 
         delta = self._flow_delta(gray, mask, radius)
         if self.warmup > 0:
             self.warmup -= 1
             self.prev_gray = gray
+            self._prev_thumb = thumb
             self._last_flow_ok = delta is not None
             return self.state(visible=True, reason="미니맵 안정화 중")
         if delta is None:
@@ -539,12 +602,15 @@ class MinimapTracker:
                 # 확정하지 않는다. 새 프레임만 기준으로 다시 잡는다.
                 self.failures = 0
                 self.prev_gray = gray
+                self._prev_thumb = thumb
                 return self.state(visible=True, reason="미니맵 추적 재개 대기")
             self.failures += 1
             if self.failures >= MAX_FAILURES:
                 self.lost = True
+                self._prev_thumb = thumb
                 return self.state(visible=True, reason="미니맵 이동 추적 실패 · 지도 재개방 필요")
             self.prev_gray = gray
+            self._prev_thumb = thumb
             return self.state(visible=True, reason="미니맵 이동 추적 대기")
         dx, dy = delta
         if math.hypot(dx, dy) > radius * MAX_JUMP_RATIO:
@@ -552,17 +618,21 @@ class MinimapTracker:
                 # 로딩 화면 → 월드 화면 전환은 실제 이동이 아니다.
                 self.failures = 0
                 self.prev_gray = gray
+                self._prev_thumb = thumb
                 return self.state(visible=True, reason="미니맵 추적 재개 대기")
             self.failures += 1
             if self.failures >= MAX_FAILURES:
                 self.lost = True
+                self._prev_thumb = thumb
                 return self.state(visible=True, reason="미니맵 위치 점프 · 지도 재개방 필요")
             self.prev_gray = gray
+            self._prev_thumb = thumb
             return self.state(visible=True, reason="미니맵 이동 점프 확인")
         self.dx += dx
         self.dy += dy
         self.failures = 0
         self.prev_gray = gray
+        self._prev_thumb = thumb
         self._last_delta = (float(dx), float(dy))
         self._last_flow_ok = True
         return self.state(visible=True, reason="미니맵 추적 중")

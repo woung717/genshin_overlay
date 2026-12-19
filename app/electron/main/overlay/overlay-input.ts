@@ -6,6 +6,8 @@ import { shouldReceiveMouse } from '../../input/input-policy';
 import { planHoverMove } from '../../input/hover-move';
 import { broadcast } from './broadcast';
 import { minimapCursorOverMarker, isMinimapInputMode } from '../minimap/minimap-runtime-state';
+import { panelPreferences } from '../panel/panel-preferences';
+import { anyMarkerHitAtPoint } from '../../map/marker-geometry';
 import { S } from '../../main-state';
 
 function maybeLogHeartbeatWarning(): void {
@@ -146,12 +148,26 @@ export function sendOverlayHoverMove(force = false): void {
   }
 }
 
-/** 커서가 현재 등록된 조작 대상 rect 위인지(오버레이 로컬 좌표 기준). */
+/** 커서가 현재 지도 모드 마커의 기하 히트박스 위인지(오버레이 로컬 좌표 기준). */
+export function cursorOverMapMarker(local: { x: number; y: number }): boolean {
+  const markers = S.currentMarkers;
+  if (!markers || markers.length === 0) return false;
+  return anyMarkerHitAtPoint(markers, {
+    minimap: false,
+    markerSize: panelPreferences().markerSize,
+    zoomScale: S.markerZoomScale,
+  }, local);
+}
+
+/** 커서가 현재 등록된 조작 대상(패널/툴팁 DOM rect 또는 표시 마커) 위인지(오버레이 로컬 좌표 기준). */
 export function computeOverTarget(): boolean {
   const local = S.lastCursorLocal;
   if (!local) return false;
   // 미니맵은 로스터 전체가 매 프레임 이동하므로 renderer가 publish한 rect 대신
   // 현재 로스터+shift로 직접 히트 테스트한다(IPC/React 갱신 지연 영향 없음).
   if (isMinimapInputMode()) return minimapCursorOverMarker(local);
-  return S.inputTargets.some((t) => local.x >= t.x && local.y >= t.y && local.x < t.x + t.width && local.y < t.y + t.height);
+  // 지도 모드도 마커 DOM 히트 rect 없이 현재 표시 목록+공용 기하로 직접 판정한다.
+  // S.inputTargets에는 패널/툴팁 등 실제 DOM 조작 대상만 들어 있다.
+  if (S.inputTargets.some((t) => local.x >= t.x && local.y >= t.y && local.x < t.x + t.width && local.y < t.y + t.height)) return true;
+  return cursorOverMapMarker(local);
 }

@@ -1,11 +1,13 @@
 // 조작 대상 rect를 클리핑해 메인에 등록한다.
-// - 스크롤 컨테이너 절단, 뷰포트 절단, 패널 가림 제외를 적용한다.
+// - DOM 대상은 패널/툴팁([data-input-target="1"])만 수집한다. 마커는 DOM rect 없이
+//   메인/렌더러가 공용 기하로 직접 히트 테스트한다.
+// - 스크롤 컨테이너 절단, 뷰포트 절단, 패널 가림(occlusion fractions)을 적용한다.
 // - 변경이 있을 때만 bridge.input.setTargets로 전송한다.
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import { bridge } from '../../bridge';
 import { OVERLAY_TARGETS_HEARTBEAT_MS } from '../../time';
 import {
-  clipElementRect, isEmptyRect, occlusionFractions, rectInsideViewport, subtractRects,
+  clipElementRect, isEmptyRect, occlusionFractions, rectInsideViewport,
   type Rect,
 } from '../model/overlayGeometry';
 
@@ -14,9 +16,29 @@ export interface PublishStats {
   scrollClippedTargets: number; viewportClippedTargets: number; ok: boolean;
 }
 
+export interface OverlayMarkerIdentity {
+  map_id: number;
+  point_id: number;
+}
+
 interface PublisherState {
   lastPayload: string;
+  markerKeys: string[];
   stats: PublishStats;
+}
+
+/** 현재 표시 마커 목록(store)에서 마커 정체 키를 만든다(마커별 DOM 조회 없음). */
+export function overlayMarkerKeys(markers: readonly OverlayMarkerIdentity[]): string[] {
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  for (const m of markers) {
+    if (!Number.isFinite(m.map_id) || !Number.isFinite(m.point_id)) continue;
+    const key = `${m.map_id}:${m.point_id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    keys.push(key);
+  }
+  return keys;
 }
 
 function readPanelRoots(): Rect[] {
@@ -26,45 +48,35 @@ function readPanelRoots(): Rect[] {
 function publishOverlayTargets(runtime: PublisherState): void {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   const rects: Rect[] = [];
-  const markerKeys: string[] = [];
   const stats = runtime.stats;
-  stats.occludedMarkers = 0; stats.offscreenMarkers = 0;
-  stats.scrollClippedTargets = 0; stats.viewportClippedTargets = 0;
+  stats.occludedMarkers = 0;
+  stats.offscreenMarkers = 0;
+  stats.scrollClippedTargets = 0;
+  stats.viewportClippedTargets = 0;
   const panelRoots = readPanelRoots();
   const els = document.querySelectorAll<HTMLElement>('[data-input-target="1"]');
   for (const el of els) {
+    // 단일 마커 히트 레이어는 DOM rect 대상이 아니다(기하 판정).
+    if (el.hasAttribute('data-marker-hit-layer')) continue;
     const r0 = el.getBoundingClientRect();
     if (!(r0.width > 0 && r0.height > 0)) continue;
-    const isMarker = el.hasAttribute('data-marker-hit');
     const { rect: clipped, scrollClipped, viewportClipped } = clipElementRect(el, r0, { viewport });
     if (scrollClipped) stats.scrollClippedTargets += 1;
     if (viewportClipped) stats.viewportClippedTargets += 1;
-    if (clipped === null || isEmptyRect(clipped)) {
-      if (isMarker) stats.offscreenMarkers += 1;
-      continue;
-    }
-    if (isMarker) {
-      const pieces = subtractRects(clipped, panelRoots);
-      if (pieces.length === 0) {
-        stats.occludedMarkers += 1;
-        continue;
-      }
-      rects.push(...pieces);
-      markerKeys.push(`${el.getAttribute('data-map-id')}:${el.getAttribute('data-point-id')}`);
-    } else {
-      rects.push(clipped);
-    }
+    if (clipped === null || isEmptyRect(clipped)) continue;
+    rects.push(clipped);
   }
+  const occlusions = occlusionFractions(panelRoots, viewport);
   stats.ok = rects.every((t) => rectInsideViewport(t, viewport));
   stats.rects = rects.length;
-  stats.markerKeys = markerKeys.length;
-  const next = JSON.stringify({ rects, keys: markerKeys });
+  stats.markerKeys = runtime.markerKeys.length;
+  const next = JSON.stringify({ rects, keys: runtime.markerKeys, occlusions });
   if (next !== runtime.lastPayload) {
     runtime.lastPayload = next;
     bridge.input.setTargets({
       rects,
-      markerKeys,
-      occlusions: occlusionFractions(panelRoots, viewport),
+      markerKeys: runtime.markerKeys,
+      occlusions,
     });
   }
 }
@@ -73,7 +85,7 @@ function isIgnorableMutation(records: MutationRecord[]): boolean {
   return records.length > 0 && records.every((r) => {
     if (r.type !== 'attributes' || r.attributeName !== 'style') return false;
     const el = r.target as HTMLElement;
-    return el.hasAttribute?.('data-marker-shift-layer') || el.hasAttribute?.('data-marker-hit');
+    return el.hasAttribute?.('data-marker-shift-layer') || el.hasAttribute?.('data-marker-hit-layer');
   });
 }
 
@@ -101,9 +113,13 @@ function stopOverlayPublishing(
   clearInterval(timer);
 }
 
-function startOverlayPublishing(runtimeRef: MutableRefObject<PublisherState | null>): () => void {
+function startOverlayPublishing(
+  runtimeRef: MutableRefObject<PublisherState | null>,
+  markers: readonly OverlayMarkerIdentity[],
+): () => void {
   const runtime: PublisherState = {
     lastPayload: '',
+    markerKeys: overlayMarkerKeys(markers),
     stats: { rects: 0, markerKeys: 0, occludedMarkers: 0, offscreenMarkers: 0, scrollClippedTargets: 0, viewportClippedTargets: 0, ok: true },
   };
   runtimeRef.current = runtime;
@@ -120,20 +136,38 @@ function startOverlayPublishing(runtimeRef: MutableRefObject<PublisherState | nu
   return stopOverlayPublishing.bind(null, runtimeRef, publish, ro, mo, timer);
 }
 
-function publishActiveTargets(ready: boolean, runtimeRef: MutableRefObject<PublisherState | null>): void {
+function publishActiveTargets(
+  ready: boolean,
+  runtimeRef: MutableRefObject<PublisherState | null>,
+  markers: readonly OverlayMarkerIdentity[],
+): void {
   const runtime = runtimeRef.current;
-  if (ready && runtime) publishOverlayTargets(runtime);
+  if (!ready || !runtime) return;
+  runtime.markerKeys = overlayMarkerKeys(markers);
+  publishOverlayTargets(runtime);
 }
 
-/** ready 이후 히트타깃을 등록·갱신하고, 마커 목록이 바뀌면 즉시 다시 등록한다. */
-export function useOverlayTargets(ready: boolean, collapsed: boolean, markers: unknown[]): void {
+/**
+ * ready 이후 DOM 조작 대상(패널/툴팁)과 마커 정체 키를 등록·갱신한다.
+ * 마커 목록은 store에서 키만 계산하며 마커별 DOM 요소를 조회/관찰하지 않는다.
+ */
+export function useOverlayTargets(
+  ready: boolean,
+  collapsed: boolean,
+  markers: readonly OverlayMarkerIdentity[],
+): void {
   const runtimeRef = useRef<PublisherState | null>(null);
   useEffect(() => {
     if (!ready) return undefined;
-    return startOverlayPublishing(runtimeRef);
-  }, [ready, collapsed, markers.length]);
+    return startOverlayPublishing(runtimeRef, markers);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
 
-  // 미니맵 마커는 10fps로 계속 움직인다. DOM MutationObserver의 1초 폴백을
-  // 기다리지 않고 커밋 직후 히트 영역을 다시 등록해 Cmd+클릭이 빗나가지 않게 한다.
-  useEffect(() => publishActiveTargets(ready, runtimeRef), [markers, ready]);
+  // 마커 목록/패널 접힘 변경 시 마커 키·대상 rect를 즉시 다시 등록한다.
+  // 미니맵 shift는 store를 거치지 않으므로 여기서 publish를 유발하지 않는다.
+  useEffect(
+    () => publishActiveTargets(ready, runtimeRef, markers),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [markers, ready, collapsed],
+  );
 }

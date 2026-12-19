@@ -171,6 +171,7 @@ async function prepareSyncPending(dispatch: Dispatch<SyncAction>, direction: Syn
   const changed = Number(diff.changed ?? 0);
   if (!changed) { dispatch({ type: 'setMessage', message: 'HoYoLAB과 앱의 수집 기록이 이미 같습니다.' }); return; }
   dispatch({ type: 'pending', pending: { direction, diff } });
+  dispatch({ type: 'setMessage', message: '바꿀 내용을 확인해 주세요.' });
   await refreshAfterSyncAction(dispatch);
 }
 

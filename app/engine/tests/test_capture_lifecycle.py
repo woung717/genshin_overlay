@@ -163,7 +163,7 @@ def test_loss_and_recovery_clear_then_reopen_without_reselect(monkeypatch):
     asyncio.run(case())
 
 
-@pytest.mark.parametrize('window_layer',[0,26])
+@pytest.mark.parametrize('window_layer',[0,21,26])
 @pytest.mark.parametrize('front_pid',[101,999])
 def test_mac_adapter_uses_stable_window_ids_foreground_and_window_only_capture(monkeypatch,window_layer,front_pid):
     # Mock metadata and native image APIs: not a call to the actual WindowServer.
@@ -220,6 +220,23 @@ def test_mac_focus_uses_current_space_order_instead_of_all_spaces_or_cached_work
     states=provider.windows()
     assert next(w for w in states if w.window_id=='77').active
     assert not next(w for w in states if w.window_id=='88').active
+
+
+def test_mac_provider_lists_and_prioritizes_wine_fullscreen_layer_21():
+    from types import SimpleNamespace
+    from capture import MacWindowProvider
+    keys=['kCGWindowLayer','kCGWindowBounds','kCGWindowOwnerPID','kCGWindowIsOnscreen','kCGWindowName','kCGWindowOwnerName','kCGWindowNumber']
+    q=SimpleNamespace(**{k:k for k in keys})
+    q.kCGWindowListOptionAll=0;q.kCGWindowListOptionOnScreenOnly=1;q.kCGWindowListExcludeDesktopElements=16;q.kCGNullWindowID=0
+    def win(pid,wid,owner,layer,width=1728,height=1117,title='원신'):
+        return {'kCGWindowLayer':layer,'kCGWindowBounds':{'X':0,'Y':0,'Width':width,'Height':height},'kCGWindowOwnerPID':pid,'kCGWindowIsOnscreen':True,'kCGWindowName':title if owner=='wine' else 'Genshin Overlay','kCGWindowOwnerName':owner,'kCGWindowNumber':wid}
+    game,overlay,helper=win(78352,77,'wine',21),win(999,88,'Electron',0,720,680),win(78352,99,'wine',0,500,500,'')
+    q.CGWindowListCopyWindowInfo=lambda flags,_:[game,overlay,helper] if flags&1 else [overlay,game,helper]
+    provider=object.__new__(MacWindowProvider);provider.q=q
+    states=provider.windows()
+    by_id={w.window_id:w for w in states}
+    assert '77' in by_id and by_id['77'].active and by_id['77'].title=='원신'
+    assert not by_id['88'].active
 
 
 def test_game_candidates_do_not_include_browser_titles_or_small_untitled_wine_helpers():

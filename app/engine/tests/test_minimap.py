@@ -281,6 +281,8 @@ def test_repeated_flow_failures_eventually_mark_tracking_lost():
     for _ in range(3):
         tracker.step(_frame_with_texture(texture, 0, 0))
     # 실제 화면에서 특징점이 사라지는 상황을 모사한다.
+    # 동일 프레임은 정지 게이트로 광류를 생략하므로 실패 경로 검증에서는 게이트를 끈다.
+    tracker.stationary_threshold = -1.0
     tracker._flow_delta = lambda gray, mask, radius: None  # type: ignore[method-assign]
     state = {}
     for _ in range(MAX_FAILURES):

@@ -3,7 +3,7 @@ import { PROTOCOL_VERSION, type MapIconKind } from './protocol-constants';
 import type { MinimapAnchorSourceValue } from '../../map/minimap/types';
 export type { MapIconKind };
 
-export const DETECTION_METHODS = ['template_close', 'template_anchors'] as const;
+export const DETECTION_METHODS = ['template_close', 'template_anchors', 'template_panel', 'scene_cut'] as const;
 export type DetectionMethod = typeof DETECTION_METHODS[number];
 export const LOCATION_MODES = ['sift', 'flow'] as const;
 export type LocationMode = typeof LOCATION_MODES[number];

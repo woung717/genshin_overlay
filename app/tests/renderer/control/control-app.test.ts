@@ -113,7 +113,7 @@ describe('control labels and reducers', () => {
 describe('ControlApp render', () => {
   it('keeps capture status before filters and includes all navigation pages', () => {
     const html = renderToStaticMarkup(React.createElement(ControlApp));
-    const navLabels = ['시작하기', '마커 표시', '내 기록', '미니맵·지도 창', '조작법', 'HoYoLAB 연동', '고급·문제 해결'];
+    const navLabels = ['시작하기', '마커 표시', '내 기록', '미니맵·지도 창', '키 설정', 'HoYoLAB 연동', '고급·문제 해결'];
     for (const label of navLabels) expect(html).toContain(label);
     expect(html.indexOf('캡처 상태')).toBeGreaterThan(-1);
     expect(html.indexOf('캡처 상태')).toBeLessThan(html.indexOf('마커 종류 필터'));

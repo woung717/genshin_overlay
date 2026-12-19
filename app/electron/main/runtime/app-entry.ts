@@ -20,6 +20,7 @@ import { exitApp } from './app-lifecycle';
 import { registerShortcuts } from './shortcuts';
 import { startRestoreCheck } from './restore-check';
 import { startCapture } from '../overlay/capture-start';
+import { startDevRendererWatch } from './dev-reload';
 import { onEngineMessage } from './engine/engine-messages';
 import { startSelftest } from '../selftest/hoyolab-selftest';
 import { startInputSelftest } from '../selftest/start-input-selftest';
@@ -88,6 +89,7 @@ async function initializeRuntimeServices(): Promise<void> {
   startInputPolicy();
   registerShortcuts();
   loadHoyolabMapOnStartup();
+  startDevRendererWatch();
   // 시작 시 in-flight 멈춤 정리
   S.persist.requeueStaleInflight(60000);
 }

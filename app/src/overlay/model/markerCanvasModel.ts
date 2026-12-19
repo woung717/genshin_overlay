@@ -2,7 +2,7 @@
 import type { MarkerItem } from '../../store';
 import type { MarkerDetail, MarkerDetailResult } from '../../../electron/map/marker-detail';
 import { markerMetrics, minimapMarkerMetrics } from '../../../electron/map/marker-sizing';
-import { markerAnchorDy } from '../../../electron/map/marker-anchor';
+import { markerHitBox, nearestMarkerIndexAtPoint } from '../../../electron/map/marker-geometry';
 import { nearestMarkerAtPoint, type MarkerHitTarget } from '../../../electron/map/marker-hit';
 import { insideMinimapCircle } from '../../../electron/map/minimap/pose';
 
@@ -45,17 +45,17 @@ export function markerDisplayMetrics(minimap: boolean, markerSize: number, zoomS
   return { radius: m.radius, hitHalf: m.hitHalf, iconFactor: 1.65 };
 }
 
-/** DOM 히트 사각형의 위치·크기. 마커 표시 좌표/크기와 일치시킨다. */
+/** 마커 히트 사각형의 위치·크기(공용 기하). 마커 표시 좌표/크기와 일치시킨다. */
 export function markerHitLayout(
   m: MarkerItem,
   minimap: boolean,
   markerSize: number,
   zoomScale: number,
-  mapAnchorRadius: number,
+  _mapAnchorRadius?: number,
 ): { left: number; top: number; width: number; height: number } {
-  const hitHalf = minimap ? minimapMarkerMetrics(markerSize).hitHalf : markerMetrics(markerSize, zoomScale).hitHalf;
-  const dy = markerAnchorDy(m.label_id, minimap, minimap ? 0 : mapAnchorRadius);
-  return { left: m.x - hitHalf, top: m.y + dy - hitHalf, width: hitHalf * 2, height: hitHalf * 2 };
+  const box = markerHitBox(m, { minimap, markerSize, zoomScale });
+  const size = box.half * 2;
+  return { left: box.x - box.half, top: box.y - box.half, width: size, height: size };
 }
 
 /** 미니맵 원 안에 완전히 들어오는 마커만 보이게 한다(지도 모드에서는 모두 표시). */
@@ -78,8 +78,36 @@ export function computeMarkerVisibility(
 }
 
 /**
+ * 클릭/호버 좌표에서 공용 기하로 가장 가까운 표시 마커를 고른다.
+ * 지도 모드는 핀 앵커 보정을, 미니맵은 shift와 원 가시성을 반영한다.
+ * 히트박스 안에 후보가 없으면 null(빈 영역 클릭은 동작 없음).
+ */
+export function pickMarkerAtPoint(
+  markers: MarkerItem[],
+  minimap: boolean,
+  shift: Shift,
+  markerSize: number,
+  zoomScale: number,
+  visibility: ReadonlyMap<string, boolean> | null | undefined,
+  point: { x: number; y: number },
+): MarkerItem | null {
+  if (markers.length === 0) return null;
+  const isVisible = (m: MarkerItem): boolean => {
+    const key = markerKey(m);
+    return minimap ? visibility?.get(key) === true : visibility?.get(key) !== false;
+  };
+  const index = nearestMarkerIndexAtPoint(
+    markers,
+    { minimap, markerSize, zoomScale, shift },
+    point,
+    isVisible,
+  );
+  return index >= 0 ? markers[index] : null;
+}
+
+/**
  * 미니맵에서 클릭 좌표에 가장 가까운 마커를 고른다.
- * 큰 지도는 실제로 클릭된 DOM 요소를 그대로 쓴다.
+ * (기존 호출부 호환용; 새 지도/미니맵 해석은 pickMarkerAtPoint를 쓴다.)
  */
 export function pickClickedMarker(
   clicked: MarkerItem,

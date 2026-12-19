@@ -37,7 +37,12 @@ _MIN_SCALE = 0.1
 _MAX_SCALE = 8.0
 # 미니맵 배율이 큰 지도보다 더 확대되어 있으면(작은 k) 미니맵을 줄여서
 # 특징점 밀도를 확보한다. 실제 앱은 보통 k > 1이라 1.0에서 먼저 성공한다.
-_MINI_SCALES = (1.0, 0.5, 0.25, 1.5)
+_MINI_SCALES = (1.0, 0.5, 0.25, 1.5, 2.0, 3.0)
+# 게임 미니맵 절대 배율 사다리(1920px 캡처 기준 atlas px / 캡처 px).
+# 큰 지도 배율이 바뀌어도 이 사다리에서 현재 배율을 정확히 알맞은 크기로
+# 스케일한 뒤 SIFT를 돌리면 대응점이 크게 늘어난다.
+_REFERENCE_SCALE_1920 = 0.833
+_ZOOM_LEVELS = (1, 2, 3)
 
 
 def _apply_affine(affine: list[float], x: float, y: float) -> tuple[float, float]:
@@ -195,9 +200,23 @@ class MinimapCalibrator:
             return _fail("해상도 변경으로 큰 지도 기준 사용 불가", permanent=True)
 
         player = ref.get("player")
-        # 큰 지도 전체(수천 px)에서 특징점을 뽑으면 UI 글자·아이콘·바다가
-        # 대부분을 차지해 정작 미니맵과 겹치는 플레이어 주변 지형의 점이
-        # 거의 남지 않는다. 플레이어(없으면 화면 중심) 주변만 잘라서 맞춘다.
+        b = _linear_scale(ref["affine"])
+        if not math.isfinite(b) or b <= 0:
+            return _fail("큰 지도 배율이 유효하지 않음", permanent=True)
+
+        # 현재 캡처 폭 기준 1× 배율. 미니맵은 1×/2×/3× 확대 레벨을 가진다.
+        reference_1x = _REFERENCE_SCALE_1920 * 1920.0 / max(1.0, float(frame_w))
+        ladder_scales = [reference_1x / level for level in _ZOOM_LEVELS]
+        mini_scales: list[float] = []
+        for value in [*_MINI_SCALES, *(scale / b for scale in ladder_scales)]:
+            if not math.isfinite(value) or value <= 0:
+                continue
+            # 거의 같은 후보를 중복 계산하지 않는다(±2%).
+            if any(abs(value / old - 1.0) <= 0.02 for old in mini_scales):
+                continue
+            mini_scales.append(float(value))
+
+        # 플레이어(없으면 화면 중심) 주변만 잘라서 맞춘다.
         if player:
             try:
                 gx, gy = float(player["x"]), float(player["y"])
@@ -205,190 +224,212 @@ class MinimapCalibrator:
                 gx, gy = bw / 2.0, bh / 2.0
         else:
             gx, gy = bw / 2.0, bh / 2.0
-        half = max(480, min(960, int(round(radius * 3))))
-        ox = max(0, min(bw - 1, int(round(gx)) - half))
-        oy = max(0, min(bh - 1, int(round(gy)) - half))
-        ex = min(bw, ox + half * 2)
-        ey = min(bh, oy + half * 2)
-        ox = max(0, ex - half * 2)
-        oy = max(0, ey - half * 2)
-        crop = big[oy:ey, ox:ex]
+        wide_half = max(480, min(960, int(round(radius * 3))))
+        # 3× 확대 미니맵의 큰 지도상 반경을 기준으로 좁은 크롭을 먼저 시도한다.
+        # 넓은 크롭(기존 480~960px)은 미니맵보다 7배 이상 넓은 지형 특징점을
+        # 함께 담아 비율 테스트에서 대응점이 묻히기 쉽다. 이동이 큰 프레임은
+        # 기존 넓은 크롭으로 폴백해 기존 허용 범위를 유지한다.
+        footprint_3x = radius * (reference_1x / 3.0) / b
+        tight_half = int(round(max(140.0, min(960.0, footprint_3x * 2.5))))
+        crop_halves = [tight_half]
+        if tight_half < wide_half - 32:
+            crop_halves.append(wide_half)
 
         mini_gray = _prepare(cv2.cvtColor(mini, cv2.COLOR_BGR2GRAY))
         mini_mask = tracking_mask(radius)
-        big_gray = _prepare(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY))
-        big_mask = np.full(big_gray.shape, 255, np.uint8)
-        panel = ref.get("panel_rect")
-        if panel:
-            try:
-                panel_x = float(panel["x"])
-                panel_w = float(panel["width"])
-                panel_h = float(panel["height"])
-                # 작은 UI 앵커(닫기·톱니)는 상세 패널이 아니다. 실제 오른쪽
-                # 패널일 때만 기준 프레임에서 가린다.
-                if panel_w >= bw * .15 and panel_h >= bh * .5 and panel_x >= bw * .45:
-                    px = max(0, int(round(panel_x))) - ox
-                    py = max(0, int(round(float(panel["y"])))) - oy
-                    pw = max(0, int(round(panel_w)))
-                    ph = max(0, int(round(panel_h)))
-                    if px < big_mask.shape[1] and py < big_mask.shape[0]:
-                        big_mask[max(0, py):min(big_mask.shape[0], py + ph),
-                                 max(0, px):min(big_mask.shape[1], px + pw)] = 0
-            except (KeyError, TypeError, ValueError):
-                pass
-        if player:
-            try:
-                pr = max(8.0, float(player.get("radius", bw * 0.0148)) * 2.2)
-                cv2.circle(
-                    big_mask,
-                    (int(round(float(player["x"]))) - ox, int(round(float(player["y"]))) - oy),
-                    int(round(pr)), 0, -1,
-                )
-            except (KeyError, TypeError, ValueError):
-                pass
 
         try:
             sift = cv2.SIFT_create(nfeatures=5000, contrastThreshold=0.008, edgeThreshold=12, sigma=1.6)
         except Exception as exc:  # pragma: no cover - OpenCV without SIFT
             return _fail(f"SIFT 사용 불가: {type(exc).__name__}", permanent=True)
-        k_big, d_big = sift.detectAndCompute(big_gray, big_mask)
-        if d_big is None or len(k_big) < 30:
-            # 기준 프레임 자체에 특징점이 없으면 어떤 미니맵을 넣어도 실패한다.
-            return _fail(f"큰 지도 특징점 부족 big={0 if d_big is None else len(k_big)}", permanent=True)
         matcher = cv2.BFMatcher(cv2.NORM_L2)
 
-        b = _linear_scale(ref["affine"])
-        if not math.isfinite(b) or b <= 0:
-            return _fail("큰 지도 배율이 유효하지 않음", permanent=True)
+        def match_crop(half: int) -> tuple[list[dict], list[str], bool]:
+            ox = max(0, min(bw - 1, int(round(gx)) - half))
+            oy = max(0, min(bh - 1, int(round(gy)) - half))
+            ex = min(bw, ox + half * 2)
+            ey = min(bh, oy + half * 2)
+            ox = max(0, ex - half * 2)
+            oy = max(0, ey - half * 2)
+            big_gray = _prepare(cv2.cvtColor(big[oy:ey, ox:ex], cv2.COLOR_BGR2GRAY))
+            big_mask = np.full(big_gray.shape, 255, np.uint8)
+            panel = ref.get("panel_rect")
+            if panel:
+                try:
+                    panel_x = float(panel["x"])
+                    panel_w = float(panel["width"])
+                    panel_h = float(panel["height"])
+                    # 작은 UI 앵커(닫기·톱니)는 상세 패널이 아니다. 실제 오른쪽
+                    # 패널일 때만 기준 프레임에서 가린다.
+                    if panel_w >= bw * .15 and panel_h >= bh * .5 and panel_x >= bw * .45:
+                        px = max(0, int(round(panel_x))) - ox
+                        py = max(0, int(round(float(panel["y"])))) - oy
+                        pw = max(0, int(round(panel_w)))
+                        ph = max(0, int(round(panel_h)))
+                        if px < big_mask.shape[1] and py < big_mask.shape[0]:
+                            big_mask[max(0, py):min(big_mask.shape[0], py + ph),
+                                     max(0, px):min(big_mask.shape[1], px + pw)] = 0
+                except (KeyError, TypeError, ValueError):
+                    pass
+            if player:
+                try:
+                    pr = max(8.0, float(player.get("radius", bw * 0.0148)) * 2.2)
+                    # 3× 확대 미니맵 + 축소된 큰 지도에서는 미니맵이 덮는 지형
+                    # 반경이 큰 지도 위에서 플레이어 마커 크기와 비슷해진다.
+                    # 2.2× 마커 반경을 그대로 가리면 지형 특징점까지 대부분
+                    # 지워지므로(실패 로그: 대응점 0~7), 마커만 덮도록 상한을 둔다.
+                    cap = max(10.0, 0.55 * footprint_3x)
+                    cv2.circle(
+                        big_mask,
+                        (int(round(float(player["x"]))) - ox, int(round(float(player["y"]))) - oy),
+                        int(round(min(pr, cap))), 0, -1,
+                    )
+                except (KeyError, TypeError, ValueError):
+                    pass
+            k_big, d_big = sift.detectAndCompute(big_gray, big_mask)
+            if d_big is None or len(k_big) < 30:
+                return [], [f"큰 지도 특징점 부족 big={0 if d_big is None else len(k_big)}"], True
+
+            found: list[dict] = []
+            problems: list[str] = []
+            for mini_scale in mini_scales:
+                size = int(round(radius * 2 * mini_scale))
+                if size < 48 or size > 1600:
+                    continue
+                interpolation = cv2.INTER_AREA if mini_scale < 1.0 else cv2.INTER_CUBIC
+                mini_i = cv2.resize(mini_gray, (size, size), interpolation=interpolation)
+                mask_i = cv2.resize(mini_mask, (size, size), interpolation=cv2.INTER_NEAREST)
+                k_mini, d_mini = sift.detectAndCompute(mini_i, mask_i)
+                if d_mini is None or len(k_mini) < 12:
+                    problems.append(f"ms={mini_scale:.2f}:특징점 부족")
+                    continue
+                pairs = matcher.knnMatch(d_mini, d_big, k=2)
+                good = [a for a, bb in pairs if a.distance < _RATIO_TEST * bb.distance]
+                if len(good) < 8:
+                    problems.append(f"ms={mini_scale:.2f}:대응점 {len(good)}")
+                    continue
+                src = np.float32([k_mini[m.queryIdx].pt for m in good]).reshape(-1, 2)
+                dst = np.float32([k_big[m.trainIdx].pt for m in good]).reshape(-1, 2)
+                model, inlier_mask = cv2.estimateAffinePartial2D(
+                    src,
+                    dst,
+                    method=cv2.RANSAC,
+                    ransacReprojThreshold=3.0,
+                    maxIters=6000,
+                    confidence=0.999,
+                )
+                if model is None or inlier_mask is None:
+                    problems.append(f"ms={mini_scale:.2f}:변환 실패")
+                    continue
+                inliers = int(inlier_mask.ravel().sum())
+                if inliers < _MIN_INLIERS:
+                    problems.append(f"ms={mini_scale:.2f}:일치 {inliers}")
+                    continue
+                determinant = float(model[0, 0]) * float(model[1, 1]) - float(model[0, 1]) * float(model[1, 0])
+                if determinant <= 0:
+                    problems.append(f"ms={mini_scale:.2f}:반사 변환")
+                    continue
+
+                k = float(math.hypot(float(model[0, 0]), float(model[1, 0])) * mini_scale)
+                rotation = float(math.atan2(float(model[1, 0]), float(model[0, 0])))
+                if not math.isfinite(k) or k <= 0:
+                    problems.append(f"ms={mini_scale:.2f}:배율 실패")
+                    continue
+                if abs(rotation) > _MAX_ROTATION:
+                    problems.append(f"ms={mini_scale:.2f}:회전 {math.degrees(rotation):.1f}°")
+                    continue
+                scale = k * b
+                if not (_MIN_SCALE <= scale <= _MAX_SCALE):
+                    problems.append(f"ms={mini_scale:.2f}:배율 {scale:.3f}")
+                    continue
+
+                center = model @ np.array([size / 2.0, size / 2.0, 1.0], dtype=np.float64)
+                # crop 좌표를 원본 캡처 좌표로 되돌린다.
+                cbx, cby = float(center[0]) + ox, float(center[1]) + oy
+                if not (math.isfinite(cbx) and math.isfinite(cby)):
+                    problems.append(f"ms={mini_scale:.2f}:중심 실패")
+                    continue
+                if player:
+                    try:
+                        ppx, ppy = float(player["x"]), float(player["y"])
+                        # 미니맵 지형이 (dx,dy)만큼 흐르면 플레이어는 반대 방향으로
+                        # 움직였다. 큰 지도 기준 프레임의 플레이어 마커 위치에 이
+                        # 이동량을 반영해, 지도를 닫은 뒤 조금 걸어도 중심 검증이
+                        # 실패하지 않게 한다.
+                        expected_px = ppx - dx * k
+                        expected_py = ppy - dy * k
+                        # 지도가 열려 있는 동안 플레이어는 움직이지 않지만, 닫힌 뒤
+                        # 첫 미니맵 프레임까지의 이동은 LK가 놓칠 수 있다. 이 이동은
+                        # delta로 드러나므로, 작은 마커 반경 몇 배로 제한하지 않고
+                        # 기준 프레임 크기 안에서 허용한다. 지형 일치 품질(대응점·
+                        # 재투영·회전·신뢰도)은 아래 게이트가 계속 검사한다.
+                        allowed = max(64.0, float(player.get("radius", bw * 0.0148)) * 4.0,
+                                      0.4 * min(bw, bh))
+                        if math.hypot(cbx - expected_px, cby - expected_py) > allowed:
+                            problems.append(
+                                f"ms={mini_scale:.2f}:마커 거리 "
+                                f"{math.hypot(cbx - expected_px, cby - expected_py):.0f}"
+                            )
+                            continue
+                    except (KeyError, TypeError, ValueError):
+                        pass
+                else:
+                    limit = 0.42 * min(bw, bh)
+                    if math.hypot(cbx - bw / 2.0, cby - bh / 2.0) > limit:
+                        problems.append(f"ms={mini_scale:.2f}:중심 거리")
+                        continue
+
+                projected = (model @ np.hstack([src, np.ones((len(src), 1))]).T).T
+                errors = np.linalg.norm(projected[:, :2] - dst, axis=1)[inlier_mask.ravel().astype(bool)]
+                error = float(np.median(errors)) if len(errors) else 999.0
+                if error > _MAX_REPROJ:
+                    problems.append(f"ms={mini_scale:.2f}:오차 {error:.2f}")
+                    continue
+                confidence = (
+                    min(1.0, inliers / 45.0)
+                    * max(0.0, 1.0 - error / 3.0)
+                    * max(0.0, 1.0 - abs(rotation) / 0.20)
+                )
+                if confidence < 0.30:
+                    problems.append(f"ms={mini_scale:.2f}:신뢰도 {confidence:.2f}")
+                    continue
+
+                ax, ay = _apply_affine(ref["affine"], cbx, cby)
+                expected = None
+                if player:
+                    try:
+                        ex, ey = _apply_affine(ref["affine"], ppx - dx * k, ppy - dy * k)
+                        expected = math.hypot(ax - ex, ay - ey)
+                    except (KeyError, TypeError, ValueError):
+                        expected = None
+                found.append({
+                    "ok": True,
+                    "scale": scale,
+                    "anchor_x": ax,
+                    "anchor_y": ay,
+                    "inliers": inliers,
+                    "score": confidence,
+                    "rotation": rotation,
+                    "error": error,
+                    "delta": expected,
+                    "dx": dx,
+                    "dy": dy,
+                    "map_id": int(ref["map_id"]),
+                    "floor_id": ref.get("floor_id"),
+                    "mini_scale": mini_scale,
+                })
+            return found, problems, False
 
         candidates: list[dict] = []
         reasons: list[str] = []
-        for mini_scale in _MINI_SCALES:
-            size = int(round(radius * 2 * mini_scale))
-            if size < 64:
-                continue
-            interpolation = cv2.INTER_AREA if mini_scale < 1.0 else cv2.INTER_CUBIC
-            mini_i = cv2.resize(mini_gray, (size, size), interpolation=interpolation)
-            mask_i = cv2.resize(mini_mask, (size, size), interpolation=cv2.INTER_NEAREST)
-            k_mini, d_mini = sift.detectAndCompute(mini_i, mask_i)
-            if d_mini is None or len(k_mini) < 12:
-                reasons.append(f"ms={mini_scale}:특징점 부족")
-                continue
-            pairs = matcher.knnMatch(d_mini, d_big, k=2)
-            good = [a for a, b in pairs if a.distance < _RATIO_TEST * b.distance]
-            if len(good) < 8:
-                reasons.append(f"ms={mini_scale}:대응점 {len(good)}")
-                continue
-            src = np.float32([k_mini[m.queryIdx].pt for m in good]).reshape(-1, 2)
-            dst = np.float32([k_big[m.trainIdx].pt for m in good]).reshape(-1, 2)
-            model, inlier_mask = cv2.estimateAffinePartial2D(
-                src,
-                dst,
-                method=cv2.RANSAC,
-                ransacReprojThreshold=3.0,
-                maxIters=6000,
-                confidence=0.999,
-            )
-            if model is None or inlier_mask is None:
-                reasons.append(f"ms={mini_scale}:변환 실패")
-                continue
-            inliers = int(inlier_mask.ravel().sum())
-            if inliers < _MIN_INLIERS:
-                reasons.append(f"ms={mini_scale}:일치 {inliers}")
-                continue
-            determinant = float(model[0, 0]) * float(model[1, 1]) - float(model[0, 1]) * float(model[1, 0])
-            if determinant <= 0:
-                reasons.append(f"ms={mini_scale}:반사 변환")
-                continue
-
-            k = float(math.hypot(float(model[0, 0]), float(model[1, 0])) * mini_scale)
-            rotation = float(math.atan2(float(model[1, 0]), float(model[0, 0])))
-            if not math.isfinite(k) or k <= 0:
-                reasons.append(f"ms={mini_scale}:배율 실패")
-                continue
-            if abs(rotation) > _MAX_ROTATION:
-                reasons.append(f"ms={mini_scale}:회전 {math.degrees(rotation):.1f}°")
-                continue
-            scale = k * b
-            if not (_MIN_SCALE <= scale <= _MAX_SCALE):
-                reasons.append(f"ms={mini_scale}:배율 {scale:.3f}")
-                continue
-
-            center = model @ np.array([size / 2.0, size / 2.0, 1.0], dtype=np.float64)
-            # crop 좌표를 원본 캡처 좌표로 되돌린다.
-            cbx, cby = float(center[0]) + ox, float(center[1]) + oy
-            if not (math.isfinite(cbx) and math.isfinite(cby)):
-                reasons.append(f"ms={mini_scale}:중심 실패")
-                continue
-            if player:
-                try:
-                    ppx, ppy = float(player["x"]), float(player["y"])
-                    # 미니맵 지형이 (dx,dy)만큼 흐르면 플레이어는 반대 방향으로
-                    # 움직였다. 큰 지도 기준 프레임의 플레이어 마커 위치에 이
-                    # 이동량을 반영해, 지도를 닫은 뒤 조금 걸어도 중심 검증이
-                    # 실패하지 않게 한다.
-                    expected_px = ppx - dx * k
-                    expected_py = ppy - dy * k
-                    # 지도가 열려 있는 동안 플레이어는 움직이지 않지만, 닫힌 뒤
-                    # 첫 미니맵 프레임까지의 이동은 LK가 놓칠 수 있다. 이 이동은
-                    # delta로 드러나므로, 작은 마커 반경 몇 배로 제한하지 않고
-                    # 기준 프레임 크기 안에서 허용한다. 지형 일치 품질(대응점·
-                    # 재투영·회전·신뢰도)은 아래 게이트가 계속 검사한다.
-                    allowed = max(64.0, float(player.get("radius", bw * 0.0148)) * 4.0,
-                                  0.4 * min(bw, bh))
-                    if math.hypot(cbx - expected_px, cby - expected_py) > allowed:
-                        reasons.append(
-                            f"ms={mini_scale}:마커 거리 "
-                            f"{math.hypot(cbx - expected_px, cby - expected_py):.0f}"
-                        )
-                        continue
-                except (KeyError, TypeError, ValueError):
-                    pass
-            else:
-                limit = 0.42 * min(bw, bh)
-                if math.hypot(cbx - bw / 2.0, cby - bh / 2.0) > limit:
-                    reasons.append(f"ms={mini_scale}:중심 거리")
-                    continue
-
-            projected = (model @ np.hstack([src, np.ones((len(src), 1))]).T).T
-            errors = np.linalg.norm(projected[:, :2] - dst, axis=1)[inlier_mask.ravel().astype(bool)]
-            error = float(np.median(errors)) if len(errors) else 999.0
-            if error > _MAX_REPROJ:
-                reasons.append(f"ms={mini_scale}:오차 {error:.2f}")
-                continue
-            confidence = (
-                min(1.0, inliers / 45.0)
-                * max(0.0, 1.0 - error / 3.0)
-                * max(0.0, 1.0 - abs(rotation) / 0.20)
-            )
-            if confidence < 0.30:
-                reasons.append(f"ms={mini_scale}:신뢰도 {confidence:.2f}")
-                continue
-
-            ax, ay = _apply_affine(ref["affine"], cbx, cby)
-            expected = None
-            if player:
-                try:
-                    ex, ey = _apply_affine(ref["affine"], ppx - dx * k, ppy - dy * k)
-                    expected = math.hypot(ax - ex, ay - ey)
-                except (KeyError, TypeError, ValueError):
-                    expected = None
-            candidates.append({
-                "ok": True,
-                "scale": scale,
-                "anchor_x": ax,
-                "anchor_y": ay,
-                "inliers": inliers,
-                "score": confidence,
-                "rotation": rotation,
-                "error": error,
-                "delta": expected,
-                "dx": dx,
-                "dy": dy,
-                "map_id": int(ref["map_id"]),
-                "floor_id": ref.get("floor_id"),
-                "mini_scale": mini_scale,
-            })
+        for half in crop_halves:
+            found, problems, permanent = match_crop(half)
+            if permanent and not found:
+                return _fail(problems[0], permanent=True)
+            if found:
+                candidates = found
+                break
+            reasons = problems
 
         if not candidates:
             detail = ", ".join(reasons[:4]) if reasons else "대응점 없음"

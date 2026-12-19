@@ -8,14 +8,15 @@
 // - 종류 표시 필터는 collected/favorite 기록을 변경하지 않는다(누적 카운트도 불변).
 import React, { useMemo } from 'react';
 import { bridge } from '../bridge';
-import { useApp, type LabelMeta, type OverlayPanelState, type PanelTab } from '../store';
+import { useApp, type OverlayPanelState, type PanelTab } from '../store';
 import { ko } from '../i18n.ko';
 import { recordPress, pressOf, pressDragged } from './model/press';
 import { regionGroups, type RegionGroup } from './panelFilter';
 import { regionLabelEnabled } from '../../electron/map/region-filters';
 import { markerIconPath } from './iconAssets';
-import { overlayColors } from './model/overlayTheme';
+import { overlayColors, overlayCss } from './model/overlayTheme';
 import { invokeFailureMessage } from '../control/model/controlActions';
+import { Icon } from '../ui/Icon';
 
 type Tab = PanelTab;
 type PanelPatch = Partial<Pick<OverlayPanelState, 'opacity' | 'markerSize' | 'hideCollected'>>;
@@ -117,6 +118,7 @@ function RegionCheckbox(props: {
   return (
     <input
       type="checkbox"
+      className="ov-check"
       data-input-target="1"
       data-press-action="filters:region"
       {...attrs}
@@ -131,13 +133,17 @@ function RegionCheckbox(props: {
 function DisclosureButton(props: { treeKey: string; name: string; open: boolean }): React.ReactElement {
   return (
     <button
+      type="button"
+      className="ov-disclosure"
       data-input-target="1"
       data-press-action="panel:tree"
       data-tree-key={props.treeKey}
       aria-expanded={props.open}
       {...panelPressRoute('panel:tree', { key: props.treeKey, value: !props.open })}
-      style={{ flex: 1, textAlign: 'left', border: 0, background: 'transparent', color: 'inherit', padding: '8px 4px', cursor: 'pointer', fontSize: 13 }}
-    >{props.open ? '▾' : '▸'} {props.name}</button>
+    >
+      <Icon name={props.open ? 'chevronDown' : 'chevronRight'} size={13} strokeWidth={2} />
+      <span>{props.name}</span>
+    </button>
   );
 }
 
@@ -152,20 +158,28 @@ function CategoryBlock(props: {
   const open = panel.treeExpanded?.[key] ?? false;
   const itemIds = category.items.map((label) => label.label_id);
   return (
-    <div style={{ marginLeft: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+    <div className="ov-cat">
+      <div className="ov-row ov-cat-row">
         <RegionCheckbox ids={itemIds} role={category.label.name} regionGroup={regionGroup} regionKey={regionGroup.key} mapId={regionGroup.map_id} areaId={regionGroup.area_id} filters={filters} panel={panel} />
         <DisclosureButton treeKey={key} name={category.label.name} open={open} />
       </div>
-      {open && category.items.map((label) => (
-        <label key={label.label_id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px', marginLeft: 16, fontSize: 12, borderRadius: 5, background: regionEnabled(filters, panel, regionGroup, label.label_id) ? overlayColors.panelRowHighlight : 'transparent' }}>
-          <RegionCheckbox ids={[label.label_id]} role="child" regionGroup={regionGroup} regionKey={regionGroup.key} mapId={regionGroup.map_id} areaId={regionGroup.area_id} filters={filters} panel={panel} labelId={label.label_id} />
-          <span style={{ display: 'inline-flex', width: 20, height: 20, alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
-            {markerIconPath(label.label_id) ? <img src={markerIconPath(label.label_id)} alt="" width={20} height={20} loading="lazy" draggable={false} style={{ objectFit: 'contain' }} /> : label.name.slice(0, 1)}
-          </span>
-          <span>{label.name}</span>
-        </label>
-      ))}
+      {open && (
+        <div className="ov-leaves">
+          {category.items.map((label) => {
+            const on = regionEnabled(filters, panel, regionGroup, label.label_id);
+            const icon = markerIconPath(label.label_id);
+            return (
+              <label key={label.label_id} className={`ov-leaf${on ? ' is-on' : ''}`}>
+                <RegionCheckbox ids={[label.label_id]} role="child" regionGroup={regionGroup} regionKey={regionGroup.key} mapId={regionGroup.map_id} areaId={regionGroup.area_id} filters={filters} panel={panel} labelId={label.label_id} />
+                <span className="ov-leaf-icon">
+                  {icon ? <img src={icon} alt="" width={18} height={18} loading="lazy" draggable={false} /> : <span className="ov-leaf-initial">{label.name.slice(0, 1)}</span>}
+                </span>
+                <span className="ov-leaf-name">{label.name}</span>
+              </label>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -177,11 +191,11 @@ function RegionSection(props: { region: RegionGroup; panel: OverlayPanelState; f
   const allIds = allItems.map((label) => label.label_id);
   const enabledCount = allItems.filter((label) => regionEnabled(filters, panel, region, label.label_id)).length;
   return (
-    <section data-region-group={region.key} style={{ borderBottom: `1px solid ${overlayColors.panelRegionDivider}`, paddingBottom: 4 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: overlayColors.panelAccent }}>
+    <section data-region-group={region.key} className="ov-region">
+      <div className="ov-row ov-region-row">
         <RegionCheckbox ids={allIds} role="region" regionGroup={region} regionKey={region.key} mapId={region.map_id} areaId={region.area_id} filters={filters} panel={panel} />
         <DisclosureButton treeKey={region.key} name={region.name} open={expanded} />
-        <span style={{ fontSize: 11, color: overlayColors.panelMutedText }}>{enabledCount}/{allItems.length}</span>
+        <span className="ov-count">{enabledCount}/{allItems.length}</span>
       </div>
       {expanded && region.categories.map((category) => (
         <CategoryBlock key={`${region.key}:${category.label.label_id}`} regionGroup={region} category={category} panel={panel} filters={filters} />
@@ -192,63 +206,67 @@ function RegionSection(props: { region: RegionGroup; panel: OverlayPanelState; f
 
 function PanelFooter(props: { counts: { total: number; collected: number } | null; clickMode: boolean; clickChord: string }): React.ReactElement {
   return (
-    <div style={{ padding: '8px 10px', borderTop: `1px solid ${overlayColors.panelFooterDivider}`, fontSize: 12, color: overlayColors.panelMutedText }}>
-      {formatPanelCounts(props.counts)}
-      <div style={{ marginTop: 2 }}>{ko.panel.collectedBlockedFilter}</div>
-      <div style={{ marginTop: 2 }}>{panelInputHint(props.clickMode, props.clickChord)}</div>
+    <div className="ov-foot">
+      <div className="ov-foot-row">
+        <span className="ov-counts">{formatPanelCounts(props.counts)}</span>
+        {props.clickMode && <span className="ov-pill is-ok">클릭 모드</span>}
+      </div>
+      <div className="ov-foot-hint">{panelInputHint(props.clickMode, props.clickChord)}</div>
     </div>
   );
 }
 
-const btnStyle: React.CSSProperties = {
-  padding: '5px 8px', borderRadius: 6, background: overlayColors.panelButtonBg, color: overlayColors.panelButtonText,
-  border: `1px solid ${overlayColors.panelButtonBorder}`, fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap',
-};
-
 function CollapsedPanel(): React.ReactElement {
   return (
-    <div
-      style={{
-        position: 'absolute', right: 0, top: '50%', transform: 'translateY(-50%)',
-        width: 26, padding: '16px 4px', borderRadius: '6px 0 0 6px',
-        background: overlayColors.panelCollapsedBg, border: `1px solid ${overlayColors.panelCollapsedBorder}`, borderRight: 'none',
-        color: overlayColors.panelAccent, writingMode: 'vertical-rl', textAlign: 'center',
-        fontFamily: 'system-ui', fontSize: 12, cursor: 'pointer',
-      }}
-      data-input-target="1"
-      data-panel-root="1"
-      data-press-action="panel:collapse"
-      {...panelPressRoute('panel:collapse', { value: false })}
-      title={ko.panel.expand}
-    >{ko.panel.expand} ▸</div>
+    <>
+      <style>{overlayCss}</style>
+      <div
+        className="ov-collapsed"
+        data-input-target="1"
+        data-panel-root="1"
+        data-press-action="panel:collapse"
+        {...panelPressRoute('panel:collapse', { value: false })}
+        title={ko.panel.expand}
+      >
+        <Icon name="chevronLeft" size={12} strokeWidth={2} />
+        <span>{ko.panel.expand}</span>
+      </div>
+    </>
   );
 }
 
-function PanelTabs({ tab, onSelect }: { tab: Tab; onSelect: (tab: Tab) => void }): React.ReactElement {
+function PanelTabs({ tab }: { tab: Tab }): React.ReactElement {
   const tabs: Tab[] = ['markers', 'settings'];
   return (
-    <div style={{ display: 'flex', gap: 6, padding: 10, borderBottom: `1px solid ${overlayColors.panelTabDivider}` }}>
-      {tabs.map((name) => (
-        <button
-          key={name}
-          data-input-target="1"
-          data-press-action="panel:tab"
-          data-tab={name}
-          {...panelPressRoute('panel:tab', { tab: name })}
-          style={{
-            flex: 1, padding: '7px 0', borderRadius: 6, cursor: 'pointer',
-            background: tab === name ? overlayColors.panelTabActiveBg : overlayColors.panelTabInactiveBg, border: '1px solid',
-            borderColor: tab === name ? overlayColors.panelTabActiveBorder : 'transparent', color: tab === name ? overlayColors.panelTabActiveText : overlayColors.panelTabInactiveText,
-          }}
-        >{name === 'markers' ? ko.panel.markers : ko.panel.settings}</button>
-      ))}
+    <div className="ov-head">
+      <div className="ov-tabs" role="tablist" aria-label="패널 메뉴">
+        {tabs.map((name) => (
+          <button
+            type="button"
+            key={name}
+            className={`ov-tab${tab === name ? ' is-active' : ''}`}
+            role="tab"
+            aria-selected={tab === name}
+            data-input-target="1"
+            data-press-action="panel:tab"
+            data-tab={name}
+            {...panelPressRoute('panel:tab', { tab: name })}
+          >
+            {name === 'markers' ? ko.panel.markers : ko.panel.settings}
+          </button>
+        ))}
+      </div>
       <button
+        type="button"
+        className="ov-collapse-btn"
         data-input-target="1"
         data-press-action="panel:collapse"
         {...panelPressRoute('panel:collapse', { value: true })}
-        style={{ width: 56, padding: 0, borderRadius: 6, cursor: 'pointer', background: overlayColors.panelTabInactiveBg, color: overlayColors.panelCollapseText, border: '1px solid transparent' }}
+        aria-label={ko.panel.collapse}
         title={ko.panel.collapse}
-      >◂ {ko.panel.collapse}</button>
+      >
+        <Icon name="chevronRight" size={16} strokeWidth={2} />
+      </button>
     </div>
   );
 }
@@ -262,26 +280,87 @@ function MarkersTab(props: {
   clickChord: string;
 }): React.ReactElement {
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      <div style={{ display: 'flex', gap: 6, padding: '8px 10px' }}>
-        <button data-input-target="1" data-press-action="filters:set_all_on" {...panelPressRoute('filters:set_all_on')} style={btnStyle}>{ko.panel.allOn}</button>
-        <button data-input-target="1" data-press-action="filters:set_all_off" {...panelPressRoute('filters:set_all_off')} style={btnStyle}>{ko.panel.allOff}</button>
+    <div className="ov-markers-body">
+      <div className="ov-toolbar">
+        <button type="button" className="ov-btn ov-btn-toolbar" data-input-target="1" data-press-action="filters:set_all_on" {...panelPressRoute('filters:set_all_on')}>{ko.panel.allOn}</button>
+        <button type="button" className="ov-btn ov-btn-toolbar" data-input-target="1" data-press-action="filters:set_all_off" {...panelPressRoute('filters:set_all_off')}>{ko.panel.allOff}</button>
       </div>
-      <label data-input-target="1" style={{ padding: '2px 12px 8px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+      <label className="ov-toggle" data-input-target="1">
+        <span>{ko.panel.hideCollected}</span>
         <input
           type="checkbox"
+          className="ov-check"
           data-input-target="1"
           data-press-action="panel:hide_collected"
           checked={props.panel.hideCollected}
           {...panelPressRoute('panel:hide_collected', { value: !props.panel.hideCollected })}
         />
-        {ko.panel.hideCollected}
       </label>
-      <div style={{ flex: 1, overflowY: 'auto', padding: '0 10px 12px' }} data-input-target="1" data-panel-scroll="1">
+      <div className="ov-tree" data-input-target="1" data-panel-scroll="1">
         {props.groups.map((region) => <RegionSection key={region.key} region={region} panel={props.panel} filters={props.filters} />)}
-        {props.groups.length === 0 && <div style={{ padding: 12, fontSize: 12, color: overlayColors.panelMutedText }}>지역별 마커 목록을 불러오는 중…</div>}
+        {props.groups.length === 0 && <div className="ov-tree-empty">지역별 마커 목록을 불러오는 중…</div>}
       </div>
       <PanelFooter counts={props.counts} clickMode={props.clickMode} clickChord={props.clickChord} />
+    </div>
+  );
+}
+
+function syncStateLabel(state: string): string {
+  if (state === 'connected' || state === 'ready') return '연결됨';
+  if (state === 'reading' || state === 'writing') return '동기화 중';
+  if (state === 'account_unknown') return '로그인 필요';
+  if (state === 'error') return '오류';
+  return '연결 안 됨';
+}
+
+function SettingsSection(props: {
+  panel: Pick<OverlayPanelState, 'opacity' | 'markerSize' | 'hideCollected'>;
+  onUpdate: (p: PanelPatch) => void;
+  sync: { state: string; account: string | null; account_known: boolean; last_error: string | null };
+}): React.ReactElement {
+  const sizePct = Math.round(props.panel.markerSize * 100);
+  const opacityPct = Math.round(props.panel.opacity * 100);
+  const syncLabel = syncStateLabel(props.sync.state);
+  return (
+    <div className="ov-settings">
+      <div className="ov-section-label">마커 표시</div>
+      <label className="ov-slider">
+        <span className="ov-slider-head"><span>{ko.panel.markerSize}</span><span className="ov-value">{sizePct}%</span></span>
+        <input
+          aria-label={ko.panel.markerSize}
+          data-input-target="1" data-panel-slider="markerSize"
+          className="ov-range" type="range" min={0.6} max={2} step={0.1}
+          value={props.panel.markerSize}
+          onChange={(e) => props.onUpdate({ markerSize: Number(e.target.value) })}
+        />
+      </label>
+      <label className="ov-slider">
+        <span className="ov-slider-head"><span>{ko.panel.markerOpacity}</span><span className="ov-value">{opacityPct}%</span></span>
+        <input
+          aria-label={ko.panel.markerOpacity}
+          data-input-target="1" data-panel-slider="opacity"
+          className="ov-range" type="range" min={0.3} max={1} step={0.05}
+          value={props.panel.opacity}
+          onChange={(e) => props.onUpdate({ opacity: Number(e.target.value) })}
+        />
+      </label>
+
+      <div className="ov-divider" />
+
+      <div className="ov-section-label">앱</div>
+      <button type="button" className="ov-btn ov-btn-outline ov-btn-block" data-input-target="1" data-press-action="app:open_settings" {...settingsPressRoute('app:open_settings')}>
+        {ko.panel.openSettings}
+      </button>
+
+      <div className="ov-divider" />
+
+      <div className="ov-section-label">HoYoLAB</div>
+      <div className="ov-status-row">
+        <span>연결 상태</span>
+        <span className={`ov-pill ${props.sync.state === 'connected' || props.sync.state === 'ready' ? 'is-ok' : 'is-warn'}`}>{syncLabel}</span>
+      </div>
+      <div className="ov-sync-meta">상태: {props.sync.state}</div>
+      {props.sync.last_error && <div className="ov-error" role="alert">{props.sync.last_error}</div>}
     </div>
   );
 }
@@ -291,7 +370,6 @@ export default function Panel(): React.ReactElement {
   const panelTab = useApp((s) => s.panelTab);
   const filters = useApp((s) => s.filters);
   const labels = useApp((s) => s.labels);
-  const setPanelTab = useApp((s) => s.setPanelTab);
   const panel = useApp((s) => s.panel);
   const sync = useApp((s) => s.sync);
   const counts = useApp((s) => s.counts);
@@ -304,65 +382,18 @@ export default function Panel(): React.ReactElement {
   if (collapsed) return <CollapsedPanel />;
 
   return (
-    <div style={{
-      position: 'absolute', right: 0, top: 0, bottom: 0, width: 340,
-      background: overlayColors.panelBg, borderLeft: `1px solid ${overlayColors.panelBorderLeft}`,
-      display: 'flex', flexDirection: 'column',
-      fontFamily: 'system-ui, -apple-system, sans-serif', color: overlayColors.panelText,
-    }} data-panel-root="1">
-      <PanelTabs tab={tab} onSelect={setPanelTab} />
-      {actionError && (
-        <div role="alert" data-panel-error="1" style={{ padding: '6px 10px', fontSize: 11, color: overlayColors.panelErrorText }}>
-          {actionError}
-        </div>
-      )}
-      {tab === 'markers' && (
-        <MarkersTab groups={groups} filters={filters} panel={panel} counts={counts} clickMode={clickMode} clickChord={clickChord} />
-      )}
-      {tab === 'settings' && <SettingsSection panel={panel} onUpdate={updatePanelSettings} sync={sync} />}
-      {/* 하단: 패널 위치는 게임 콘텐츠에 맞춤 */}
-      <div style={{ height: 6 }} />
-    </div>
+    <>
+      <style>{overlayCss}</style>
+      <div className="ov-panel" data-panel-root="1">
+        <PanelTabs tab={tab} />
+        {actionError && (
+          <div role="alert" data-panel-error="1" className="ov-error-banner">{actionError}</div>
+        )}
+        {tab === 'markers' && (
+          <MarkersTab groups={groups} filters={filters} panel={panel} counts={counts} clickMode={clickMode} clickChord={clickChord} />
+        )}
+        {tab === 'settings' && <SettingsSection panel={panel} onUpdate={updatePanelSettings} sync={sync} />}
+      </div>
+    </>
   );
-}
-
-function SettingsSection(props: {
-  panel: Pick<OverlayPanelState, 'opacity' | 'markerSize' | 'hideCollected'>;
-  onUpdate: (p: PanelPatch) => void;
-  sync: { state: string; account: string | null; account_known: boolean; last_error: string | null };
-}): React.ReactElement {
-  return (
-    <div style={{ flex: 1, overflowY: 'auto', padding: '10px 12px', minHeight: 0 }}>
-      <SectionTitle>{ko.panel.markerSize} / {ko.panel.markerOpacity}</SectionTitle>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
-        <input data-input-target="1" data-panel-slider="markerSize" type="range" min={0.6} max={2} step={0.1} value={props.panel.markerSize}
-          onChange={(e) => props.onUpdate({ markerSize: Number(e.target.value) })} />
-        <input data-input-target="1" data-panel-slider="opacity" type="range" min={0.3} max={1} step={0.05} value={props.panel.opacity}
-          onChange={(e) => props.onUpdate({ opacity: Number(e.target.value) })} />
-      </div>
-
-      <SectionTitle>설정 창</SectionTitle>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-        <button data-input-target="1" data-press-action="app:open_settings" {...settingsPressRoute('app:open_settings')} style={btnStyle}>
-          {ko.panel.openSettings}
-        </button>
-      </div>
-      <div style={{ fontSize: 12, lineHeight: 1.55, color: overlayColors.panelMutedText }}>
-        검색·단축키 지정·가져오기·창 선택 등 키보드 포커스가 필요한 조작은 설정 창에서 한다.
-      </div>
-
-      <SectionTitle>{ko.settings.sync}</SectionTitle>
-      <div style={{ fontSize: 12, lineHeight: 1.55 }}>
-        상태: {props.sync.state}
-        {props.sync.last_error && <div style={{ color: overlayColors.panelErrorText }}>{props.sync.last_error}</div>}
-      </div>
-    </div>
-  );
-}
-
-function SectionTitle(props: { children: React.ReactNode }): React.ReactElement {
-  return <div style={{
-    fontSize: 11, letterSpacing: 0.4, textTransform: 'uppercase', color: overlayColors.panelAccent,
-    margin: '10px 0 6px', borderBottom: `1px solid ${overlayColors.panelSectionDividerLine}`, paddingBottom: 4,
-  }}>{props.children}</div>;
 }

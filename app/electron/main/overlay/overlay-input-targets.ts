@@ -49,8 +49,9 @@ function applyOverlayOcclusions(payload: Record<string, unknown>): void {
 }
 
 function handleOverlayInputTargetsPayload(raw: unknown): void {
-  // 클리핑(화면밖·패널 가림·스크롤 절단) 결과로 등록되는 실제 히트 rect와
-  // 등록된 마커 정체 집합. 마커 route는 이 집합을 재검증한다.
+  // 클리핑(화면밖·패널 가림·스크롤 절단) 결과로 등록되는 DOM 조작 대상(패널/툴팁) rect와
+  // 렌더러가 현재 표시 중인 마커 정체 집합(진단/셀프테스트용). 지도 마커 route 검증은
+  // DOM rect가 아니라 공용 기하 + 현재 표시 목록으로 재검증한다.
   if (!Array.isArray(raw) && !isRecord(raw)) return;
   const rects = Array.isArray(raw) ? raw : raw.rects;
   if (!Array.isArray(rects)) return;

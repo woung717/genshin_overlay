@@ -118,7 +118,7 @@ export interface SelftestSample {
   t: number;
   /** store 기준 마커 수(브로드캐스트 수신값) */
   markerCount: number;
-  /** DOM 히트 target(data-marker-hit) 중 화면 안쪽 좌표 개수 */
+  /** 기하 히트박스가 화면 안쪽에 걸리는 표시 마커 수 */
   screenMarkerCount: number;
   /** Pixi scene 자식 중 canvas CSSSize 안쪽 좌표 개수 */
   pixiVisible: number;
@@ -137,7 +137,7 @@ export interface SelftestSample {
 // ==================== 입력 selftest(--fixture --selftest-input) ====================
 // 실제 OS 클릭/화면 읽기 없이:
 //   1) 가짜 native sample(수식 키+좌/우 물리 비트)을 main에 직접 공급
-//   2) 실제 renderer DOM 이벤트(첫 마커 DOM 히트요소에 MouseEvent dispatch)로 markers:input을 통과시킨다
+//   2) 실제 renderer DOM 이벤트(단일 마커 히트 레이어의 첫 표시 마커 중심 좌표에 MouseEvent dispatch)로 markers:input을 통과시킨다
 //   그리고 router 결정(routeLog)과 실제 store 상태를 증거로 남긴다.
 // 검증: ordinary/Alt/Meta/blank mutation 0, CtrlShift+좌 found collected 1,
 //       동일 제스처(click+contextmenu 2회 dispatch) mutation 1,
@@ -152,7 +152,7 @@ export interface Probe {
   panelTab?: PanelTab;
   firstMarker?: { map_id: number; point_id: number; collected: boolean; favorite: boolean; x: number; y: number } | null;
   firstDomMarker?: { x: number; y: number; w: number; h: number; pointId: number; mapId: number } | null;
-  markerAtFirstDom?: { x: number; y: number; collected: boolean; favorite: boolean; point_id: number; map_id: number } | null;
+  markerAtFirstDom?: { x: number; y: number; label_id?: number; collected: boolean; favorite: boolean; point_id: number; map_id: number } | null;
   canvasCss?: { w: number; h: number } | null;
   canvasBacking?: { w: number; h: number; resolution: number } | null;
   armed?: boolean; receiving?: boolean;

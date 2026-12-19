@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { bridge } from '../bridge';
-import { colors, compactButtonStyle } from './model/theme';
 import { useSectionStatus } from './hooks/useSectionStatus';
 import { responseEnvelopeFailure, responseRecord } from './model/controlActions';
 
@@ -54,17 +53,19 @@ export default function DiagnosticsSection(): React.ReactElement {
       if (!rows.length) { dispatch({ type: 'fail', message: '로그가 비어 있습니다.' }); return; }
       await navigator.clipboard.writeText(diagnosticsToText(rows));
       setLines(rows);
-      dispatch({ type: 'success', message: '클립보드에 복사했습니다. 그대로 붙여넣어 보내 주세요.' });
+      dispatch({ type: 'success', message: '클립보드에 복사했어요.' });
     } catch (error) { dispatch({ type: 'fail', message: '복사 실패: ' + String(error) }); }
   };
-  return <div style={{ marginTop: 6 }}>
-    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-      <button disabled={loading} onClick={() => void load()} style={compactButtonStyle}>{loading ? '불러오는 중…' : '최근 로그 불러오기'}</button>
-      <button onClick={() => void copy()} style={compactButtonStyle}>클립보드로 복사</button>
+  return (
+    <div className="diagnostics">
+      <div className="row row-wrap">
+        <button type="button" disabled={loading} onClick={() => void load()} className="btn btn-secondary btn-sm">{loading ? '불러오는 중…' : '최근 로그 불러오기'}</button>
+        <button type="button" onClick={() => void copy()} className="btn btn-ghost btn-sm">클립보드로 복사</button>
+      </div>
+      {note && <div className="status-line status-warn" style={{ marginTop: 6 }}>{note}</div>}
+      <pre className="log-view">
+        {lines ? (lines.length ? diagnosticsToText(lines) : '(로그 없음)') : '최근 로그 300줄을 여기에 표시합니다.'}
+      </pre>
     </div>
-    {note && <div style={{ marginTop: 4, color: colors.warningText }}>{note}</div>}
-    <pre style={{ marginTop: 6, marginBottom: 0, maxHeight: 180, overflow: 'auto', fontSize: 11, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-all', color: colors.textSecondary, background: colors.surfaceLog, padding: '6px 8px', borderRadius: 6 }}>
-      {lines ? (lines.length ? diagnosticsToText(lines) : '(로그 없음)') : '버튼을 누르면 최근 300줄이 표시됩니다.'}
-    </pre>
-  </div>;
+  );
 }

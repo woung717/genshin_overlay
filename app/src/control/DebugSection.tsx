@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { bridge } from '../bridge';
-import { colors, checkboxLabelStyle, sectionStyle } from './model/theme';
 import { useSectionStatus } from './hooks/useSectionStatus';
 import { responseEnvelopeFailure } from './model/controlActions';
+import HelpTip from './HelpTip';
 import { parseDebugSnapshot } from './model/controlSnapshot';
 
 type CaptureOverlayRead =
@@ -55,7 +55,7 @@ export default function DebugSection({ state }: { state: Record<string, unknown>
       dispatch({
         type: 'success',
         message: next
-          ? '이제 스크린샷·녹화에 마커와 HoYoLAB 지도 창이 함께 찍혀요.'
+          ? '이제 스크린샷·녹화에 마커와 지도 창이 함께 찍혀요.'
           : '다시 원래대로, 캡처에서는 마커와 지도 창이 찍히지 않아요.',
       });
     } catch (e) {
@@ -65,9 +65,13 @@ export default function DebugSection({ state }: { state: Record<string, unknown>
   };
 
   return (
-    <section style={{ ...sectionStyle, padding: 16, border: `1px solid ${colors.debugBorder}`, borderRadius: 10, background: colors.debugBg }}>
-      <h2 style={{ fontSize: 15, margin: '0 0 8px' }}>캡처한 화면에 마커 보이게 하기</h2>
-      <label style={checkboxLabelStyle}>
+    <section className="card card-debug">
+      <div className="card-head">
+        <div className="card-heading">
+          <h2 className="card-title">캡처한 화면에 마커 보이게 하기<HelpTip text="캡처·녹화 화면에 마커와 지도 창을 함께 표시해요." /></h2>
+        </div>
+      </div>
+      <label className="check check-main">
         <input
           type="checkbox"
           checked={enabled === true}
@@ -76,10 +80,11 @@ export default function DebugSection({ state }: { state: Record<string, unknown>
         />
         스크린샷·녹화에 마커와 지도 창도 함께 찍기
       </label>
-      <p style={{ fontSize: 12, color: status.failed ? colors.danger : colors.debugText, margin: '8px 0 0' }}>
-        마커가 어디에 잘못 찍혔는지 캡처로 확인할 때만 켜세요. 확인이 끝나면 꼭 다시 꺼주세요.
-        {status.message ? ` ${status.message}` : ''}
-      </p>
+      {status.message && (
+        <p role={status.failed ? 'alert' : 'status'} className={`status-line${status.failed ? ' status-error' : ' status-warn'}`} style={{ marginTop: 10 }}>
+          {status.message}
+        </p>
+      )}
     </section>
   );
 }

@@ -1,75 +1,238 @@
 import React, { useState } from 'react';
 import { bridge } from '../bridge';
-import { useApp } from '../store';
+import { useApp, type LabelMeta } from '../store';
 import { ko } from '../i18n.ko';
-import { childrenOf, parentChecked } from '../overlay/panelFilter';
-import { colors, sectionStyle } from './model/theme';
+import { regionGroups, type RegionGroup } from '../overlay/panelFilter';
+import { regionLabelEnabled } from '../../electron/map/region-filters';
+import { markerIconPath } from '../overlay/iconAssets';
 import { invokeFailureMessage } from './model/controlActions';
+import { Icon } from '../ui/Icon';
 
-/** 마커 종류 필터 표시: store의 권위값(시작 snapshot + filters:set 이벤트)으로 상시 일치한다.
- *  부모 카테고리는 overlay와 동일한 파생 표시(부모 AND 모든 자식 켜짐)를 쓴다. */
-async function applyFilterToggle(
-  labelId: number,
+/** 지역별 마커 종류 필터: 오버레이 패널과 같은 지역→종류→마커 트리와 지역별 저장값을 쓴다. */
+async function applyRegionToggle(
+  mapId: number,
+  areaId: number,
+  labelIds: number[],
   enabled: boolean,
   onError: (message: string) => void,
 ): Promise<void> {
   const failure = await invokeFailureMessage(
-    bridge.invoke, 'filters:set', { label_id: labelId, enabled }, '필터 변경 실패',
+    bridge.invoke,
+    'filters:region',
+    { map_id: mapId, area_id: areaId, label_ids: labelIds, enabled },
+    '필터 변경 실패',
   );
   if (failure) onError(failure);
+}
+
+interface VisibleCategory {
+  category: RegionGroup['categories'][number];
+  items: LabelMeta[];
+}
+
+interface VisibleGroup {
+  group: RegionGroup;
+  categories: VisibleCategory[];
+}
+
+function regionState(
+  filters: Record<string, boolean>,
+  regionFilters: Record<string, boolean>,
+  group: RegionGroup,
+  labelIds: number[],
+): { checked: boolean; indeterminate: boolean; enabledCount: number } {
+  const flags = labelIds.map((labelId) => regionLabelEnabled(
+    filters,
+    regionFilters,
+    { map_id: group.map_id, area_id: group.area_id, label_id: labelId },
+  ));
+  const enabledCount = flags.filter(Boolean).length;
+  return {
+    checked: flags.length > 0 && enabledCount === flags.length,
+    indeterminate: enabledCount > 0 && enabledCount < flags.length,
+    enabledCount,
+  };
+}
+
+function visibleRegionGroups(groups: RegionGroup[], query: string): VisibleGroup[] {
+  return groups.flatMap((group) => {
+    const regionMatches = query !== '' && group.name.toLowerCase().includes(query);
+    const categories = group.categories.flatMap((category) => {
+      const categoryMatches = query === '' || regionMatches || category.label.name.toLowerCase().includes(query);
+      const items = categoryMatches
+        ? category.items
+        : category.items.filter((item) => item.name.toLowerCase().includes(query));
+      return items.length > 0 ? [{ category, items }] : [];
+    });
+    return categories.length > 0 ? [{ group, categories }] : [];
+  });
+}
+
+function TreeCheckbox({ checked, indeterminate, label, onChange }: {
+  checked: boolean;
+  indeterminate: boolean;
+  label: string;
+  onChange: (enabled: boolean) => void;
+}): React.ReactElement {
+  return (
+    <input
+      type="checkbox"
+      className="tree-check"
+      checked={checked}
+      aria-label={label}
+      ref={(el) => { if (el) el.indeterminate = indeterminate; }}
+      onChange={(e) => onChange(e.target.checked)}
+    />
+  );
+}
+
+function MarkerItemRow({ label, enabled, onToggle }: {
+  label: LabelMeta;
+  enabled: boolean;
+  onToggle: (enabled: boolean) => void;
+}): React.ReactElement {
+  const icon = markerIconPath(label.label_id);
+  return (
+    <li className="label-row">
+      <label className="label-check">
+        <input type="checkbox" checked={enabled} onChange={(e) => onToggle(e.target.checked)} />
+        <span className="label-icon">
+          {icon
+            ? <img src={icon} alt="" width={20} height={20} loading="lazy" draggable={false} />
+            : <span className="label-initial">{label.name.slice(0, 1)}</span>}
+        </span>
+        <span className="label-name">{label.name}</span>
+      </label>
+    </li>
+  );
 }
 
 export default function LabelSearchSection(): React.ReactElement {
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const labels = useApp((s) => s.labels);
   const filters = useApp((s) => s.filters);
+  const panel = useApp((s) => s.panel);
+  const regionFilters = panel?.regionFilters ?? {};
 
-  const rows: Array<{ label: (typeof labels)[number]; children: number[]; hasChildren: boolean }> = [];
-  for (const l of labels) {
-    if (l.parent_id) continue;
-    const kids = childrenOf(labels, l.label_id);
-    rows.push({ label: l, children: kids, hasChildren: kids.length > 0 });
-    for (const cid of kids) {
-      const child = labels.find((x) => x.label_id === cid);
-      if (child) rows.push({ label: child, children: [], hasChildren: false });
-    }
-  }
   const q = query.trim().toLowerCase();
-  const visible = rows.filter((r) => !q || r.label.name.toLowerCase().includes(q));
+  const groups = regionGroups(labels);
+  const visible = visibleRegionGroups(groups, q);
 
-  const toggle = (labelId: number, enabled: boolean): void => {
+  const toggle = (mapId: number, areaId: number, labelIds: number[], enabled: boolean): void => {
     setError('');
-    void applyFilterToggle(labelId, enabled, setError);
-    // 부모 전파 결과를 권위값으로 재확인(storeSync 구독으로도 즉시 반영된다).
+    void applyRegionToggle(mapId, areaId, labelIds, enabled, setError);
+  };
+
+  const toggleCollapsed = (key: string): void => {
+    setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   return (
-    <div style={sectionStyle}>
-      <input
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder={ko.settings.searchPlaceholder}
-        style={{ width: 300, padding: 6, borderRadius: 6, border: `1px solid ${colors.borderInput}`, background: colors.surface, color: colors.text }}
-      />
-      {error && <div role="alert" data-label-search-error="1" style={{ fontSize: 12, color: colors.danger, marginTop: 6 }}>{error}</div>}
-      {labels.length === 0 && <div style={{ fontSize: 12, color: colors.textMuted, marginTop: 6 }}>마커 종류를 불러오는 중…</div>}
-      <ul style={{ fontSize: 12, maxHeight: 220, overflowY: 'auto', marginTop: 8 }}>
-        {visible.map(({ label, children, hasChildren }) => {
-          const enabled = hasChildren
-            ? parentChecked(filters, label.label_id, children)
-            : (filters[String(label.label_id)] ?? true);
-          return (
-            <li key={label.label_id} style={{ marginLeft: hasChildren ? 0 : 14, listStyle: 'none' }}>
-              <label style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '2px 0' }}>
-                <input type="checkbox" checked={enabled} onChange={(e) => toggle(label.label_id, e.target.checked)} />
-                {label.name}
-              </label>
-            </li>
-          );
-        })}
-      </ul>
-      {visible.length === 0 && query.trim() !== '' && <div style={{ fontSize: 12, color: colors.textMuted }}>찾는 이름이 없어요. 다른 이름으로 검색해 보세요.</div>}
-    </div>
+    <section className="card filter-card">
+      <div className="search-box">
+        <Icon name="search" size={15} className="search-box-icon" />
+        <input
+          className="input search-input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={ko.settings.searchPlaceholder}
+          aria-label="마커 종류 검색"
+        />
+      </div>
+      {error && <div role="alert" data-label-search-error="1" className="status-line status-error">{error}</div>}
+      {labels.length === 0 && <div className="empty">마커 종류를 불러오는 중…</div>}
+      {labels.length > 0 && groups.length === 0 && (
+        <div className="empty">지역별 마커 정보를 불러오는 중…</div>
+      )}
+      {visible.length > 0 && (
+        <div className="label-regions">
+          {visible.map(({ group, categories }) => {
+            const allItems = group.categories.flatMap((category) => category.items);
+            const allIds = allItems.map((item) => item.label_id);
+            const state = regionState(filters, regionFilters, group, allIds);
+            const regionKey = `region:${group.key}`;
+            const regionOpen = q !== '' || !collapsed[regionKey];
+            return (
+              <section key={group.key} className="region-block" aria-label={`${group.name} 지역`}>
+                <div className="region-head">
+                  <TreeCheckbox
+                    checked={state.checked}
+                    indeterminate={state.indeterminate}
+                    label={`${group.name} 전체 표시`}
+                    onChange={(enabled) => toggle(group.map_id, group.area_id, allIds, enabled)}
+                  />
+                  <button
+                    type="button"
+                    className="tree-toggle tree-toggle-region"
+                    aria-expanded={regionOpen}
+                    onClick={() => toggleCollapsed(regionKey)}
+                  >
+                    <Icon name={regionOpen ? 'chevronDown' : 'chevronRight'} size={14} />
+                    <span>{group.name}</span>
+                  </button>
+                  <span className="tree-count">{state.enabledCount}/{allItems.length}</span>
+                </div>
+                {regionOpen && (
+                  <div className="region-body">
+                    {categories.map(({ category, items }) => {
+                      const categoryIds = category.items.map((item) => item.label_id);
+                      const categoryState = regionState(filters, regionFilters, group, categoryIds);
+                      const categoryKey = `category:${group.key}:${category.label.label_id}`;
+                      const categoryOpen = q !== '' || !collapsed[categoryKey];
+                      return (
+                        <div key={category.label.label_id} className="category-block">
+                          <div className="category-head">
+                            <TreeCheckbox
+                              checked={categoryState.checked}
+                              indeterminate={categoryState.indeterminate}
+                              label={`${group.name} ${category.label.name} 표시`}
+                              onChange={(enabled) => toggle(group.map_id, group.area_id, categoryIds, enabled)}
+                            />
+                            <button
+                              type="button"
+                              className="tree-toggle tree-toggle-category"
+                              aria-expanded={categoryOpen}
+                              onClick={() => toggleCollapsed(categoryKey)}
+                            >
+                              <Icon name={categoryOpen ? 'chevronDown' : 'chevronRight'} size={14} />
+                              <span>{category.label.name}</span>
+                            </button>
+                            <span className="tree-count">{categoryState.enabledCount}/{category.items.length}</span>
+                          </div>
+                          {categoryOpen && (
+                            <ul className="label-list">
+                              {items.map((label) => {
+                                const enabled = regionLabelEnabled(
+                                  filters,
+                                  regionFilters,
+                                  { map_id: group.map_id, area_id: group.area_id, label_id: label.label_id },
+                                );
+                                return (
+                                  <MarkerItemRow
+                                    key={label.label_id}
+                                    label={label}
+                                    enabled={enabled}
+                                    onToggle={(next) => toggle(group.map_id, group.area_id, [label.label_id], next)}
+                                  />
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
+      {q !== '' && labels.length > 0 && visible.length === 0 && (
+        <div className="empty">찾는 이름이 없어요. 다른 이름으로 검색해 보세요.</div>
+      )}
+    </section>
   );
 }

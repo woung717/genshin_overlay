@@ -1,22 +1,20 @@
 // 미니맵 표시/설정/입력 상태 판정.
 import { app } from 'electron';
 import type { MarkerRow, MinimapRoster, MinimapSettingsState } from '../../main-types';
+import { anyMarkerHitAtPoint } from '../../map/marker-geometry';
 import { S } from '../../main-state';
-
-function markerContainsPoint(local: { x: number; y: number }, m: MarkerRow, half: number): boolean {
-  const x = m.x + S.minimapRosterShift.x, y = m.y + S.minimapRosterShift.y;
-  return local.x >= x - half && local.x < x + half && local.y >= y - half && local.y < y + half;
-}
 
 /** 커서(오버레이 로컬 DIP)가 현재 미니맵 마커 히트 영역 위인지. */
 export function minimapCursorOverMarker(local: { x: number; y: number }): boolean {
   const roster = S.minimapRoster;
   if (!roster) return false;
-  for (const m of roster.markers) {
-    // renderer가 visibility:hidden으로 숨긴(원 밖) 마커는 클릭 대상이 아니다.
-    if (markerContainsPoint(local, m, roster.hitHalf) && minimapRosterMarkerVisible(roster, m)) return true;
-  }
-  return false;
+  return anyMarkerHitAtPoint(
+    roster.markers,
+    { minimap: true, markerSize: roster.markerSize, shift: S.minimapRosterShift },
+    local,
+    // renderer가 숨긴(원 밖) 마커는 클릭 대상이 아니다.
+    (m) => minimapRosterMarkerVisible(roster, m),
+  );
 }
 
 export function minimapRosterMarkerVisible(roster: MinimapRoster, m: MarkerRow, shift = S.minimapRosterShift): boolean {

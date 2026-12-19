@@ -191,7 +191,7 @@ describe('capture protocol additions', () => {
 
 describe('protocol-messages direct exports', () => {
   it('exports the canonical detection method list accepted by the message validator', () => {
-    expect(DETECTION_METHODS).toEqual(['template_close', 'template_anchors']);
+    expect(DETECTION_METHODS).toEqual(['template_close', 'template_anchors', 'template_panel', 'scene_cut']);
     for (const method of DETECTION_METHODS) {
       expect(validateEngineMessage({
         v: PROTOCOL_VERSION,

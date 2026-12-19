@@ -15,7 +15,7 @@ import { useApp, type AppState, type MarkerItem } from '../../../src/store';
 import {
   computeMarkerVisibility, detailErrorText, markerDisplayMetrics, markerFrameColor, markerHitLayout,
   markerKey, markerStyleKey, nextBrokenImages, parseMarkersShift, pickClickedMarker,
-  sanitizeDetailResult, shiftedHoverMarker, tooltipImageUrl, tooltipLabel,
+  pickMarkerAtPoint, sanitizeDetailResult, shiftedHoverMarker, tooltipImageUrl, tooltipLabel,
 } from '../../../src/overlay/model/markerCanvasModel';
 
 const TOOLTIP_IMAGE_URL = 'https://x/a.png';
@@ -87,6 +87,35 @@ describe('markerCanvasModel', () => {
     expect(pickClickedMarker(a, [], true, { x: 0, y: 0 }, 1, visibility, { x: 0, y: 0 })).toBe(a);
   });
 
+  it('picks overlapping map markers geometrically with pin anchor correction', () => {
+    const pin = marker({ point_id: 1, label_id: 2, x: 200, y: 80 });
+    const item = marker({ point_id: 2, label_id: 4, x: 200, y: 68 });
+    // 핀은 y - radius(12.5) = 67.5 중심, 수집품은 68 중심으로 거의 겹친다.
+    expect(pickMarkerAtPoint([pin, item], false, { x: 0, y: 0 }, 1, 1, undefined, { x: 200, y: 67.5 })).toBe(pin);
+    expect(pickMarkerAtPoint([pin, item], false, { x: 0, y: 0 }, 1, 1, undefined, { x: 200, y: 68 })).toBe(item);
+    // 핀 히트박스는 위로 이동해 좌표 아래쪽(예: y=80+14)은 히트박스 밖이다.
+    expect(pickMarkerAtPoint([pin], false, { x: 0, y: 0 }, 1, 1, undefined, { x: 200, y: 95 })).toBeNull();
+    expect(pickMarkerAtPoint([item], false, { x: 0, y: 0 }, 1, 1, undefined, { x: 500, y: 500 })).toBeNull();
+  });
+
+  it('picks map markers by nearest center when hit boxes overlap', () => {
+    const a = marker({ point_id: 1, label_id: 4, x: 100, y: 100 });
+    const b = marker({ point_id: 2, label_id: 4, x: 110, y: 108 });
+    expect(pickMarkerAtPoint([a, b], false, { x: 0, y: 0 }, 1, 1, undefined, { x: 100, y: 100 })).toBe(a);
+    expect(pickMarkerAtPoint([a, b], false, { x: 0, y: 0 }, 1, 1, undefined, { x: 109, y: 107 })).toBe(b);
+  });
+
+  it('applies minimap shift and circle visibility when resolving hover/click markers', () => {
+    const a = marker({ point_id: 1, x: 100, y: 100 });
+    const b = marker({ point_id: 2, x: 110, y: 100 });
+    const shift = { x: 20, y: -10 };
+    const visibility = new Map([['2:1', true], ['2:2', true]]);
+    expect(pickMarkerAtPoint([a, b], true, shift, 1, 1, visibility, { x: 129, y: 90 })).toBe(b);
+    const onlyA = new Map([['2:1', true], ['2:2', false]]);
+    expect(pickMarkerAtPoint([a, b], true, shift, 1, 1, onlyA, { x: 130, y: 90 })).toBe(a);
+    expect(pickMarkerAtPoint([a, b], true, shift, 1, 1, visibility, { x: 500, y: 500 })).toBeNull();
+  });
+
   it('normalizes detail responses, error text, hover anchors and tooltip data', () => {
     const detail = {
       ok: true, point_id: 1, label_id: 4, label_name: '신상', content: '설명',
@@ -125,7 +154,7 @@ describe('markerCanvasModel', () => {
 });
 
 describe('MarkerCanvas rendering', () => {
-  it('renders hit targets with geometry matching the marker metrics', () => {
+  it('renders a single full-window hit layer without per-marker DOM hit boxes', () => {
     setStore({
       markers: [
         marker({ point_id: 10, label_id: 4, x: 100, y: 50 }),
@@ -136,16 +165,14 @@ describe('MarkerCanvas rendering', () => {
       minimap: { ...useApp.getInitialState().minimap, active: false },
     });
     const html = renderToStaticMarkup(React.createElement(MarkerCanvas));
-    expect(html).toContain('data-marker-shift-layer="1"');
-    expect(html).toContain('data-marker-hit="1"');
-    expect(html).toContain('data-map-id="2"');
-    expect(html).toContain('data-point-id="10"');
-    expect(html).toContain('left:87px');
-    expect(html).toContain('top:37px');
-    expect(html).toContain('width:26px');
-    expect(html).toContain('height:26px');
-    expect(html).toContain('data-point-id="11"');
-    expect(html).toContain('left:187px');
-    expect(html).toContain('top:54.5px');
+    expect(html).toContain('data-marker-hit-layer="1"');
+    expect(html).not.toContain('data-marker-hit="1"');
+    expect(html).not.toContain('data-marker-shift-layer');
+    expect(html).not.toContain('data-map-id="2"');
+    expect(html).not.toContain('data-point-id="10"');
+    expect(html).not.toContain('data-point-id="11"');
+    expect(html).not.toContain('left:87px');
+    expect(html).not.toContain('width:26px');
+    expect(html).toContain('pointer-events:auto');
   });
 });

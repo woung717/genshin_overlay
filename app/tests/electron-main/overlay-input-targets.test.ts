@@ -50,6 +50,11 @@ vi.mock('electron', () => {
 
 import { S } from '../../electron/main-state';
 import { handleOverlayIpcMessage } from '../../electron/main/overlay/overlay-input-targets';
+import { mapMarkerHitRegistered, markerHitRegistered } from '../../electron/main/markers/marker-hit-registration';
+
+const displayedMarker = (over: Partial<{ map_id: number; point_id: number; label_id: number; x: number; y: number }> = {}) => ({
+  map_id: 2, point_id: 7, label_id: 2, x: 200, y: 100, collected: false, favorite: false, ...over,
+});
 
 beforeEach(() => {
   S.shuttingDown = true;
@@ -60,6 +65,15 @@ beforeEach(() => {
   S.occlusionSignature = '';
   S.mapLocated = false;
   S.latestLocation = null;
+  S.currentMarkers = [];
+  S.markerZoomScale = 1;
+  S.minimapRoster = null;
+  S.gameWindowActive = false;
+  S.overlayVisible = false;
+  S.mapOpen = true;
+  S.persist = {
+    getSettingValidated: vi.fn((_key: string, fallback: unknown) => ({ ...(fallback as object), markerSize: 1 })),
+  } as never;
 });
 
 describe('overlay input target sanitization', () => {
@@ -93,5 +107,37 @@ describe('overlay input target sanitization', () => {
     expect(S.overlayOcclusions).toEqual([{ x: 0, y: 0, width: 0.5, height: 0.5 }]);
     expect(S.registeredMarkerKeys).toEqual(new Set(['2:1']));
     expect(S.inputTargets).toEqual([{ x: 0, y: 0, width: 10, height: 10 }]);
+  });
+});
+
+describe('geometric map marker hit registration', () => {
+  it('validates against S.currentMarkers without DOM-published marker keys', () => {
+    const marker = displayedMarker();
+    S.currentMarkers = [marker];
+    S.registeredMarkerKeys = new Set(); // 렌더러 publish 키 없이도 표시 목록+기하로 유효
+    expect(markerHitRegistered('2:7')).toBe(true);
+    expect(mapMarkerHitRegistered('2:7')).toBe(true);
+
+    // 오래된/임의의 publish 키만으로는 등록되지 않는다.
+    S.registeredMarkerKeys = new Set(['2:7', '2:999']);
+    S.currentMarkers = [];
+    expect(markerHitRegistered('2:7')).toBe(false);
+    expect(mapMarkerHitRegistered('2:999')).toBe(false);
+  });
+
+  it('rejects markers excluded from the displayed list (panel/HUD occlusion/offscreen)', () => {
+    S.registeredMarkerKeys = new Set(['2:7']);
+    S.currentMarkers = []; // 패널 가림/화면밖으로 pushMarkers가 제외한 상태
+    expect(markerHitRegistered('2:7')).toBe(false);
+  });
+
+  it('rejects markers without finite hit-box geometry', () => {
+    S.currentMarkers = [displayedMarker({ x: Number.NaN })];
+    expect(markerHitRegistered('2:7')).toBe(false);
+    S.currentMarkers = [displayedMarker({ y: Number.POSITIVE_INFINITY })];
+    expect(markerHitRegistered('2:7')).toBe(false);
+    S.currentMarkers = [displayedMarker()];
+    expect(markerHitRegistered('2:7')).toBe(true);
+    expect(markerHitRegistered('bad-key')).toBe(false);
   });
 });

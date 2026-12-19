@@ -220,6 +220,7 @@ function handleMinimapAnchorNow(): unknown {
 export function buildMarkerCalibrationHandlers(): Record<string, (payload: unknown, sender?: Electron.WebContents) => Promise<unknown> | unknown> {
   return {
     'filters:set': (payload) => S.panelActionMap['filters:set'](payload),
+    'filters:region': (payload) => S.panelActionMap['filters:region'](payload),
     'filters:set_all': (payload) => {
       const parsed = parseBooleanPanelActionPayload(payload);
       return parsed.ok ? S.panelActionMap['filters:set_all']({ value: parsed.value }) : { error: parsed.reason };

@@ -56,6 +56,7 @@
           ]
         }
       ],
+      "requestedExecutionLevel": "requireAdministrator",
       "artifactName": "${productName}-${version}-win-${arch}.${ext}",
       "icon": "build/icon.ico",
       "extraResources": [
@@ -71,8 +72,9 @@
     "start": "electron .",
     "start:fixture": "electron . --fixture",
     "dev": "npm start",
+    "dev:watch": "node scripts/dev-watch.mjs",
     "build:renderer": "vite build",
-    "build:main": "tsc -p tsconfig.electron.json && node scripts/build-page-adapter.mjs && node scripts/minify-main.mjs",
+    "build:main": "tsc -p tsconfig.electron.json && node scripts/build-preload.mjs && node scripts/build-page-adapter.mjs && node scripts/minify-main.mjs",
     "build": "npm run build:main && npm run build:renderer && node scripts/build-windows-helper.mjs",
     "typecheck": "npm run build:main && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.page.json --noEmit",
     "test": "vitest run",

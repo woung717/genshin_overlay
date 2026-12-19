@@ -197,7 +197,7 @@ def test_index_records_only_metadata(tmp_path):
     store = MinimapPlaceStore(tmp_path, "stamp-a")
     assert store.save(cache.entries, data_ids=(entry.id,))
     raw = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
-    assert raw["version"] == 1 and raw["atlas_stamp"] == "stamp-a"
+    assert raw["version"] == 2 and raw["atlas_stamp"] == "stamp-a"
     assert raw["entries"][0]["id"] == entry.id
     assert "keypoints" not in raw["entries"][0]
     assert "descriptors" not in raw["entries"][0]

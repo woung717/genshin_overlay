@@ -8,6 +8,7 @@ import {
   clickChordFromSetting,
   clickChordLabel,
   clickChordTokens,
+  shortcutDisplayLabel,
   isAltOnlyChord,
   isMetaMinimapChord,
   isMinimapClickChord,
@@ -63,6 +64,13 @@ describe('click chord', () => {
     expect(clickChordLabel(mask, 'win32')).toBe('Ctrl+Win');
     expect(clickChordLabel(mask, 'darwin')).toBe('Ctrl+Cmd');
     expect(clickChordTokens(mask)).toEqual(['Ctrl', 'Meta']);
+  });
+
+  it('formats CommandOrControl for the current platform without changing other tokens', () => {
+    expect(shortcutDisplayLabel('CommandOrControl+Alt+O', 'darwin')).toBe('Command+Alt+O');
+    expect(shortcutDisplayLabel('CommandOrControl+Alt+Shift+O', 'win32')).toBe('Control+Alt+Shift+O');
+    expect(shortcutDisplayLabel('CmdOrCtrl+Shift+Q', 'darwin')).toBe('Command+Shift+Q');
+    expect(shortcutDisplayLabel('Ctrl+Alt+O', 'darwin')).toBe('Ctrl+Alt+O');
   });
 
   it('repairs an invalid stored setting to the default', () => {

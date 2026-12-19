@@ -6,10 +6,77 @@ rectangles, not just a returned description of a mask.
 """
 from __future__ import annotations
 
+import math
+import os
 from collections import OrderedDict
 
 import cv2
 import numpy as np
+
+
+def rgb_hist64(frame) -> np.ndarray:
+    """64-bin L1-normalized coarse color histogram (4x4x4) of a BGR/BGRA/gray frame.
+
+    Samples every 8th pixel on each axis so the cost is negligible on 4K frames.
+    Colors are quantized by the top two bits of each channel.  The channel order
+    (BGR vs RGB) is irrelevant for scene-cut comparisons as long as it is
+    consistent between frames.  Empty/short/invalid inputs return a zero
+    histogram instead of raising.
+    """
+    hist = np.zeros(64, dtype=np.float64)
+    if frame is None:
+        return hist
+    arr = np.asarray(frame)
+    if arr.ndim < 2 or arr.size == 0:
+        return hist
+    sample = arr[::8, ::8]
+    if sample.size == 0:
+        return hist
+    if sample.ndim == 2:
+        vals = sample
+        if vals.dtype != np.uint8:
+            vals = np.clip(np.nan_to_num(vals.astype(np.float64), nan=0.0, posinf=255.0, neginf=0.0), 0, 255).astype(np.uint8)
+        q = vals.astype(np.uint32) >> 6
+        idx = (q << 4) | (q << 2) | q
+    elif sample.ndim == 3:
+        if sample.shape[2] >= 3:
+            vals = sample[..., :3]
+            if vals.dtype != np.uint8:
+                vals = np.clip(np.nan_to_num(vals.astype(np.float64), nan=0.0, posinf=255.0, neginf=0.0), 0, 255).astype(np.uint8)
+            q = vals.astype(np.uint32) >> 6
+            idx = (q[..., 2] << 4) | (q[..., 1] << 2) | q[..., 0]
+        else:
+            vals = sample[..., 0]
+            if vals.dtype != np.uint8:
+                vals = np.clip(np.nan_to_num(vals.astype(np.float64), nan=0.0, posinf=255.0, neginf=0.0), 0, 255).astype(np.uint8)
+            q = vals.astype(np.uint32) >> 6
+            idx = (q << 4) | (q << 2) | q
+    else:
+        return hist
+    total = int(idx.size)
+    if total <= 0:
+        return hist
+    counts = np.bincount(idx.ravel(), minlength=64)[:64].astype(np.float64)
+    denom = float(counts.sum())
+    if denom > 0.0:
+        hist = counts / denom
+    return hist
+
+
+def bhattacharyya_distance(h1, h2) -> float:
+    """Bhattacharyya distance sqrt(max(0, 1 - sum(sqrt(h1*h2)))) in [0, 1]."""
+    if h1 is None or h2 is None:
+        return 0.0
+    a = np.asarray(h1, dtype=np.float64).ravel()
+    b = np.asarray(h2, dtype=np.float64).ravel()
+    if a.size == 0 or a.size != b.size:
+        return 0.0
+    a = np.nan_to_num(a, nan=0.0, posinf=0.0, neginf=0.0)
+    b = np.nan_to_num(b, nan=0.0, posinf=0.0, neginf=0.0)
+    bc = float(np.sum(np.sqrt(np.maximum(a * b, 0.0))))
+    if not math.isfinite(bc):
+        return 0.0
+    return float(min(1.0, math.sqrt(max(0.0, 1.0 - bc))))
 
 
 def make_mask(shape, exclusions=()):
@@ -104,6 +171,20 @@ class MapUiDetector:
         # LRU 32엔트리.
         self._coverage_key = None
         self._coverage_cache = OrderedDict()
+        # 장면 전환(텔레포트/로딩/컷신) 즉시 닫힘: 지도가 열려 있는 동안 마지막
+        # 열림 프레임의 64빈 색 히스토그램을 기억했다가 다음 프레임과 비교한다.
+        # 월드→지도 열림 자체는 지도가 닫혀 있으므로 비교하지 않는다.
+        self.scene_cut_threshold = 0.40
+        raw_cut = os.environ.get("GENSHIN_OVERLAY_SCENE_CUT_THRESHOLD")
+        if raw_cut:
+            try:
+                value = float(raw_cut)
+                if math.isfinite(value):
+                    self.scene_cut_threshold = min(1.0, max(0.0, value))
+            except (TypeError, ValueError):
+                pass
+        self._scene_hist = None
+        self.last_quick_close_scene_cut = False
 
     @property
     def has_lock(self):
@@ -118,6 +199,26 @@ class MapUiDetector:
         self._hits.clear()
         self._hit_scales.clear()
         self._last_scores.clear()
+        self._scene_hist = None
+        self.last_quick_close_scene_cut = False
+
+    @staticmethod
+    def _scene_cut_detection() -> dict:
+        return {"map_open": False, "method": "scene_cut", "score": 0.0,
+                "open_frames": 0, "close_frames": 0, "menu_open": False,
+                "masked_regions": [], "evidence": {}, "scene_cut": True}
+
+    def _scene_cut_distance(self, frame_bgr, current_hist=None):
+        """열린 지도 마지막 프레임 히스토그램과의 거리. 비교 불가면 None."""
+        if not self.is_open or self._scene_hist is None or frame_bgr is None:
+            return None
+        try:
+            if getattr(frame_bgr, "size", 0) == 0:
+                return None
+            hist = rgb_hist64(frame_bgr) if current_hist is None else current_hist
+            return bhattacharyya_distance(self._scene_hist, hist)
+        except Exception:
+            return None
 
     def configure(self, tracker):
         self.open_frames_required = max(1, int(tracker.get("open_frames", self.open_frames_required)))
@@ -246,6 +347,17 @@ class MapUiDetector:
         return {"start": start, "width": width}
 
     def detect(self, frame_bgr, exclusions=()):
+        self.last_quick_close_scene_cut = False
+        current_hist = None
+        scene_cut_distance = None
+        if self.is_open and frame_bgr is not None and getattr(frame_bgr, "size", 0):
+            try:
+                current_hist = rgb_hist64(frame_bgr)
+                if self._scene_hist is not None:
+                    scene_cut_distance = bhattacharyya_distance(self._scene_hist, current_hist)
+            except Exception:
+                current_hist = None
+                scene_cut_distance = None
         gray, down = self._prep_gray(frame_bgr)
         native_h, native_w = frame_bgr.shape[:2]
         h, w = gray.shape
@@ -386,6 +498,15 @@ class MapUiDetector:
         # 남기고 반환 score는 스트릭 판정에 쓴 유효 점수를 돌려준다.
         if world >= max(self.open_score_required, self.world_score_required):
             score = min(score, max(0., self.close_score_required - .01))
+        # 장면 전환: 지도 UI 앵커가 여전히 강하게 확인되는 프레임(예: 지도 내부
+        # 콘텐츠만 급변)은 열림을 유지하고 히스토그램만 갱신한다. 앵커가 더 이상
+        # 열림을 지지하지 않는데 색 분포가 급변했다면 텔레포트/로딩/컷신으로 보고
+        # 히스테리시스 없이 즉시 닫는다(잠금은 reset이 보존).
+        if (scene_cut_distance is not None
+                and scene_cut_distance >= self.scene_cut_threshold
+                and score < self.open_score_required):
+            self.reset()
+            return self._scene_cut_detection()
         self._update_streaks(score)
         if panel_rect is not None and panel_score >= self.close_score_required:
             # 패널 본체 자체가 필요한 마스크다(패널 안 앵커 오탐은 그 안쪽이다).
@@ -404,6 +525,10 @@ class MapUiDetector:
         # 실제 지도 프레임에서는 엔진이 map_open 분기를 먼저 타므로 영향이 없고,
         # 게임플레이에서는 월드 거부권으로 스윕이 멈춰 이 증거가 남지 않는다.
         close_menu_score = evidence.get("map_close", {}).get("score", 0.0)
+        if self.is_open:
+            self._scene_hist = current_hist if current_hist is not None else rgb_hist64(frame_bgr)
+        else:
+            self._scene_hist = None
         return {"map_open": self.is_open, "method": method,
                 "score": float(score), "open_frames": self.open_streak, "close_frames": self.close_streak,
                 "menu_open": bool(menu_score >= self.menu_score_required
@@ -460,8 +585,27 @@ class MapUiDetector:
         판단 재료가 없으면(캐시 없음·해상도 변경) False(fail-open)를 돌려
         전체 detect 경로로 되돌린다.
         """
+        self.last_quick_close_scene_cut = False
         if frame_bgr is None or frame_bgr.size == 0:
             return False
+        current_hist = None
+        if self.is_open:
+            try:
+                current_hist = rgb_hist64(frame_bgr)
+                if self._scene_hist is not None:
+                    distance = bhattacharyya_distance(self._scene_hist, current_hist)
+                    if distance >= self.scene_cut_threshold:
+                        self.reset()
+                        self.last_quick_close_scene_cut = True
+                        return True
+            except Exception:
+                current_hist = None
+        result = self._quick_close_checks(frame_bgr, exclusions)
+        if self.is_open and current_hist is not None:
+            self._scene_hist = current_hist
+        return result
+
+    def _quick_close_checks(self, frame_bgr, exclusions=()) -> bool:
         cached = [(name, hit) for name, hit in self._hits.items()
                   if hit[:2] == self._prep_shape(frame_bgr) and name in self.bases and name not in ("world_compass", "menu_back")]
         gray, down = self._prep_gray(frame_bgr)

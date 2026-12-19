@@ -172,11 +172,12 @@ describe('minimap anchor/tracking math', () => {
     // 자동 보정/장소 캐시는 절대 배율이므로 저장값이 없어도 검증됐다.
     expect(minimapScaleVerified('auto', {}, 2, null)).toBe(true);
     expect(minimapScaleVerified('place', {}, 2, null)).toBe(true);
-    // 플레이어/수동/중심 앵커는 지도별 저장 배율이 있어야 경로 캐시에 쓴다.
+    // 저장 배율은 세션마다 게임 미니맵 확대 상태가 바뀔 수 있어 현재 세션의
+    // 검증으로 보지 않는다. 플레이어/수동/중심 앵커는 경로 캐시에 쓰지 않는다.
     expect(minimapScaleVerified('player', {}, 2, null)).toBe(false);
     expect(minimapScaleVerified('manual', {}, 2, null)).toBe(false);
-    expect(minimapScaleVerified('center', { '2': 0.833 }, 2, null)).toBe(true);
-    expect(minimapScaleVerified('player', { '2:349': 0.62 }, 2, 349)).toBe(true);
+    expect(minimapScaleVerified('center', { '2': 0.833 }, 2, null)).toBe(false);
+    expect(minimapScaleVerified('player', { '2:349': 0.62 }, 2, 349)).toBe(false);
   });
 });
 

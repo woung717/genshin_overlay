@@ -31,19 +31,13 @@ export default function MarkerCanvas(): React.ReactElement {
   return (
     <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
       <div ref={engine.pixiHostRef} style={{ position: 'absolute', inset: 0 }} />
-      {/* 모든 히트박스를 하나의 레이어로 묶어 CSS transform 한 번으로 함께 이동한다. */}
+      {/* 마커별 DOM 히트박스 없이 전체 화면 투명 레이어 하나로 기하 히트 테스트한다. */}
       <MarkerHitLayer
         layerRef={engine.hitLayerRef}
-        markers={markers}
-        minimap={minimap}
-        markerSize={panel.markerSize}
-        zoomScale={zoomScale}
-        mapAnchorRadius={engine.mapAnchorRadius}
-        hitEls={engine.hitEls}
+        resolveMarker={engine.resolveMarkerAtPoint}
         enterMarker={hover.enterMarker}
         clearHover={hover.clearHover}
         chordHeld={chordHeld}
-        clickedMarker={engine.clickedMarker}
       />
       {!minimap && hover.hover && (
         <MarkerTooltip

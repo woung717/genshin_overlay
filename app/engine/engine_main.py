@@ -1134,7 +1134,9 @@ class Engine:
         지도가 열려 있는 동안 플레이어는 움직이지 않으므로, 이 프레임과 지도
         닫힌 뒤 첫 안정 프레임은 같은 지형이어야 한다. 텔레포트했다면 다르다.
         """
-        gray = getattr(self.minimap, "last_gray", None)
+        gray = getattr(self.minimap, "last_clean_gray", None)
+        if gray is None:
+            gray = getattr(self.minimap, "last_gray", None)
         if (gray is None or gray.size == 0 or min(gray.shape[:2]) < 40
                 or not getattr(self.minimap, "visible", False)
                 or getattr(self.minimap, "lost", False)):
@@ -1157,7 +1159,9 @@ class Engine:
         """
         if not self._minimap_close_verify:
             return None
-        current = getattr(self.minimap, "last_gray", None)
+        current = getattr(self.minimap, "last_clean_gray", None)
+        if current is None:
+            current = getattr(self.minimap, "last_gray", None)
         if (not mm.get("visible") or mm.get("lost") or mm.get("warmup")
                 or current is None):
             return None
@@ -1621,10 +1625,19 @@ class Engine:
                 self.detector.open_streak = 0
             if hasattr(self.detector, "is_open"):
                 self.detector.is_open = False
-            detection = {**base, "map_open": False, "close_frames": required,
-                         "open_frames": 0,
-                         "masked_regions": list(base.get("masked_regions", [])),
-                         "evidence": dict(base.get("evidence", {}))}
+            if getattr(self.detector, "last_quick_close_scene_cut", False):
+                # 장면 전환(텔레포트/로딩/컷신)으로 즉시 닫힌 프레임: 합성 결과도
+                # 장면 전환 닫힘으로 표시해 앱이 같은 전환으로 처리하게 한다.
+                detection = {**base, "map_open": False, "method": "scene_cut",
+                             "score": 0.0, "close_frames": required,
+                             "open_frames": 0, "menu_open": False,
+                             "masked_regions": [], "evidence": {},
+                             "scene_cut": True}
+            else:
+                detection = {**base, "map_open": False, "close_frames": required,
+                             "open_frames": 0,
+                             "masked_regions": list(base.get("masked_regions", [])),
+                             "evidence": dict(base.get("evidence", {}))}
             self._last_detection = detection
         elif deep:
             self._idle_polls += 1

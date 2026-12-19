@@ -5,8 +5,9 @@ import { useApp, type EngineStateName, type MarkerItem } from '../../store';
 import { snapshotFailureMessage, wireStoreElectron } from '../storeSync';
 import { installOverlayWheelGate } from '../wheel';
 import { useOverlayTargets } from './useOverlayTargets';
+import { readMarkerHitState } from '../model/markerHitState';
 import {
-  buildOverlayProbe, type PixiStateView, type ProbeMarkerRect, type ProbeRect, type PublishStatsView,
+  buildOverlayProbe, type PixiStateView, type ProbeRect, type PublishStatsView,
 } from '../model/overlayProbe';
 
 export interface OverlayRuntimeState {
@@ -55,20 +56,6 @@ function overlayProbeEnv(win: Window): {
   };
 }
 
-function probeMarkerRects(els: HTMLElement[]): ProbeMarkerRect[] {
-  const markers: ProbeMarkerRect[] = [];
-  for (const el of els) {
-    if (!el.hasAttribute('data-marker-hit')) continue;
-    const r = el.getBoundingClientRect();
-    markers.push({
-      x: r.x, y: r.y, w: r.width, h: r.height,
-      pointId: Number(el.getAttribute('data-point-id')),
-      mapId: Number(el.getAttribute('data-map-id')),
-    });
-  }
-  return markers;
-}
-
 function probeTargetRects(els: HTMLElement[]): ProbeRect[] {
   return els.map((el) => {
     const r = el.getBoundingClientRect();
@@ -79,8 +66,9 @@ function probeTargetRects(els: HTMLElement[]): ProbeRect[] {
 function installOverlayProbe(): void {
   (window as unknown as Record<string, unknown>).__genshinOverlayProbe = () => {
     const env = overlayProbeEnv(window);
+    const hitState = readMarkerHitState();
     return buildOverlayProbe(useApp.getState(), {
-      domMarkers: probeMarkerRects(env.domAll),
+      markerGeometry: hitState ? { shift: hitState.shift, visibility: hitState.visible } : undefined,
       domTargets: probeTargetRects(env.domAll),
       pixiState: env.rawPixi,
       published: env.published,

@@ -71,17 +71,17 @@ export function minimapStoredScale(
 
 /**
  * 현재 앵커의 배율을 엔진 추적 경로 키프레임에 써도 되는지 판단한다.
- * 자동 보정/장소 캐시가 만든 배율이거나, 지도/층별 저장값이 있으면 검증된
- * 절대 배율이다. 저장값 없는 기본 1.0은 절대 배율이 아니므로 경로 저장에
- * 쓰면 잘못된 atlas 위치를 캐시에 남길 수 있다.
+ * 게임 미니맵 확대 상태는 세션마다 바뀔 수 있으므로 지도/층별 저장값만으로는
+ * 현재 세션의 절대 배율을 보장하지 못한다. 자동 보정이나 장소 캐시가 이번
+ * 세션에 실제로 적용한 배율(auto/place)만 경로 키프레임 저장에 쓴다.
+ * 저장값 없는 기본 1.0이나 이전 세션의 저장값을 그대로 쓰면 실패한 보정
+ * 세션의 지형을 잘못된 배율 라벨로 캐시에 남길 수 있다.
  */
 export function minimapScaleVerified(
   source: MinimapAnchorSource | undefined,
-  scaleByMap: Readonly<Record<string, number>>,
-  mapId: number | null | undefined,
-  floor: number | null | undefined,
+  _scaleByMap: Readonly<Record<string, number>>,
+  _mapId: number | null | undefined,
+  _floor: number | null | undefined,
 ): boolean {
-  if (source === 'auto' || source === 'place') return true;
-  if (mapId === null || mapId === undefined || !Number.isSafeInteger(mapId) || mapId <= 0) return false;
-  return minimapStoredScale(scaleByMap, mapId, floor) !== null;
+  return source === 'auto' || source === 'place';
 }

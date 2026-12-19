@@ -61,6 +61,70 @@ def test_recovers_minimap_scale_and_player_anchor_from_big_map_image(floor_id):
     assert cal.reference is None
 
 
+def test_recovers_when_minimap_is_zoomed_out_relative_to_big_map():
+    """1× 미니맵이 축소된 큰 지도보다 픽셀 밀도가 낮은 경우(배율 비 ~2배)도 맞춘다."""
+    big = _map_texture(1800)
+    radius = 180
+    cx = cy = 300
+    true_scale = 1.5  # atlas px / minimap px
+    linear = 0.75      # atlas px / big-map px -> minimap pixel scale ratio ~2x
+    player = (900.0, 900.0)
+    affine = [linear, 0.0, 100.0, 0.0, linear, 100.0]
+    k = true_scale / linear  # minimap px -> big map px = 2.0
+    model = np.array([[k, 0, player[0] - k * radius],
+                      [0, k, player[1] - k * radius]], np.float64)
+    mini = cv2.warpAffine(big, model, (radius * 2, radius * 2), flags=cv2.WARP_INVERSE_MAP)
+    frame = np.zeros_like(big)
+    frame[cy - radius:cy + radius, cx - radius:cx + radius] = mini
+
+    cal = MinimapCalibrator()
+    assert cal.set_reference(
+        frame_bgr=big, affine=affine, zoom=1 / linear, map_id=2, floor_id=None,
+        player={"x": player[0], "y": player[1], "radius": 28.0, "score": .9},
+        panel_rect=None, captured_at=1,
+    )
+    result = cal.calibrate(frame, {"x": cx, "y": cy, "radius": radius}, dx=0, dy=0)
+    assert result is not None and result["ok"] is True, result
+    assert abs(result["scale"] - true_scale) / true_scale < 0.03
+    assert result["inliers"] >= 14
+
+
+def test_recovers_3x_zoomed_minimap_when_big_map_is_zoomed_out():
+    """3× 확대 미니맵 + 축소된 큰 지도(zoom 2.30) 조합도 보정한다.
+
+    실제 실패 로그: 미니맵 scale≈0.278, 큰 지도 affine 선형 배율≈0.435
+    (zoom 2.30). 미니맵 크롭이 플레이어 주변 큰 지도 영역의 일부만 담으므로
+    좁은 크롭과 사다리 배율 프리스케일이 필요하다.
+    """
+    big = _map_texture(1920)[:1241, :1920]
+    h, w = big.shape[:2]
+    radius = 100
+    cx, cy = 168, 125
+    player = (960.0, 620.0)
+    linear = 1.0 / 2.30  # atlas px / big-map capture px
+    affine = [linear, 0.0, 0.0, 0.0, linear, 0.0]
+    true_scale = 0.833 / 3.0
+    k = true_scale / linear
+    model = np.array([[k, 0, player[0] - k * radius],
+                      [0, k, player[1] - k * radius]], np.float64)
+    mini = cv2.warpAffine(big, model, (radius * 2, radius * 2), flags=cv2.WARP_INVERSE_MAP)
+    frame = np.zeros_like(big)
+    frame[cy - radius:cy + radius, cx - radius:cx + radius] = mini
+
+    cal = MinimapCalibrator()
+    assert cal.set_reference(
+        frame_bgr=big, affine=affine, zoom=2.30, map_id=2, floor_id=None,
+        player={"x": player[0], "y": player[1], "radius": 28.4, "score": .9},
+        panel_rect=None, captured_at=1,
+    )
+    result = cal.calibrate(frame, {"x": cx, "y": cy, "radius": radius}, dx=0, dy=0)
+    assert result is not None and result["ok"] is True, result
+    assert abs(result["scale"] - true_scale) / true_scale < 0.03
+    assert abs(result["anchor_x"] - player[0] * linear) < 4
+    assert abs(result["anchor_y"] - player[1] * linear) < 4
+    assert result["inliers"] >= 14
+
+
 def test_accepts_a_calibration_frame_after_the_player_moved():
     """지도를 닫고 조금 걸은 뒤에도 추적 이동량으로 중심 검증을 맞춘다."""
     big = _map_texture()

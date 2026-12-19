@@ -7,9 +7,10 @@ import { useApp, type MarkerItem, type OverlayPanelState } from '../../store';
 import { IconTextureCache } from '../iconAssets';
 import { markerMetrics } from '../../../electron/map/marker-sizing';
 import {
-  computeMarkerVisibility, markerKey, parseMarkersShift, pickClickedMarker,
+  computeMarkerVisibility, parseMarkersShift, pickMarkerAtPoint,
   type Shift,
 } from '../model/markerCanvasModel';
+import { setMarkerHitStateProvider } from '../model/markerHitState';
 import { updateMarkerPool, type MarkerPoolItem } from '../canvas/markerDrawing';
 import { PIXI_RENDER_ACK_INTERVAL_MS, PIXI_INIT_TIMEOUT_MS } from '../../time';
 import { createPixiTeardown, startGuardedPixiInit } from '../model/pixiLifecycle';
@@ -19,7 +20,6 @@ interface EngineRuntime {
   app: Application | null;
   container: Container | null;
   pool: Map<string, MarkerPoolItem>;
-  hitEls: Map<string, HTMLDivElement>;
   visible: Map<string, boolean>;
   iconCache: IconTextureCache<Texture> | null;
   lastAck: number;
@@ -35,7 +35,7 @@ interface EngineLatest {
 
 function createRuntime(): EngineRuntime {
   return {
-    app: null, container: null, pool: new Map(), hitEls: new Map(),
+    app: null, container: null, pool: new Map(),
     visible: new Map(), iconCache: null, lastAck: 0,
   };
 }
@@ -54,8 +54,6 @@ function syncMarkerVisibility(runtime: EngineRuntime, latest: EngineLatest, shif
     if (!force && runtime.visible.get(key) === visible) continue;
     const item = runtime.pool.get(key);
     if (item) item.holder.visible = visible;
-    const el = runtime.hitEls.get(key);
-    if (el) el.style.visibility = visible ? '' : 'hidden';
   }
   runtime.visible = next;
 }
@@ -63,7 +61,6 @@ function syncMarkerVisibility(runtime: EngineRuntime, latest: EngineLatest, shif
 function applySceneShift(
   runtime: EngineRuntime,
   latest: EngineLatest,
-  hitLayerRef: MutableRefObject<HTMLDivElement | null>,
   shiftRef: MutableRefObject<Shift>,
   x: number,
   y: number,
@@ -73,8 +70,6 @@ function applySceneShift(
   if (previous.x !== x || previous.y !== y) latest.onShiftChanged();
   const container = runtime.container;
   if (container) container.position.set(x, y);
-  const layer = hitLayerRef.current;
-  if (layer) layer.style.transform = `translate3d(${x}px, ${y}px, 0)`;
   syncMarkerVisibility(runtime, latest, shiftRef.current);
   renderScene(runtime);
 }
@@ -118,11 +113,10 @@ function drawScene(runtime: EngineRuntime, latest: EngineLatest, shiftRef: Mutab
 function mountPixiEngine(params: {
   runtime: EngineRuntime;
   pixiHostRef: MutableRefObject<HTMLDivElement | null>;
-  hitLayerRef: MutableRefObject<HTMLDivElement | null>;
   latestRef: MutableRefObject<EngineLatest>;
   shiftRef: MutableRefObject<Shift>;
 }): () => void {
-  const { runtime, pixiHostRef, hitLayerRef, latestRef, shiftRef } = params;
+  const { runtime, pixiHostRef, latestRef, shiftRef } = params;
   let cancelled = false;
   let mounted = false;
   let ro: ResizeObserver | undefined;
@@ -186,7 +180,7 @@ function mountPixiEngine(params: {
         ro.observe(host);
       }
       window.addEventListener('resize', syncSize);
-      applySceneShift(runtime, latestRef.current, hitLayerRef, shiftRef, shiftRef.current.x, shiftRef.current.y);
+      applySceneShift(runtime, latestRef.current, shiftRef, shiftRef.current.x, shiftRef.current.y);
       drawScene(runtime, latestRef.current, shiftRef);
       // selftest/probe: Pixi renderer 증거를 제공한다(DOM과 별개).
       const w = window as unknown as Record<string, unknown>;
@@ -221,7 +215,6 @@ function mountPixiEngine(params: {
     runtime.app = null;
     runtime.container = null;
     runtime.pool.clear();
-    runtime.hitEls.clear();
     runtime.visible.clear();
     shiftRef.current = { x: 0, y: 0 };
     if (mounted) teardown.teardownMounted();
@@ -233,9 +226,8 @@ function mountPixiEngine(params: {
 export interface MarkerEngineApi {
   pixiHostRef: MutableRefObject<HTMLDivElement | null>;
   hitLayerRef: MutableRefObject<HTMLDivElement | null>;
-  hitEls: Map<string, HTMLDivElement>;
   mapAnchorRadius: number;
-  clickedMarker: (m: MarkerItem, e: { clientX: number; clientY: number }) => MarkerItem;
+  resolveMarkerAtPoint: (point: { x: number; y: number }) => MarkerItem | null;
 }
 
 export function useMarkerEngine(params: {
@@ -257,7 +249,7 @@ export function useMarkerEngine(params: {
   // paint 전에 처리해야 새 좌표에 이전 shift가 한 프레임 적용되는 튐이 없다.
   useLayoutEffect(() => {
     const runtime = runtimeRef.current;
-    applySceneShift(runtime, latestRef.current, hitLayerRef, shiftRef, 0, 0);
+    applySceneShift(runtime, latestRef.current, shiftRef, 0, 0);
     drawScene(runtime, latestRef.current, shiftRef);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markers]);
@@ -266,30 +258,44 @@ export function useMarkerEngine(params: {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panel, zoomScale, minimap]);
 
-  // per-frame 경량 shift: React/Zustand를 거치지 않고 Pixi 컨테이너와 DOM 히트
-  // 레이어를 함께 이동한다. 마커 목록은 로스터가 실제로 바뀔 때만 갱신된다.
+  // per-frame 경량 shift: React/Zustand를 거치지 않고 Pixi 컨테이너만 이동한다.
+  // 마커 목록은 로스터가 실제로 바뀔 때만 갱신된다. 렌더러 히트 판정은
+  // 현재 shift를 읽어 공용 기하로 계산하므로 DOM 변형/transform이 필요 없다.
   useEffect(() => {
     const off = bridge.input.onMarkersShift?.((v) => {
       const s = parseMarkersShift(v);
-      if (s) applySceneShift(runtimeRef.current, latestRef.current, hitLayerRef, shiftRef, s.x, s.y);
+      if (s) applySceneShift(runtimeRef.current, latestRef.current, shiftRef, s.x, s.y);
     });
     return () => { off?.(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // probe/selftest가 현재 shift·가시성으로 기하 히트박스를 계산할 수 있게 노출한다.
+  useEffect(() => setMarkerHitStateProvider(() => ({
+    shift: { x: shiftRef.current.x, y: shiftRef.current.y },
+    visible: runtimeRef.current.visible,
+  })), [shiftRef]);
+
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => mountPixiEngine({ runtime: runtimeRef.current, pixiHostRef, hitLayerRef, latestRef, shiftRef }), []);
+  useEffect(() => mountPixiEngine({ runtime: runtimeRef.current, pixiHostRef, latestRef, shiftRef }), []);
 
   const mapAnchorRadius = markerMetrics(panel.markerSize, zoomScale).radius;
 
   return {
     pixiHostRef,
     hitLayerRef,
-    hitEls: runtimeRef.current.hitEls,
     mapAnchorRadius,
-    clickedMarker: (m, e) => {
+    resolveMarkerAtPoint: (point) => {
       const latest = latestRef.current;
-      return pickClickedMarker(m, latest.markers, latest.minimap, shiftRef.current, latest.panel.markerSize, runtimeRef.current.visible, { x: e.clientX, y: e.clientY });
+      return pickMarkerAtPoint(
+        latest.markers,
+        latest.minimap,
+        shiftRef.current,
+        latest.panel.markerSize,
+        latest.zoomScale,
+        runtimeRef.current.visible,
+        point,
+      );
     },
   };
 }
