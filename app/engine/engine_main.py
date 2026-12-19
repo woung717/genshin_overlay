@@ -57,6 +57,14 @@ MINIMAP_PLACE_ACK_TIMEOUT_SECONDS = 3.0
 MINIMAP_PLACE_LOG_INTERVAL_SECONDS = 10.0
 
 
+# Windows 파이프/리디렉션에서도 한글 로그가 cp1252 등으로 실패하지 않게 UTF-8로 맞춘다.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+
 def log(msg):
     print(f"[engine] {msg}", flush=True)
 
