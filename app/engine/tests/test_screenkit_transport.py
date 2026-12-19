@@ -67,6 +67,7 @@ def test_stream_mailbox_is_latest_only_and_idle_reuses_pixels():
 
 
 def test_transport_requests_stream_for_exact_window_and_can_select_fallback(tmp_path,monkeypatch):
+    if platform.system()=='Windows': pytest.skip('shebang helper cannot execute directly on Windows')
     monkeypatch.delenv('GENSHIN_OVERLAY_GUARD_NOCAPTURE',raising=False)
     helper=tmp_path/'helper'
     helper.write_text('''#!/usr/bin/env python3

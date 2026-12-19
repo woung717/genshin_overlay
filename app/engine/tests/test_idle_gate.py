@@ -517,12 +517,13 @@ def test_recent_activity_detects_every_frame_without_precheck():
 
 def test_recent_activity_open_map_refreshes_active_at():
     spy = SpyDetector(precheck=False, map_open=True)
-    e = idle_engine(spy, active_at=time.monotonic())
+    before = time.monotonic()
+    e = idle_engine(spy, active_at=before - 1.0)
     try:
-        before = e._active_at
+        old = e._active_at
         e._process([], None, False)
         assert len(spy.detects) == 1
-        assert e._active_at > before                 # 열림은 활성 구간을 다시 2초 연장
+        assert e._active_at >= before and e._active_at > old  # 열림은 활성 구간을 다시 2초 연장
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)
 

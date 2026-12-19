@@ -17,6 +17,7 @@ export function registerShortcuts(): void {
     quit: saved?.quit ?? S.shortcutDefaults.quit,
   });
   if (!res.ok) log(S.db, 'warn', 'shortcut', `단축키 초기 등록 문제: ${res.reason ?? ''}`);
+  else if (res.shortcuts) log(S.db, 'info', 'shortcut', `전역 단축키 등록: ${res.shortcuts.toggle} / ${res.shortcuts.quit}`);
 }
 
 /** 요청된 클릭 조합키 문자열을 파싱한다(없으면 null). */
@@ -106,6 +107,7 @@ export function applyShortcuts(next?: { toggle?: string; quit?: string; clickCho
 export function shortcutPressFor(accelerator: string): () => void {
   return (): void => {
     const role = S.roleByAccelerator.get(accelerator);
+    log(S.db, 'info', 'shortcut', `전역 단축키 실행: ${accelerator} → ${role ?? '역할 없음'} (overlayVisible=${S.overlayVisible})`);
     if (role === 'quit') {
       app.quit();
       return;
