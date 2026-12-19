@@ -113,8 +113,13 @@ export function shortcutPressFor(accelerator: string): () => void {
       return;
     }
     if (role === 'toggle') {
-      if (S.overlayVisible) hideOverlay();
-      else showOverlay();
+      if (S.overlayVisible) {
+        S.overlayUserHidden = true;
+        hideOverlay();
+      } else {
+        S.overlayUserHidden = false;
+        showOverlay();
+      }
       publishCaptureDiagnostics();
     }
   };

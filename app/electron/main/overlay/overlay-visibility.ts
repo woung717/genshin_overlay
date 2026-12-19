@@ -4,6 +4,8 @@ import { minimapDataActive } from '../minimap/minimap-runtime-state';
 import { S } from '../../main-state';
 
 export function showOverlay(): void {
+  // 단축키로 사용자가 숨긴 동안에는 엔진·지도 이벤트가 자동으로 다시 표시하지 않는다.
+  if (S.overlayUserHidden) return;
   if (!S.startRequested) return;
   if (S.mapOpen) {
     if (!S.gameWindowReady) return;

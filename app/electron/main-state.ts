@@ -125,6 +125,7 @@ S.hoyolabFilterSyncRetryTimers = { mapWindow: undefined };
 S.hoyolabFilterSyncRetryAttempts = { mapWindow: 0 };
 S.hoyolabFilterSyncErrorLogAt = 0;
 S.overlayVisible = false;
+S.overlayUserHidden = false;
 S.selectedPid = null;
 S.selectedWindow = null;
 S.selectedPidAliveCache = { pid: 0, at: 0, alive: false };

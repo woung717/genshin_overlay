@@ -165,6 +165,8 @@ hoyolabFilterSyncErrorLogAt: number;
 
 interface OverlayCaptureRuntime {
 overlayVisible: boolean;
+/** 단축키로 사용자가 오버레이를 숨긴 상태. 다시 누를 때까지 자동 표시를 막는다. */
+overlayUserHidden: boolean;
 selectedPid: number | null;
 selectedWindow: CaptureDiagnostics['selected'];
 selectedPidAliveCache: { pid: number; at: number; alive: boolean; };
