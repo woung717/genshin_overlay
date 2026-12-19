@@ -85,7 +85,7 @@ function waitForMessage(
       }
       if (Date.now() - started > timeout) {
         clearInterval(timer);
-        reject(new Error(`timeout waiting for msg; got=${JSON.stringify(received.slice(0, 6))} stderr=${stderrOut.join('')}`));
+        reject(new Error(`timeout waiting for msg; got=${JSON.stringify(received.slice(-8))} stderr=${stderrOut.join('')}`));
       }
     }, 120);
   });

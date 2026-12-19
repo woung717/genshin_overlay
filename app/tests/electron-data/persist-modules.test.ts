@@ -56,9 +56,9 @@ describe('persistence module layers', () => {
 
   it('writes database backups with owner-only permissions', () => {
     const db = freshDb();
-    const target = `${mkdtempSync('/tmp/genshin-backup-')}/backup.sqlite3`;
+    const target = `${mkdtempSync(path.join(os.tmpdir(), 'genshin-backup-'))}/backup.sqlite3`;
     backupDatabaseTo(db, target);
-    expect(statSync(target).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(target).mode & 0o777).toBe(0o600);
     db.close();
   });
   it('PersistBase manages profile names and scoped settings', () => {

@@ -79,7 +79,7 @@ describe('backupCurrentProfile', () => {
     expect(path.dirname(file)).toBe(path.join(userDataDir, 'backups'));
     expect(path.basename(file)).toBe('manual_check-2026-01-02T03-04-05-678Z-profile-a.json');
     expect(readFileSync(file, 'utf8')).toBe(JSON.stringify(document, null, 2));
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(readdirSync(path.join(userDataDir, 'backups'))).toEqual([path.basename(file)]);
   });
 

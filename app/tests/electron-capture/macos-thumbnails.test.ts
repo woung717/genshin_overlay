@@ -1,4 +1,5 @@
 import {afterEach,it,expect,vi} from 'vitest';
+import path from 'node:path';
 import {captureMacThumbnails} from '../../electron/capture/macos-thumbnails';
 const windows=[{pid:20,window_id:'101',visible:false,minimized:false}];
 const OTHER_IMAGE_URL = 'https://other/image';
@@ -7,7 +8,7 @@ it('passes native window ID and PID directly, including offscreen candidates',as
  vi.stubEnv('GENSHIN_OVERLAY_GUARD_NOCAPTURE','0');
  const run=vi.fn(()=>Promise.resolve(JSON.stringify({ok:true,windows:[{pid:20,window_id:'101',image:'data:image/jpeg;base64,c3ludGhldGlj',capturedAt:123,reason:null}]})));
  const rows=await captureMacThumbnails('/native',windows,{run});
- expect(run.mock.calls[0][0]).toBe('/native/capture-macos');expect(JSON.parse(run.mock.calls[0][1])).toEqual({windows:[{pid:20,window_id:'101'}]});
+ expect(run.mock.calls[0][0]).toBe(path.join('/native','capture-macos'));expect(JSON.parse(run.mock.calls[0][1])).toEqual({windows:[{pid:20,window_id:'101'}]});
  expect(rows[0].image).not.toBeNull();
 });
 it('never accepts an image belonging to a different PID or window',async()=>{
