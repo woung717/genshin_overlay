@@ -170,21 +170,8 @@ def test_weather_does_not_cause_engine_to_rematch_cached_position(monkeypatch):
 
 def test_same_map_view_holds_weather_but_rejects_real_pan_and_zoom():
     f=scene();view=make_map_view(weather(f,0))
-    for step in (1,2):
-        current=weather(f,step)
-        ok=same_map_view(view,current)
-        if not ok:
-            import math
-            from motion_gate import _frame_features,_large_unmatched_edge,STATIC_EDGE_LOW,STATIC_EDGE_HIGH
-            ct,ch=_frame_features(current)
-            ref=view.texture.astype(np.float32);cur=ct.astype(np.float32)
-            win=cv2.createHanningWindow((cur.shape[1],cur.shape[0]),cv2.CV_32F)
-            shift,response=cv2.phaseCorrelate(ref,cur,win)
-            r=ref.ravel();c=cur.ravel();rm=float(r.mean());cm=float(c.mean())
-            score=float(((r-rm)*(c-cm)).sum())/math.sqrt(float(((r-rm)**2).sum())*float(((c-cm)**2).sum()))
-            edges=_large_unmatched_edge(view.edges,cv2.Canny(ct,STATIC_EDGE_LOW,STATIC_EDGE_HIGH),200)
-            chroma=[_large_unmatched_edge(a,b) for a,b in zip(view.chroma_edges,tuple(cv2.Canny(x,60,120) for x in ch))]
-            raise AssertionError(f'weather step={step} shift={shift} norm={math.hypot(*shift):.3f} response={response:.3f} score={score:.3f} edge={edges} chroma={chroma}')
+    assert same_map_view(view,weather(f,1))
+    assert same_map_view(view,weather(f,2))
     assert not same_map_view(view,cv2.warpAffine(weather(f,1),np.float32([[1,0,30],[0,1,0]]),(800,480)))
     assert not same_map_view(view,cv2.warpAffine(weather(f,1),cv2.getRotationMatrix2D((400,240),0,1.03),(800,480)))
 

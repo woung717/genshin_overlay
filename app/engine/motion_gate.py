@@ -14,7 +14,9 @@ STATIC_EDGE_HIGH = 200
 # 저장된 인식 프레임과 현재 지도 화면이 같은 정지 화면인지 판단하는 기준.
 # 320px 폭으로 축소한 좌표계에서 0.9px 이상 움직였으면 실제 지도 이동으로 본다.
 MAX_STATIC_SHIFT = .9
-MIN_STATIC_SIMILARITY = .84
+# 눈·안개가 지형 디테일을 가려 원본 텍스처 상관도는 낮아질 수 있다.
+# 실제 이동·확대는 위상 이동/저상관으로 걸러지므로 정지 판정 기준을 완화한다.
+MIN_STATIC_SIMILARITY = .55
 
 
 @dataclass(frozen=True)
@@ -127,10 +129,8 @@ def same_map_view(view, current):
     ref=view.texture.astype(np.float32); cur=current_texture.astype(np.float32)
     if float(ref.std())<1 or float(cur.std())<1:
         return False
-    win=cv2.createHanningWindow((cur.shape[1],cur.shape[0]),cv2.CV_32F)
-    shift,response=cv2.phaseCorrelate(ref,cur,win)
-    if not np.isfinite(response) or response<.2 or math.hypot(*shift)>MAX_STATIC_SHIFT:
-        return False
+    # OpenCV 버전에 따라 phaseCorrelate가 입력 배열을 제자리에서 변형하므로
+    # 상관도는 위상 상관 호출 전에 원본 텍스처로 먼저 계산한다.
     r=ref.ravel();c=cur.ravel()
     rm=float(r.mean());cm=float(c.mean())
     rv=float(((r-rm)**2).sum());cv=float(((c-cm)**2).sum())
@@ -138,6 +138,10 @@ def same_map_view(view, current):
         return False
     score=float(((r-rm)*(c-cm)).sum())/math.sqrt(rv*cv)
     if score<MIN_STATIC_SIMILARITY:
+        return False
+    win=cv2.createHanningWindow((cur.shape[1],cur.shape[0]),cv2.CV_32F)
+    shift,response=cv2.phaseCorrelate(ref,cur,win)
+    if not np.isfinite(response) or response<.2 or math.hypot(*shift)>MAX_STATIC_SHIFT:
         return False
     # 밝기 윤곽은 큰 변화만 본다. 안개 경계가 만드는 중간 크기 성분은
     # 통과시키고, 실제 지형/층의 큰 윤곽 변화는 막는다.
