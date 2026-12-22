@@ -3,7 +3,7 @@ import {
   formatBytes, formatPublishedDate, updateProgress,
   type UpdateLatestView, type UpdateStatusView,
 } from './model/updateSectionState';
-import { useUpdateSection } from './hooks/useUpdateSection';
+import { useUpdateSection, type UpdateSectionApi } from './hooks/useUpdateSection';
 import HelpTip from './HelpTip';
 
 function isDownloadPhase(dl: UpdateStatusView | null, phase: UpdateStatusView['phase']): boolean {
@@ -124,8 +124,8 @@ function UpdateDownloadStatus({ dl, progress }: { dl: UpdateStatusView | null; p
   return null;
 }
 
-export default function UpdateSection(): React.ReactElement {
-  const { ui, checkNow, startDownload, cancelDownload, applyDownload, openRelease } = useUpdateSection();
+export function UpdateSectionView({ api }: { api: UpdateSectionApi }): React.ReactElement {
+  const { ui, checkNow, startDownload, cancelDownload, applyDownload, openRelease } = api;
   const { current, latest, updateAvailable, checking, checkError, checkedAt, dl, message, failed } = ui;
 
   const downloading = isDownloadPhase(dl, 'downloading');
@@ -148,4 +148,10 @@ export default function UpdateSection(): React.ReactElement {
       <UpdateStatusMessage message={message} failed={failed} />
     </section>
   );
+}
+
+
+export default function UpdateSection(): React.ReactElement {
+  const api = useUpdateSection();
+  return <UpdateSectionView api={api} />;
 }

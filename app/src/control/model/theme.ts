@@ -334,9 +334,11 @@ body::-webkit-scrollbar-thumb{background:#c9d4cd;border-radius:8px;border:3px so
 .card-debug{background:${colors.debugBg};border-color:${colors.debugBorder}}
 .diagnostics{display:flex;flex-direction:column}
 .log-view{margin:8px 0 0;max-height:190px;overflow:auto;padding:10px 11px;border-radius:8px;background:var(--c-surface-alt);font-size:11px;line-height:1.55;white-space:pre-wrap;word-break:break-all;color:var(--c-text-2)}
-.toast{position:fixed;right:20px;bottom:20px;z-index:100;display:flex;align-items:center;flex-wrap:wrap;gap:10px;max-width:480px;padding:12px 12px 12px 14px;border:1px solid var(--c-border);border-radius:12px;background:var(--c-surface);color:var(--c-text);box-shadow:0 14px 36px rgba(21,33,27,.18);font-size:12.5px;line-height:1.45}
+.toast-stack{position:fixed;z-index:100;display:flex;flex-direction:column;align-items:flex-end;gap:10px;max-width:480px}
+.toast{display:flex;align-items:center;flex-wrap:wrap;gap:10px;max-width:480px;padding:12px 12px 12px 14px;border:1px solid var(--c-border);border-radius:12px;background:var(--c-surface);color:var(--c-text);box-shadow:0 14px 36px rgba(21,33,27,.18);font-size:12.5px;line-height:1.45}
 .toast-copy{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
 .toast-title{font-weight:600}
+.toast-desc{color:var(--c-text-2)}
 .toast-error{color:var(--c-danger)}
 .toast-close{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:26px;height:26px;border:0;border-radius:7px;background:transparent;color:var(--c-muted);cursor:pointer}
 .toast-close:hover{background:var(--c-surface-alt);color:var(--c-text)}

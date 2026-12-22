@@ -12,7 +12,9 @@ import { useApp, type EngineStateName } from '../store';
 import { ko } from '../i18n.ko';
 import CaptureControls, { acceptCapture } from './CaptureControls';
 import MarkerDisplaySwitch from './MarkerDisplaySwitch';
-import UpdateSection from './UpdateSection';
+import { UpdateSectionView } from './UpdateSection';
+import { useUpdateSection, type UpdateSectionApi } from './hooks/useUpdateSection';
+import { updateProgress } from './model/updateSectionState';
 import { useReleaseMode } from './model/release';
 import { responseEnvelopeFailure } from './model/controlActions';
 import type { CaptureDiagnostics } from '../../electron/capture/capture-status';
@@ -130,13 +132,47 @@ function OverlayTestButton(): React.ReactElement {
 
 function LoginToast({ error, onOpenManager, onSuppress }: { error: string | null; onOpenManager: () => void; onSuppress: () => void }): React.ReactElement {
   return (
-    <div role="status" data-login-toast="1" className="toast" style={{ right: 20, bottom: 20 }}>
+    <div role="status" data-login-toast="1" className="toast">
       <div className="toast-copy">
         <span className="toast-title">HoYoLAB과 연동하려면 로그인이 필요해요.</span>
         {error && <span role="alert" data-login-toast-error="1" className="toast-error">{error}</span>}
       </div>
       <button type="button" className="btn btn-primary btn-sm" onClick={onOpenManager}>HoYoLAB 지도창 열기</button>
       <button type="button" className="btn btn-ghost btn-sm" onClick={onSuppress}>더 이상 표시하지 않기</button>
+    </div>
+  );
+}
+
+function UpdateToast({ api, onDismiss }: { api: UpdateSectionApi; onDismiss: () => void }): React.ReactElement | null {
+  const { ui, startDownload, applyDownload, openRelease } = api;
+  const latest = ui.latest;
+  if (!latest || !ui.updateAvailable) return null;
+  const downloading = ui.dl?.phase === 'downloading';
+  const downloaded = ui.dl?.phase === 'downloaded';
+  const progress = updateProgress(ui.dl);
+  const runUpdate = (): void => {
+    if (downloaded) void applyDownload();
+    else if (!latest.asset) void openRelease();
+    else void startDownload();
+  };
+  const actionLabel = downloaded ? '지금 적용하고 재시작' : downloading ? '업데이트 중…' : '업데이트';
+  return (
+    <div role="status" data-update-toast="1" className="toast">
+      <div className="toast-copy">
+        <span className="toast-title">새 버전 v{latest.version}이 있어요.</span>
+        <span className="toast-desc">
+          {downloading
+            ? `새 버전으로 업데이트하는 중…${progress > 0 ? ` ${progress}%` : ''}`
+            : downloaded
+              ? '다운로드를 마쳤어요. 지금 적용하면 앱이 다시 실행돼요.'
+              : '새 버전으로 업데이트할 수 있어요.'}
+        </span>
+        {ui.failed && ui.message && <span role="alert" data-update-toast-error="1" className="toast-error">{ui.message}</span>}
+      </div>
+      <button type="button" className="btn btn-primary btn-sm" disabled={downloading} onClick={runUpdate}>{actionLabel}</button>
+      <button type="button" aria-label="업데이트 알림 닫기" className="toast-close" onClick={onDismiss}>
+        <Icon name="close" size={14} />
+      </button>
     </div>
   );
 }
@@ -173,6 +209,9 @@ export default function ControlApp(): React.ReactElement {
   const release = useReleaseMode();
   const { state, appVersion, error: loadError, refreshState } = useControlData();
   const loginToast = useLoginToast();
+  const update = useUpdateSection();
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
+  const showUpdateToast = Boolean(update.ui.updateAvailable && update.ui.latest && update.ui.latest.version !== dismissedUpdateVersion);
   const engineState = useApp((s) => s.engine.state);
   const minimapEnabled = useApp((s) => s.minimap.enabled);
   const hoyolabEnabled = useApp((s) => s.hoyolabMap.enabled);
@@ -217,7 +256,7 @@ export default function ControlApp(): React.ReactElement {
             </header>
             <CaptureControls release={release} />
             <MarkerDisplaySwitch />
-            <UpdateSection />
+            <UpdateSectionView api={update} />
           </div>
 
           <div style={hidden('markers')}>
@@ -271,9 +310,14 @@ export default function ControlApp(): React.ReactElement {
           </div>
         </div>
       </main>
-      {loginToast.visible && (
-        <LoginToast error={loginToast.error} onOpenManager={() => void loginToast.openManager()} onSuppress={loginToast.suppress} />
-      )}
+      <div className="toast-stack" style={{ right: 20, bottom: 20 }}>
+        {showUpdateToast && (
+          <UpdateToast api={update} onDismiss={() => setDismissedUpdateVersion(update.ui.latest?.version ?? null)} />
+        )}
+        {loginToast.visible && (
+          <LoginToast error={loginToast.error} onOpenManager={() => void loginToast.openManager()} onSuppress={loginToast.suppress} />
+        )}
+      </div>
     </div>
   );
 }
