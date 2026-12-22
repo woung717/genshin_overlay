@@ -75,7 +75,7 @@ describe('preload bridge', () => {
         payload: { marker: channel },
       });
     }
-    for (const channel of ['sync:follow', 'capture:status']) {
+    for (const channel of ['sync:focus_now', 'capture:status']) {
       expect(isProfileScopedChannel(channel)).toBe(false);
       await bridge.invoke(channel, { marker: channel });
       expect(mocks.invoke).toHaveBeenLastCalledWith(channel, { marker: channel });

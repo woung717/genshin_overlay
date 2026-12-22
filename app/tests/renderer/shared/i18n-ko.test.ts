@@ -29,8 +29,8 @@ describe('ko i18n strings', () => {
     expect(ko.panel.counts).toContain('{collected}');
     expect(ko.panel.counts).toContain('{total}');
     expect(ko.panel.inputHint.replace('{chord}', 'Shift')).toContain('Shift');
-    expect(ko.settings.clickChord).toContain('마커');
-    expect(ko.status.accountUnknown).toContain('HoYoLAB');
+    expect(ko.settings.clickChord).toContain('지도화면');
+    expect(ko.status.connected).toContain('HoYoLAB');
     expect(ko.errors.unknownProgressSchema).toContain('progress.json');
   });
 });

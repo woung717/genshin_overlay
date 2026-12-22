@@ -124,16 +124,20 @@ final class WindowStreamHost {
     private var windowID: CGWindowID = 0
     private var geometry = CGRect.zero
     private var lastSequence: UInt64 = 0
+    private var minimumFrameIntervalMs: Double = 50
     func stop() async {
         if let stream { try? await stream.stopCapture() }
         stream=nil; output=nil; windowID=0;lastSequence=0
     }
-    func grab(_ id: CGWindowID, requested: CGRect?) async throws -> ([String:Any],Data) {
+    func grab(_ id: CGWindowID, requested: CGRect?, minFrameIntervalMs: Double? = nil) async throws -> ([String:Any],Data) {
         guard CGPreflightScreenCaptureAccess() else {
             throw NSError(domain:"GenshinOverlayCapture",code:1,userInfo:[NSLocalizedDescriptionKey:"screen_recording_permission_required"])
         }
         let resized = requested.map { $0.size != geometry.size } ?? false
-        if stream == nil || id != windowID || resized {
+        // 고정 60fps가 아니라 엔진의 여러 인식 경로 중 가장 빠른 캡처 주기를 따른다.
+        let requestedInterval = minFrameIntervalMs.flatMap { $0.isFinite && $0 > 0 ? max(1.0, $0) : nil } ?? minimumFrameIntervalMs
+        let intervalChanged = abs(requestedInterval - minimumFrameIntervalMs) > 0.05
+        if stream == nil || id != windowID || resized || intervalChanged {
             await stop()
             let content = try await SCShareableContent.excludingDesktopWindows(false,onScreenWindowsOnly:true)
             guard let window=content.windows.first(where:{$0.windowID==id}) else {
@@ -146,7 +150,8 @@ final class WindowStreamHost {
             config.width=max(1,Int((window.frame.width*scale*reduction).rounded()))
             config.height=max(1,Int((window.frame.height*scale*reduction).rounded()))
             guard config.width*config.height<=32_000_000 else { throw NSError(domain:"GenshinOverlayCapture",code:3,userInfo:[NSLocalizedDescriptionKey:"capture_size_invalid"]) }
-            config.minimumFrameInterval=CMTime(value:1,timescale:30)
+            minimumFrameIntervalMs=requestedInterval
+            config.minimumFrameInterval=CMTime(seconds:requestedInterval/1000.0,preferredTimescale:600_000)
             config.queueDepth=3
             config.pixelFormat=kCVPixelFormatType_32BGRA
             config.showsCursor=false;config.ignoreShadowsSingleWindow=true
@@ -375,7 +380,9 @@ struct CaptureHost {
                     } else {
                         var rect: CGRect?=nil
                         if let r=request["frame"] as? [String:Double],let x=r["x"],let y=r["y"],let w=r["width"],let h=r["height"],w>0,h>0 {rect=CGRect(x:x,y:y,width:w,height:h)}
-                        (header,pixels)=try await (streamHost as! WindowStreamHost).grab(CGWindowID(value.uint32Value),requested:rect)
+                        var intervalMs: Double?=nil
+                        if let ms=(request["min_frame_interval_ms"] as? NSNumber)?.doubleValue, ms.isFinite, ms>0 { intervalMs=ms }
+                        (header,pixels)=try await (streamHost as! WindowStreamHost).grab(CGWindowID(value.uint32Value),requested:rect,minFrameIntervalMs:intervalMs)
                     }
                     try writeReply(header, pixels)
                 } else {

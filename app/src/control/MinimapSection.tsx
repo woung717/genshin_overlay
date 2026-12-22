@@ -1,36 +1,30 @@
 import React from 'react';
 import HelpTip from './HelpTip';
 import { colors } from './model/theme';
-import { minimapAutoStatus, minimapCacheStatus, minimapTrackingStatus } from './model/controlLabels';
+import { minimapTrackingStatus } from './model/controlLabels';
 import type { MinimapState } from '../store';
 import { useMinimapSection } from './hooks/useMinimapSection';
+import { MINIMAP_FPS_MAX, MINIMAP_FPS_MIN, MINIMAP_FPS_STEP } from '../../electron/map/minimap/fps';
 
-function MinimapStatusSummary({ minimap, placeCache, failed }: { minimap: MinimapState; placeCache: boolean; failed: boolean }): React.ReactElement {
-  const calibration = minimap.calibration;
-  const autoStatus = minimapAutoStatus(calibration, minimap.auto);
+function MinimapStatusSummary({ minimap, failed }: { minimap: MinimapState; failed: boolean }): React.ReactElement {
   const status = minimapTrackingStatus(minimap);
-  const stats = minimap.place_cache;
-  const cacheStatus = minimapCacheStatus(placeCache, stats);
-  const risk = failed || calibration?.state === 'failed';
+  const risk = failed || minimap.calibration?.state === 'failed';
   return (
     <div className="status-strip" style={{ color: risk ? colors.danger : undefined }}>
       <span className="status-item">
         <i className={`status-dot${risk ? ' is-danger' : ''}`} aria-hidden="true" />
         {status}{minimap.anchor_floor ? ` · ${minimap.anchor_floor}` : ''}
       </span>
-      <span>{autoStatus}</span>
-      <span>{cacheStatus}</span>
-      <span>보이는 마커 {minimap.visible_markers ?? 0}개</span>
     </div>
   );
 }
 
-export default function MinimapSection(): React.ReactElement {
-  const { minimap, mapOpen, ui, toggle, changeScale, anchorNow, clearPlaceCache } = useMinimapSection();
-  const { scale, auto, placeCache, message, failed } = ui;
+export default function MinimapSection({ highlighted = false }: { highlighted?: boolean } = {}): React.ReactElement {
+  const { minimap, mapOpen, ui, toggle, changeScale, changeFps, anchorNow, clearPlaceCache } = useMinimapSection();
+  const { scale, fps, placeCache, message, failed } = ui;
   const stats = minimap.place_cache;
   return (
-    <section className="card">
+    <section className={`card${highlighted ? ' is-highlighted' : ''}`}>
       <div className="card-head">
         <div className="card-heading">
           <h2 className="card-title">미니맵 마커<HelpTip text="큰 지도를 열지 않아도 미니맵 위에 마커를 보여줘요." /></h2>
@@ -38,28 +32,38 @@ export default function MinimapSection(): React.ReactElement {
       </div>
 
       <div className="option-group">
-        <label className="check">
-          <input type="checkbox" checked={auto} onChange={(e) => toggle('auto', e.target.checked)} />
-          자동으로 크기 맞추기 (권장)
-        </label>
         <div className="option-row">
           <label className="check" style={{ flex: '1 1 200px' }}>
             <input type="checkbox" checked={placeCache} onChange={(e) => toggle('placeCache', e.target.checked)} />
-            위치를 잃으면, 기억해 둔 장소에서 자동으로 다시 찾기
+            미니맵 마커 캐싱
           </label>
           <button
             type="button"
             onClick={() => void clearPlaceCache()}
             className="btn btn-danger btn-sm"
           >
-            저장된 장소 지우기{stats ? ` (${stats.entries}곳)` : ''}
+            캐시 초기화{stats ? ` (${stats.entries}곳)` : ''}
           </button>
         </div>
       </div>
 
-      <MinimapStatusSummary minimap={minimap} placeCache={placeCache} failed={failed} />
+      <MinimapStatusSummary minimap={minimap} failed={failed} />
 
       <div className="option-group" style={{ marginTop: 14 }}>
+        <div className="slider-block">
+          <div className="slider-head">
+            <span>미니맵 추적 속도</span>
+            <span className="value-badge">{fps} FPS</span>
+          </div>
+          <input
+            aria-label="미니맵 추적 속도 슬라이더"
+            type="range" min={MINIMAP_FPS_MIN} max={MINIMAP_FPS_MAX} step={MINIMAP_FPS_STEP}
+            className="range"
+            value={fps}
+            onChange={(e) => changeFps(Number(e.target.value))}
+          />
+          <span className="micro">높을수록 이동을 촘촘하게 따라가며, CPU를 더 사용해요.</span>
+        </div>
         <div className="slider-block">
           <div className="slider-head">
             <span>미니맵 크기 맞춤</span>

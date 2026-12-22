@@ -1,11 +1,11 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ko } from '../i18n.ko';
 import HelpTip from './HelpTip';
 import {
-  CHORD_ALT, CHORD_CTRL, CHORD_META, CHORD_SHIFT, clickChordLabel, shortcutDisplayLabel,
+  CHORD_ALT, CHORD_CTRL, CHORD_META, CHORD_SHIFT, shortcutDisplayLabel,
 } from '../../electron/input/click-chord';
+import { acceleratorFromKeyInput, shortcutModifierLabel } from './model/shortcutCapture';
 import type { InputStatus } from './model/shortcutsInputParsing';
-import type { SavedShortcuts } from './model/shortcutsSectionState';
 import { useShortcutsSection } from './hooks/useShortcutsSection';
 
 const MODIFIER_CHOICES = [
@@ -14,28 +14,6 @@ const MODIFIER_CHOICES = [
   { bit: CHORD_ALT, label: 'Alt' },
   { bit: CHORD_META, label: 'Meta' },
 ] as const;
-
-function ShortcutDiagnostics({ inputStatus }: { inputStatus: InputStatus }): React.ReactElement {
-  const protection = inputStatus.protection;
-  const elevation = inputStatus.elevation;
-  const helperLabel = inputStatus.healthy ? '정상' : '아직 준비 중';
-  const receivingLabel = inputStatus.receiving ? '마커 위에서만 켜짐' : '게임으로 통과 중';
-  const protectionLabel = protection?.ok ? (protection.error ? '일부만 실패 (클릭은 계속 돼요)' : '정상') : '실패';
-  const modeLabel = inputStatus.mode === 'minimap' ? ko.settings.inputModeMinimap : ko.settings.inputModeMap;
-  return (
-    <>
-      <details className="details">
-        <summary>클릭이 안 될 때 확인하는 자세한 상태</summary>
-        <div className="details-body">
-          {ko.settings.inputDiagnostics}: {ko.settings.inputChord}={inputStatus.clickChord ?? '-'} · {ko.settings.inputState}={inputStatus.state ?? 0} · {ko.settings.inputMode}={modeLabel} · {ko.settings.inputHelper}={helperLabel} · {ko.settings.inputReceiving}={receivingLabel} · {ko.settings.inputProtection}={protectionLabel}
-        </div>
-      </details>
-      {elevation?.game === true && elevation?.self === false && (
-        <div className="notice notice-warn" style={{ marginTop: 8 }}>{ko.settings.elevationWarning}</div>
-      )}
-    </>
-  );
-}
 
 function modifierChoiceLabel(bit: number, label: string, mac: boolean): string {
   if (bit !== CHORD_META) return label;
@@ -61,57 +39,131 @@ function ClickModeControl({ inputStatus, onToggleClickMode }: {
     <div className="row-between clickmode-row">
       <div className="row">
         <span className="field-label">{ko.settings.clickMode}</span>
-        <span className={`pill ${enabled ? 'pill-ok' : 'pill-muted'}`}>{enabled ? '켜짐' : '꺼짐'}</span>
         <HelpTip text={ko.settings.clickModeNote} />
       </div>
-      <button type="button" onClick={() => void onToggleClickMode()} className={`btn btn-sm ${enabled ? 'btn-primary' : 'btn-secondary'}`}>
-        {enabled ? '끄기' : '켜기'}
+      <button
+        type="button"
+        role="switch"
+        aria-checked={enabled}
+        aria-label={ko.settings.clickMode}
+        className="switch"
+        onClick={() => void onToggleClickMode()}
+      >
+        <span className="switch-track"><span className="switch-thumb" /></span>
       </button>
     </div>
   );
 }
 
-function ShortcutStatusFooter({ message, failed, saved, inputStatus, platform }: {
+function ShortcutStatusFooter({ message, failed, inputStatus }: {
   message: string;
   failed: boolean;
-  saved: SavedShortcuts | null;
   inputStatus: InputStatus | null;
-  platform: NodeJS.Platform;
 }): React.ReactElement {
   const protectionError = protectionErrorOf(inputStatus);
-  const hasStatus = Boolean(message || failed || saved || inputStatus || protectionError);
+  const elevationWarning = inputStatus?.elevation?.game === true && inputStatus?.elevation?.self === false;
+  const hasStatus = Boolean(message || failed || elevationWarning || protectionError);
   if (!hasStatus) return <></>;
   return (
     <div className="shortcut-status">
       {message && <span className={`status-line${failed ? ' status-error' : ' status-ok'}`} style={{ marginTop: 0 }}>{message}</span>}
-      {saved && <span className="micro">지금 적용된 키: {shortcutDisplayLabel(saved.toggle, platform)} / {shortcutDisplayLabel(saved.quit, platform)} / 마커 클릭 {saved.clickChord}</span>}
-      {inputStatus && <ShortcutDiagnostics inputStatus={inputStatus} />}
+      {elevationWarning && (
+        <div className="notice notice-warn" style={{ marginTop: 8 }}>{ko.settings.elevationWarning}</div>
+      )}
       {protectionError && <span className="status-line status-error" style={{ marginTop: 0 }}>{protectionError}</span>}
     </div>
   );
 }
 
 export default function ShortcutsSection(): React.ReactElement {
-  const { ui, mac, platform, setToggle, setQuit, toggleBit, apply, toggleClickMode } = useShortcutsSection();
-  const { saved, toggle, quit, mask, message, failed, inputStatus } = ui;
+  const { ui, mac, platform, toggleBit, apply, toggleClickMode, setCaptureMode } = useShortcutsSection();
+  const { toggle, quit, mask, message, failed, inputStatus } = ui;
+  const [shortcutModal, setShortcutModal] = useState<{ target: 'toggle' | 'quit'; captured: string; live: string; error: string } | null>(null);
+  const shortcutModalRef = useRef(shortcutModal);
+  shortcutModalRef.current = shortcutModal;
+  const captureInputRef = useRef<HTMLInputElement | null>(null);
+
+  const openShortcutModal = (target: 'toggle' | 'quit'): void => {
+    setShortcutModal({ target, captured: '', live: '', error: '' });
+    void setCaptureMode(true);
+  };
+
+  const closeShortcutModal = (): void => {
+    setShortcutModal(null);
+    void setCaptureMode(false);
+  };
+
+  const saveShortcutModal = async (): Promise<void> => {
+    const modal = shortcutModalRef.current;
+    if (!modal?.captured) return;
+    const ok = modal.target === 'toggle'
+      ? await apply(modal.captured, quit, mask)
+      : await apply(toggle, modal.captured, mask);
+    if (ok) setShortcutModal(null);
+    else void setCaptureMode(true);
+  };
+
+  const modalOpen = shortcutModal !== null;
+  useEffect(() => {
+    if (!modalOpen) return;
+    captureInputRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const modal = shortcutModalRef.current;
+      if (!modal) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeShortcutModal();
+        return;
+      }
+      if (event.key === 'Enter' && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+        event.preventDefault();
+        if (modal.captured) void saveShortcutModal();
+        return;
+      }
+      event.preventDefault();
+      if (event.repeat) return;
+      const result = acceleratorFromKeyInput({
+        key: event.key,
+        code: event.code,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        shiftKey: event.shiftKey,
+        metaKey: event.metaKey,
+      }, platform);
+      if (!result.ok) {
+        const modifiers = shortcutModifierLabel(event, platform);
+        if (result.reason === null) {
+          setShortcutModal((current) => current ? { ...current, live: modifiers, error: '' } : current);
+          return;
+        }
+        const keyPreview = event.key.length === 1 ? event.key.toUpperCase() : event.key;
+        setShortcutModal((current) => current ? {
+          ...current,
+          live: modifiers ? `${modifiers}+${keyPreview}` : keyPreview,
+          error: result.reason ?? '',
+        } : current);
+        return;
+      }
+      setShortcutModal((current) => current ? { ...current, captured: result.accelerator, live: result.accelerator, error: '' } : current);
+    };
+    const onKeyUp = (event: KeyboardEvent): void => {
+      event.preventDefault();
+      const live = shortcutModifierLabel(event, platform);
+      setShortcutModal((current) => current ? { ...current, live } : current);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+    };
+  }, [modalOpen, platform]);
+
+  useEffect(() => () => { void setCaptureMode(false); }, []);
 
   return (
     <div className="card shortcuts-card">
-            <h3 className="card-title" style={{ marginBottom: 12 }}>키 설정<HelpTip text="마커 클릭 키와 전역 단축키를 정해요." /></h3>
       <div className="stack-md">
-        <div className="form-grid">
-          <label className="field-row">
-            <span>{ko.settings.shortcutToggle}</span>
-            <input className="input shortcut-input" value={shortcutDisplayLabel(toggle, platform)} onChange={(e) => setToggle(e.target.value)} placeholder={shortcutDisplayLabel('CommandOrControl+Alt+O', platform)} />
-          </label>
-          <label className="field-row">
-            <span>{ko.settings.shortcutQuit}</span>
-            <input className="input shortcut-input" value={shortcutDisplayLabel(quit, platform)} onChange={(e) => setQuit(e.target.value)} placeholder={shortcutDisplayLabel('CommandOrControl+Alt+Shift+O', platform)} />
-          </label>
-        </div>
-
-        <div className="divider" style={{ margin: '2px 0' }} />
-
         <div className="stack-sm">
           <div className="row">
             <span className="field-label">{ko.settings.clickChord}</span>
@@ -125,22 +177,83 @@ export default function ShortcutsSection(): React.ReactElement {
                   <input
                     type="checkbox"
                     checked={checked}
-                    onChange={(e) => toggleBit(choice.bit, e.target.checked)}
+                    onChange={(e) => {
+                      const nextMask = e.target.checked ? mask | choice.bit : mask & ~choice.bit;
+                      toggleBit(choice.bit, e.target.checked);
+                      void apply(toggle, quit, nextMask);
+                    }}
                   />
                   {modifierChoiceLabel(choice.bit, choice.label, mac)}
                 </label>
               );
             })}
-            <span className="chord-preview">선택: <b>{clickChordLabel(mask, platform)}</b></span>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => void apply(toggle, quit, mask)}>{ko.settings.shortcutApply}</button>
+          </div>
+        </div>
+
+        <div className="divider" style={{ margin: '2px 0' }} />
+
+        <div className="form-grid">
+          <div className="field-row">
+            <span>{ko.settings.shortcutToggle}</span>
+            <input
+              className="input shortcut-input"
+              readOnly
+              aria-label={ko.settings.shortcutToggle}
+              value={shortcutDisplayLabel(toggle, platform)}
+              placeholder={shortcutDisplayLabel('CommandOrControl+Alt+O', platform)}
+              onClick={() => openShortcutModal('toggle')}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openShortcutModal('toggle'); } }}
+            />
+          </div>
+          <div className="field-row">
+            <span>{ko.settings.shortcutQuit}</span>
+            <input
+              className="input shortcut-input"
+              readOnly
+              aria-label={ko.settings.shortcutQuit}
+              value={shortcutDisplayLabel(quit, platform)}
+              placeholder={shortcutDisplayLabel('CommandOrControl+Alt+Shift+O', platform)}
+              onClick={() => openShortcutModal('quit')}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openShortcutModal('quit'); } }}
+            />
           </div>
         </div>
 
         <div className="divider" style={{ margin: '2px 0' }} />
 
         <ClickModeControl inputStatus={inputStatus} onToggleClickMode={toggleClickMode} />
-        <ShortcutStatusFooter message={message} failed={failed} saved={saved} inputStatus={inputStatus} platform={platform} />
+        <ShortcutStatusFooter message={message} failed={failed} inputStatus={inputStatus} />
       </div>
+
+      {shortcutModal && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) closeShortcutModal(); }}
+        >
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="shortcut-modal-title">
+            <h3 id="shortcut-modal-title" className="modal-title">
+              {shortcutModal.target === 'toggle' ? ko.settings.shortcutToggle : ko.settings.shortcutQuit}
+            </h3>
+            <p className="micro" style={{ margin: '0 0 10px' }}>
+              설정할 단축키를 누르세요. 현재: {shortcutDisplayLabel(shortcutModal.target === 'toggle' ? toggle : quit, platform) || '-'}
+            </p>
+            <input
+              ref={captureInputRef}
+              className="input shortcut-capture-input"
+              aria-label="단축키 입력"
+              readOnly
+              value={shortcutDisplayLabel(shortcutModal.live || shortcutModal.captured, platform)}
+              placeholder="단축키를 누르세요"
+            />
+            {shortcutModal.error && <span role="alert" className="status-line status-error" style={{ marginTop: 8 }}>{shortcutModal.error}</span>}
+            {failed && message && <span role="alert" className="status-line status-error" style={{ marginTop: 8 }}>{message}</span>}
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={closeShortcutModal}>취소</button>
+              <button type="button" className="btn btn-primary btn-sm" disabled={!shortcutModal.captured} onClick={() => void saveShortcutModal()}>저장</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

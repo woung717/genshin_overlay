@@ -10,8 +10,6 @@ export type HoyolabManagerReadyResult = { ok: boolean; error?: string };
 
 export type HoyolabAccountRefreshResult = { ok: boolean; account?: string; name?: string | null; error?: string; retcode?: number };
 
-export type HoyolabInteractionResult = { ok: boolean; interaction: boolean; error?: string };
-
 export type HoyolabAreaResult = { ok: boolean; changed?: boolean; paused?: boolean; reason?: string; area?: { id?: unknown; name?: unknown; map_id?: unknown } };
 
 export type HoyolabCenterResult = { ok: boolean; via?: 'map' | 'router'; paused?: boolean; reason?: string };
@@ -54,6 +52,8 @@ export interface MinimapSettingsState {
   auto: boolean;
   dynamicScale: boolean;
   placeCache: boolean;
+  /** 미니맵 이동 추적 캡처 fps. 20~60 범위. */
+  fps: number;
   scaleByMap: Record<string, number>;
 }
 

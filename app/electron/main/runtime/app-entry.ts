@@ -10,6 +10,7 @@ import { shouldRaiseSettingsOnActivation } from '../../capture/overlay-window';
 import { ensureCalibrationStamps } from './calibration/calibration-apply';
 import { clearHoyolabMapAccountState } from '../hoyolab/hoyolab-manager-state';
 import { loadAssetsIntoDb } from '../../data/assets-load';
+import { broadcastFiltersState } from './profiles-progress';
 import { startInputPolicy } from '../input/input-start';
 import { broadcastHoyolabMapState } from '../hoyolab/window/hoyolab-map-state';
 import { createOverlay } from '../overlay/overlay-create';
@@ -26,6 +27,7 @@ import { startSelftest } from '../selftest/hoyolab-selftest';
 import { startInputSelftest } from '../selftest/start-input-selftest';
 import { allocateEnginePort, launchEngineProcess } from './engine/engine-process';
 import { isBooleanSetting } from '../../data/persist/persist-base';
+import { applyDockIcon } from './app-icon';
 import { logFailure } from '../../support/errorhandler';
 import { S } from '../../main-state';
 
@@ -85,6 +87,11 @@ async function initializeRuntimeServices(): Promise<void> {
   createMainWindow();
   createTray();
   await loadAssetsIntoDb();
+  if (S.persist.ensureInitialLabelFilters()) {
+    S.hoyolabFilterSyncState.resetValues(S.persist.getLabelFilters());
+    broadcastFiltersState();
+    log(S.db, 'info', 'filters', '초기 마커 표시 필터 적용');
+  }
   ensureCalibrationStamps();
   startInputPolicy();
   registerShortcuts();
@@ -139,7 +146,10 @@ function onAppActivate(): void {
 }
 
 function registerAppLifecycleEvents(): void {
-  if (process.platform === 'darwin') app.dock?.hide();
+  if (process.platform === 'darwin') {
+    app.dock?.hide();
+    applyDockIcon();
+  }
   app.on('second-instance', onAppSecondInstance);
   app.on('activate', onAppActivate);
 }

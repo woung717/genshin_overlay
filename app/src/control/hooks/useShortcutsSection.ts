@@ -63,10 +63,10 @@ async function applyShortcutSettings(
   quit: string,
   mask: number,
   dispatch: Dispatch<ShortcutsAction>,
-): Promise<void> {
+): Promise<boolean> {
   const chord = clickChordLabel(mask, platform);
   const parsed = parseClickChord(chord);
-  if (!parsed.ok) { dispatch({ type: 'failed', message: parsed.reason }); return; }
+  if (!parsed.ok) { dispatch({ type: 'failed', message: parsed.reason }); return false; }
   try {
     const res = await bridge.invoke<{ ok?: boolean; shortcuts?: { toggle: string; quit: string }; clickChord?: string; error?: string; reason?: string }>(
       'shortcuts:set',
@@ -76,9 +76,9 @@ async function applyShortcutSettings(
     if (failure) {
       // 원자적 교체 실패: 이전 키/조합키가 유지된다. 실패 사유를 표시한다.
       dispatch({ type: 'failed', message: failure });
-      return;
+      return false;
     }
-    if (!res) return;
+    if (!res) return false;
     // 성공 리턴값이 곧 권위값 — 등록에 성공해 확정된 키만 표시(가짜 active 기록 금지).
     const appliedChord = res.clickChord ?? chord;
     const applied = parseClickChord(appliedChord);
@@ -88,8 +88,10 @@ async function applyShortcutSettings(
       saved: res.shortcuts ? { ...res.shortcuts, clickChord: appliedChord } : undefined,
       mask: applied.ok ? applied.mask : undefined,
     });
+    return true;
   } catch (error) {
     dispatch({ type: 'failed', message: '단축키 적용 실패: ' + String(error) });
+    return false;
   }
 }
 
@@ -99,10 +101,16 @@ async function toggleShortcutClickMode(dispatch: Dispatch<ShortcutsAction>): Pro
     const failure = responseFailure(res, '클릭 모드 전환 실패', true);
     if (failure) { dispatch({ type: 'failed', message: failure }); return; }
     if (!res) return;
-    dispatch({ type: 'success', message: res.clickMode ? ko.settings.clickModeOn : ko.settings.clickModeOff });
+    dispatch({ type: 'success', message: '' });
   } catch (error) {
     dispatch({ type: 'failed', message: '클릭 모드 전환 실패: ' + String(error) });
   }
+}
+
+async function setShortcutCaptureMode(active: boolean): Promise<void> {
+  try {
+    await bridge.invoke('shortcuts:capture_mode', { active });
+  } catch { /* 캡처 모드 전환 실패는 단축키 입력 자체를 막지 않는다. */ }
 }
 
 export interface ShortcutsSectionApi {
@@ -112,8 +120,9 @@ export interface ShortcutsSectionApi {
   setToggle: (value: string) => void;
   setQuit: (value: string) => void;
   toggleBit: (bit: number, on: boolean) => void;
-  apply: (toggle: string, quit: string, mask: number) => Promise<void>;
+  apply: (toggle: string, quit: string, mask: number) => Promise<boolean>;
   toggleClickMode: () => Promise<void>;
+  setCaptureMode: (active: boolean) => Promise<void>;
 }
 
 export function useShortcutsSection(): ShortcutsSectionApi {
@@ -138,5 +147,6 @@ export function useShortcutsSection(): ShortcutsSectionApi {
     toggleBit: (bit, on) => dispatch({ type: 'toggleBit', bit, on }),
     apply: (toggle, quit, mask) => applyShortcutSettings(platform, toggle, quit, mask, dispatch),
     toggleClickMode: () => toggleShortcutClickMode(dispatch),
+    setCaptureMode: (active) => setShortcutCaptureMode(active),
   };
 }

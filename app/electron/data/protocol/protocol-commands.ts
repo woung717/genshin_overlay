@@ -13,6 +13,8 @@ export interface ConfigureCommand {
     atlas_path: string;
     capture_source: 'window' | 'fixture';
     fps: number;
+    /** 미니맵 이동 추적 캡처 fps. 엔진에서 30~60 범위로 제한한다. */
+    minimap_fps?: number;
     settle_ms?:number;
     fixture_dir?: string;
     fixture_manifest?: string;
@@ -68,11 +70,13 @@ export interface SetMapIconsCommand { v: typeof PROTOCOL_VERSION; type: 'app.set
 export interface SetLayerCommand { v: typeof PROTOCOL_VERSION; type: 'app.set_layer'; mode: 'auto' | 'surface' | 'floor'; map_id?: number | null; floor_id?: number | null }
 export interface MinimapPlaceClearCommand { v: typeof PROTOCOL_VERSION; type: 'app.minimap_place_clear' }
 export interface MinimapSelfCheckCommand { v: typeof PROTOCOL_VERSION; type: 'app.minimap_self_check'; enabled: boolean; interval_s?: number }
+export interface SetMinimapFpsCommand { v: typeof PROTOCOL_VERSION; type: 'app.set_minimap_fps'; fps: number }
 
 export type EngineCommand =
   | {v:typeof PROTOCOL_VERSION;type:'app.invalidate_view'}
   | MinimapPlaceClearCommand
   | MinimapSelfCheckCommand
+  | SetMinimapFpsCommand
   | StartCaptureCommand
   | StopCaptureCommand
   | SetMasksCommand
@@ -157,6 +161,7 @@ function isConfigureCommand(x: Record<string, unknown>): boolean {
   if (typeof config.template_dir !== 'string' || typeof config.atlas_path !== 'string') return false;
   if (!isConfigureIndexPaths(config.index_paths) || !isCaptureSource(config.capture_source)) return false;
   if (!isFiniteNumber(config.fps) || Number(config.fps) <= 0) return false;
+  if (config.minimap_fps !== undefined && (!isFiniteNumber(config.minimap_fps) || Number(config.minimap_fps) <= 0)) return false;
   if (!isConfigureTracker(config.tracker)) return false;
   if (config.settle_ms !== undefined && (!isFiniteNumber(config.settle_ms) || Number(config.settle_ms) < 0)) return false;
   return areOptionalConfigureFieldsValid(config);
@@ -176,6 +181,7 @@ const APP_COMMAND_VALIDATORS: Record<string, (x: Record<string, unknown>) => boo
   'app.set_layer': (x) => (x.mode === 'auto' || x.mode === 'surface' || x.mode === 'floor')
     && isOptionalNullablePositiveInt(x.map_id) && isOptionalNullablePositiveInt(x.floor_id),
   'app.minimap_self_check': isMinimapSelfCheckCommand,
+  'app.set_minimap_fps': (x) => isFiniteNumber(x.fps) && Number(x.fps) > 0,
   'app.minimap_anchor': isMinimapAnchorCommand,
   'app.configure': isConfigureCommand,
 };

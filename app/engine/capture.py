@@ -315,6 +315,14 @@ class MacWindowProvider:
         self.q = Quartz
         self.workspace = NSWorkspace.sharedWorkspace()
         self.screenkit = None
+        self.capture_interval_ms = None
+
+    def set_capture_interval_ms(self, interval_ms):
+        try:
+            value = float(interval_ms)
+        except (TypeError, ValueError):
+            value = None
+        self.capture_interval_ms = value if value is not None and math.isfinite(value) and value > 0 else None
 
     @staticmethod
     def _candidate_layer(layer: int, owner: str) -> bool:
@@ -381,7 +389,11 @@ class MacWindowProvider:
             from screenkit import ScreenKitClient
             if self.screenkit is None:
                 self.screenkit = ScreenKitClient()
-            pixels, frame = self.screenkit.grab(state.window_id, {'x':state.rect.x,'y':state.rect.y,'width':state.rect.w,'height':state.rect.h})
+            pixels, frame = self.screenkit.grab(
+                state.window_id,
+                {'x': state.rect.x, 'y': state.rect.y, 'width': state.rect.w, 'height': state.rect.h},
+                min_frame_interval_ms=self.capture_interval_ms,
+            )
             # The helper may have observed a move/resize after the metadata
             # sample. Crop in the same global coordinate space or reject it.
             r = state.rect
@@ -937,6 +949,19 @@ class WindowCapture:
         self._isolated_failures = 0
         self._isolated_retry_at = 0.0
         self.insets = [0, 0, 0, 0]  # left, top, right, bottom in provider units
+        self.capture_interval_ms: float | None = None
+
+    def set_capture_interval_ms(self, interval_ms):
+        """가장 빠른 인식 경로의 캡처 주기를 provider에 전달한다."""
+        try:
+            value = float(interval_ms)
+        except (TypeError, ValueError):
+            value = None
+        self.capture_interval_ms = value if value is not None and math.isfinite(value) and value > 0 else None
+        if self._provider is not None:
+            setter = getattr(self._provider, "set_capture_interval_ms", None)
+            if callable(setter):
+                setter(self.capture_interval_ms)
 
     @property
     def provider(self):
@@ -945,6 +970,9 @@ class WindowCapture:
             if kind == "Darwin": self._provider = MacWindowProvider()
             elif kind == "Windows": self._provider = WindowsWindowProvider()
             else: raise RuntimeError(f"지원하지 않는 캡처 OS: {kind}")
+            setter = getattr(self._provider, "set_capture_interval_ms", None)
+            if callable(setter) and self.capture_interval_ms is not None:
+                setter(self.capture_interval_ms)
         return self._provider
 
     def list_windows(self):

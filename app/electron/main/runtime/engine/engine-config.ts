@@ -18,6 +18,8 @@ export function currentEngineConfig(): ConfigureCommand['config'] {
     capture_source: S.currentSource,
     // fixture(셀프테스트 합성 프레임 재생)는 기존 30fps 케이던스를 유지하고 실사용 window만 10fps.
     fps: S.currentSource === 'fixture' ? 30 : 10,
+    // 미니맵 이동 추적 캡처 fps. 기본 20, 설정에서 최대 60까지 조절한다.
+    minimap_fps: minimapSettings().fps,
     settle_ms:20,
     fixture_dir: path.join(S.APP_ROOT, 'fixtures'),
     fixture_manifest: path.join(S.APP_ROOT, 'fixtures', process.argv.some(a => ['--selftest-input','--selftest-profiles','--selftest-profiles-restore'].includes(a)) ? 'input-manifest.json' : 'manifest.json'),

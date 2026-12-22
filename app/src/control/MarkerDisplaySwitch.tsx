@@ -4,6 +4,7 @@ import { bridge } from '../bridge';
 import { useApp } from '../store';
 import HelpTip from './HelpTip';
 import { invokeFailureMessage } from './model/controlActions';
+import { activeMarkerDisplayMode } from './model/controlLabels';
 
 type DisplayMode = 'minimap' | 'hoyolab';
 
@@ -13,7 +14,7 @@ export default function MarkerDisplaySwitch(): React.ReactElement {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // HoYoLAB 지도 창이 켜져 있으면 미니맵 마커보다 우선 표시된다.
-  const active: DisplayMode | null = hoyolabEnabled ? 'hoyolab' : minimapEnabled ? 'minimap' : null;
+  const active: DisplayMode | null = activeMarkerDisplayMode(minimapEnabled, hoyolabEnabled);
 
   const select = async (mode: DisplayMode): Promise<void> => {
     if (busy || active === mode) return;
@@ -69,7 +70,7 @@ export default function MarkerDisplaySwitch(): React.ReactElement {
   return (
     <div className="display-mode-bar">
       <div className="row">
-        <span className="field-label">마커 표시</span>
+        <span className="field-label">게임화면 마커 표시</span>
         <HelpTip text="미니맵 위에 마커를 보거나, 게임 옆에 HoYoLAB 지도 창을 띄워요." />
       </div>
       <div className="mode-switch" role="radiogroup" aria-label="마커 표시 방식">

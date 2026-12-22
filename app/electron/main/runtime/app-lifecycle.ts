@@ -1,7 +1,8 @@
 // 앱 종료 정리와 리소스 해제.
 import { app, globalShortcut } from 'electron';
 import { stopEngine } from '../../support/engine-launcher';
-import { clearHoyolabInteractionTimer, stopHoyolabMapTracking } from '../hoyolab/window/hoyolab-map-tracking';
+import { stopHoyolabMapTracking } from '../hoyolab/window/hoyolab-map-tracking';
+import { stopHoyolabAccountPolling } from '../hoyolab/hoyolab-manager-state';
 import { S } from '../../main-state';
 
 export function exitApp(code: number): void { cleanup(); app.exit(code); }
@@ -15,7 +16,7 @@ function clearAppTimers(): void {
     if (timer) clearTimeout(timer);
   }
   if (S.hoyolabMapBoundsTimer) clearTimeout(S.hoyolabMapBoundsTimer);
-  clearHoyolabInteractionTimer();
+  stopHoyolabAccountPolling();
 }
 
 function rejectManagerWaiters(): void {

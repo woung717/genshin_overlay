@@ -48,7 +48,6 @@ export function sanitizeHoyolabMap(v: unknown): HoyolabMapState {
     session_source: managerSourceOf(m.session_source),
     page_ready: m.page_ready === true,
     tracking: m.tracking === true,
-    interaction: m.interaction === true,
     map_id: safePositiveIntOrNull(m.map_id),
     area_id: safeNonNegativeIntOrNull(m.area_id),
     area_name: nonEmptyStringOrNull(m.area_name),

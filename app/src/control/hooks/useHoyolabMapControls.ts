@@ -8,7 +8,7 @@ import {
 } from '../../../electron/hoyolab/map/window';
 import { useSectionStatus, type SectionStatusAction, type SectionStatusState } from './useSectionStatus';
 import {
-  requestHoyolabAccount, requestHoyolabFocus, requestHoyolabFollow, requestHoyolabInteraction,
+  requestHoyolabAccount, requestHoyolabFocus, requestHoyolabFollow,
   requestHoyolabOpenManager, requestHoyolabReload, requestHoyolabResetBounds, requestHoyolabToggle,
   type HoyolabActionResult,
 } from '../model/hoyolabMapActions';
@@ -103,7 +103,6 @@ export interface HoyolabMapControls {
   toggleFollow: (enabled: boolean) => Promise<void>;
   openManager: () => Promise<void>;
   toggle: (enabled: boolean) => Promise<void>;
-  interaction: () => Promise<void>;
   focusNow: () => Promise<void>;
   account: () => Promise<void>;
   resetBounds: () => Promise<void>;
@@ -135,7 +134,6 @@ export function useHoyolabMapControls(status: HoyolabMapState): HoyolabMapContro
     toggleFollow: (enabled) => runBusyAction(dispatch, () => requestHoyolabFollow(invokeBridge, enabled)),
     openManager: () => runBusyAction(dispatch, () => requestHoyolabOpenManager(invokeBridge)),
     toggle: (enabled) => runBusyAction(dispatch, () => requestHoyolabToggle(invokeBridge, enabled)),
-    interaction: () => runBusyAction(dispatch, () => requestHoyolabInteraction(invokeBridge, status.interaction)),
     focusNow: () => runBusyAction(dispatch, () => requestHoyolabFocus(invokeBridge)),
     account: () => runBusyAction(dispatch, () => requestHoyolabAccount(invokeBridge)),
     resetBounds: () => runBusyAction(dispatch, () => requestHoyolabResetBounds(invokeBridge)),

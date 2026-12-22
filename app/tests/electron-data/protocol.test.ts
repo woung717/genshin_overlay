@@ -157,6 +157,19 @@ describe('app command validation', () => {
       template_dir: 't', index_paths: { map: 'm' }, atlas_path: 'a', capture_source: 'window', fps: 10,
       tracker: { open_frames: 4, close_frames: 5, open_score: 0.8, close_score: 0.7, max_fps_when_idle: 4 },
     } })).toBe(true);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.configure', config: {
+      template_dir: 't', index_paths: { map: 'm' }, atlas_path: 'a', capture_source: 'window', fps: 10,
+      minimap_fps: 60,
+      tracker: { open_frames: 4, close_frames: 5, open_score: 0.8, close_score: 0.7, max_fps_when_idle: 4 },
+    } })).toBe(true);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.configure', config: {
+      template_dir: 't', index_paths: { map: 'm' }, atlas_path: 'a', capture_source: 'window', fps: 10,
+      minimap_fps: 0,
+      tracker: { open_frames: 4, close_frames: 5, open_score: 0.8, close_score: 0.7, max_fps_when_idle: 4 },
+    } })).toBe(false);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.set_minimap_fps', fps: 45 })).toBe(true);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.set_minimap_fps', fps: 0 })).toBe(false);
+    expect(isAppCommand({ v: PROTOCOL_VERSION, type: 'app.set_minimap_fps', fps: '45' })).toBe(false);
   });
 
   it('isEngineMessage validates the full message shape instead of only the type tag', () => {
@@ -184,6 +197,8 @@ describe('capture protocol additions', () => {
   it('rejects a fake location scope and malformed exclusion rectangles', () => {
     const loc={v:2,type:'engine.location',seq:1,affine:[1,0,0,0,1,0],zoom:1,inliers:12,score:.9,map_id:2,floor_id:null,seeded:false};
     expect(validateEngineMessage(loc).ok).toBe(true);
+    expect(validateEngineMessage({...loc,provisional:true}).ok).toBe(true);
+    expect(validateEngineMessage({...loc,provisional:'yes'}).ok).toBe(false);
     expect(validateEngineMessage({...loc,map_id:NaN}).ok).toBe(false);
     expect(validateEngineMessage({v:2,type:'engine.detection',seq:1,map_open:true,score:1,masked_regions:[[1,2,3,4]]}).ok).toBe(false);
   });

@@ -55,18 +55,24 @@ function nodeText(node: unknown): string {
   return nodeText((node as { props?: { children?: unknown } }).props?.children);
 }
 
-function findCheckbox(node: unknown): { props: { onChange?: (e: { target: { checked: boolean } }) => void } } | null {
+function findSwitch(node: unknown): {
+  props: {
+    'aria-checked'?: boolean;
+    disabled?: boolean;
+    onClick?: () => void;
+  };
+} | null {
   if (Array.isArray(node)) {
     for (const child of node) {
-      const found = findCheckbox(child);
+      const found = findSwitch(child);
       if (found) return found;
     }
     return null;
   }
   if (!node || typeof node !== 'object') return null;
-  const element = node as { type?: unknown; props?: { type?: unknown; children?: unknown; onChange?: (e: { target: { checked: boolean } }) => void } };
-  if (element.type === 'input' && element.props?.type === 'checkbox') return element;
-  return findCheckbox(element.props?.children);
+  const element = node as { type?: unknown; props?: { role?: unknown; children?: unknown; 'aria-checked'?: boolean; disabled?: boolean; onClick?: () => void } };
+  if (element.type === 'button' && element.props?.role === 'switch') return element;
+  return findSwitch(element.props?.children);
 }
 
 beforeEach(() => {
@@ -80,22 +86,22 @@ beforeEach(() => {
 });
 
 describe('MapCalibrationSection', () => {
-  it('reverts the optimistic checkbox only when the action invoke fails', async () => {
+  it('reverts the optimistic toggle only when the action invoke fails', async () => {
     const tree = MapCalibrationSection({ state: null, onRefresh: async () => undefined });
-    const checkbox = findCheckbox(tree);
+    const toggleSwitch = findSwitch(tree);
     h.invoke.mockResolvedValueOnce({ ok: false, error: 'denied' });
-    checkbox?.props.onChange?.({ target: { checked: true } });
+    toggleSwitch?.props.onClick?.();
     await flush();
     expect(h.invoke).toHaveBeenCalledWith('map_calibration:settings', { enabled: true });
     expect(h.slots[0]).toBe(false);
     expect(h.status).toMatchObject({ failed: true, message: 'denied' });
   });
 
-  it('keeps the committed checkbox when the action succeeds but post-action refresh fails', async () => {
+  it('keeps the committed toggle when the action succeeds but post-action refresh fails', async () => {
     const onRefresh = vi.fn(async () => { throw new Error('refresh down'); });
     const tree = MapCalibrationSection({ state: null, onRefresh });
-    const checkbox = findCheckbox(tree);
-    checkbox?.props.onChange?.({ target: { checked: true } });
+    const toggleSwitch = findSwitch(tree);
+    toggleSwitch?.props.onClick?.();
     await flush();
     expect(onRefresh).toHaveBeenCalledTimes(1);
     expect(h.slots[0]).toBe(true);
@@ -114,10 +120,14 @@ describe('MapCalibrationSection snapshot validation', () => {
       },
       onRefresh: async () => undefined,
     });
-    expect(findCheckbox(tree)?.props.disabled).toBe(true);
+    expect(findSwitch(tree)?.props.disabled).toBe(true);
     const rendered = nodeText(tree);
-    expect(rendered).toContain('저장된 맞춤 0개');
-    expect(rendered).toContain('아직 찾은 지도 아이콘이 없어요');
+    expect(rendered).toContain('캐시 초기화 (0개)');
+    expect(rendered).not.toContain('캐싱된 데이터');
+    expect(rendered).not.toContain('지도에서 배웠어요');
+    expect(rendered).not.toContain('아직 이 지도에 적용된 맞춤이 없어요');
+    expect(rendered).not.toContain('아직 찾은 지도 아이콘이 없어요');
+    expect(rendered).not.toContain('마지막으로 안 쓴 이유');
   });
 
   it('applies a valid calibration snapshot through the typed parser', () => {
@@ -135,7 +145,7 @@ describe('MapCalibrationSection snapshot validation', () => {
     for (const effect of effects) effect();
     h.cursor = 0;
     const tree = MapCalibrationSection({ state, onRefresh: async () => undefined });
-    expect(findCheckbox(tree)?.props.checked).toBe(true);
-    expect(nodeText(tree)).toContain('저장된 맞춤 4개');
+    expect(findSwitch(tree)?.props['aria-checked']).toBe(true);
+    expect(nodeText(tree)).toContain('캐시 초기화 (4개)');
   });
 });

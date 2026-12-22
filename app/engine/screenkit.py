@@ -45,7 +45,7 @@ class ScreenKitClient:
             result.extend(chunk)
         return bytes(result)
 
-    def grab(self, window_id, frame=None):
+    def grab(self, window_id, frame=None, *, min_frame_interval_ms=None):
         if os.environ.get('GENSHIN_OVERLAY_GUARD_NOCAPTURE') == '1':
             raise RuntimeError('fixture 가드: ScreenCaptureKit 금지')
         try:
@@ -53,7 +53,15 @@ class ScreenKitClient:
                 if not self.executable.exists():
                     raise RuntimeError('capture-macos helper missing; run npm run prestart (개발 환경)')
                 self.process=subprocess.Popen([str(self.executable)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=0)
-            self.process.stdin.write((json.dumps({'window_id':int(window_id),'mode':os.environ.get('GENSHIN_OVERLAY_CAPTURE_MODE','stream'),'frame':frame})+'\n').encode())
+            request={'window_id':int(window_id),'mode':os.environ.get('GENSHIN_OVERLAY_CAPTURE_MODE','stream'),'frame':frame}
+            if min_frame_interval_ms is not None:
+                try:
+                    interval=float(min_frame_interval_ms)
+                except (TypeError, ValueError):
+                    interval=0.0
+                if interval>0 and interval==interval and interval!=float('inf'):
+                    request['min_frame_interval_ms']=interval
+            self.process.stdin.write((json.dumps(request)+'\n').encode())
             self.process.stdin.flush()
             deadline=time.monotonic()+10
             n=struct.unpack('<I',self._read(4,deadline))[0]

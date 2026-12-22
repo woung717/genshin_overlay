@@ -176,6 +176,24 @@ describe('storeSync 배선', () => {
     off();
   });
 
+  it('provisional location은 마커와 확대 상태를 유지한 채 map.located만 false로 만든다', () => {
+    const off = wireStore(bridge);
+    push('engine:map', { open: true });
+    push('engine:location', { located: true, zoom: 3.0, floor: null, map_id: 2 });
+    push('markers:set', [{ map_id: 2, point_id: 1, label_id: 4, x: 5, y: 6, collected: false, favorite: false }]);
+    push('engine:location', { located: false, reason: '지도 이동·확대축소 중', provisional: true });
+    const state = useApp.getState();
+    expect(state.map.located).toBe(false);
+    expect(state.map.zoom).toBe(3.0);
+    expect(state.markers).toHaveLength(1);
+    expect(state.markers[0]).toMatchObject({ point_id: 1, x: 5, y: 6 });
+    push('engine:location', { located: true, zoom: 2.4, floor: null, map_id: 2 });
+    expect(useApp.getState().map.located).toBe(true);
+    expect(useApp.getState().map.zoom).toBe(2.4);
+    expect(useApp.getState().markers).toHaveLength(1);
+    off();
+  });
+
   it('경쟁: engine:map→engine:location 이벤트 이후 늦은 snapshot이 map 상태를 덮지 않는다(deferred)', async () => {
     let resolveSnap: (v: unknown) => void = () => undefined;
     state.invokeHandlers.set('state:get', () => new Promise((r) => { resolveSnap = r; }));

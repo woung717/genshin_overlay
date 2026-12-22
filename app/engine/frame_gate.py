@@ -1,6 +1,6 @@
 """Cheap whole-frame change gate.
 
-The engine runs a 10fps capture loop, but most of the time the big map is a
+The engine runs a low-rate capture loop for the big map, but most of the time the big map is a
 static image and the world view is either idle or moving slowly.  A full
 ``MapUiDetector.detect`` on a 3456px capture costs hundreds of milliseconds
 when no map UI is present, and the motion gate still costs 10-20ms per frame.

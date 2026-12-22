@@ -29,7 +29,7 @@ function finishOverlayTest(): void {
 }
 
 function notifySyntheticWindowSelected(): void {
-  onEngineMessage({ v: 2, type: 'engine.status', seq: 0, state: 'primary_ok', detail: '합성 창 선택 완료', fps: 0 });
+  onEngineMessage({ v: 2, type: 'engine.status', seq: 0, state: 'primary_ok', detail: '합성 창 선택됨', fps: 0 });
 }
 
 function isValidWindowSelection(p: { pid: number; title: string; window_id?: string }): boolean {

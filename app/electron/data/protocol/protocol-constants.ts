@@ -30,6 +30,7 @@ export const ENGINE_COMMAND_TYPES = [
   'app.minimap_anchor',
   'app.minimap_place_clear',
   'app.minimap_self_check',
+  'app.set_minimap_fps',
   'app.invalidate_view',
   'app.select_window',
   'app.list_windows',

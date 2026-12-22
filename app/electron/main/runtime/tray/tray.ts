@@ -14,8 +14,8 @@ function createTrayImage(): Electron.NativeImage {
   const iconPath = path.join(S.APP_ROOT, 'assets', 'tray.png');
   const img = nativeImage.createFromPath(iconPath);
   if (img.isEmpty()) throw new Error(`트레이 아이콘을 읽지 못했습니다: ${iconPath}`);
-  // macOS 메뉴 막대에서는 템플릿 이미지로 표시해야 다크/라이트 모드에서 모두 보인다.
-  if (process.platform === 'darwin') img.setTemplateImage(true);
+  // 사이드바/앱 아이콘과 같은 초록색 마커 아이콘을 그대로 보여 준다.
+  // 템플릿 이미지로 만들면 초록 배경이 단색 실루엣으로 바뀌어 핀이 보이지 않는다.
   return img;
 }
 

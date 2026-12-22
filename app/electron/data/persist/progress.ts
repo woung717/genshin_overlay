@@ -146,6 +146,7 @@ export function importProfile(persist: Persist, input: unknown, legacyMap?: numb
     for (const map_id of new Set(doc.collected.map((row) => row.map_id))) target.applyCollected(map_id, doc.collected.filter((row) => row.map_id === map_id));
     for (const map_id of new Set(doc.favorites.map((row) => row.map_id))) target.applyFavorites(map_id, doc.favorites.filter((row) => row.map_id === map_id));
     for (const [label, enabled] of Object.entries(doc.filters)) target.setLabelFilter(Number(label), enabled);
+    target.ensureInitialLabelFilters();
     const { collapsed, ...panel } = doc.display;
     target.setSetting('panel', panel);
     target.setSetting('panel.collapsed', collapsed);

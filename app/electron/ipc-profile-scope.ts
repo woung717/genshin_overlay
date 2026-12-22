@@ -3,13 +3,10 @@ const PROFILE_SCOPED_PREFIXES = ['profiles:', 'filters:', 'panel:', 'collected:'
 
 export const PROFILE_SCOPED_CHANNELS = [
   'markers:input',
-  'undo',
-  'sync:connect',
   'sync:refresh',
   'sync:diff',
   'sync:apply_remote',
   'sync:push_all',
-  'sync:flush',
   'sync:filters_pull',
   'sync:filters_push',
 ] as const;

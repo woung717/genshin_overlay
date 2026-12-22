@@ -82,11 +82,9 @@ async function verifyFreshProfileImport(c: Context, checks: ProfileCheck[], ids:
 async function verifyFreshProfileSwitches(c: Context, checks: ProfileCheck[], ids: SelectedProfileIds, target: CurrentMarker, aDoc: unknown): Promise<void> {
   await invokeControl(c, 'profiles:switch', { id: ids.a });
   profileCheck(checks, 'switch back restores A', JSON.stringify(c.owner().exportProfile()) === JSON.stringify(aDoc));
-  await invokeControl(c, 'undo');
-  profileCheck(checks, 'undo is scoped to A', !c.owner().getFavorites(target.map_id).has(target.point_id));
+  profileCheck(checks, 'A keeps its favorites after switching back', c.owner().getFavorites(target.map_id).has(target.point_id));
   await invokeControl(c, 'profiles:switch', { id: ids.b });
-  const emptyUndo = await invokeControl(c, 'undo') as { ok?: boolean };
-  profileCheck(checks, 'B has independent undo stack', !emptyUndo.ok);
+  profileCheck(checks, 'B favorites stay isolated', c.owner().getFavorites(target.map_id).size === 0);
 }
 
 async function runProfileFreshChecks(c: Context, checks: ProfileCheck[], expectedFile: string): Promise<void> {
@@ -98,13 +96,16 @@ async function runProfileFreshChecks(c: Context, checks: ProfileCheck[], expecte
   const exportedDoc = JSON.parse(exported.json) as ExportedProgress;
   profileCheck(checks, 'export IPC includes favorites and display', exportedDoc.favorites.some((r) => r.point_id === target.point_id) && exportedDoc.display.hideCollected);
   await invokeControl(c, 'profiles:create', { name: 'B 통합 테스트' });
-  const b = c.owner().profileId;
+  const created = c.owner().profiles().find((p) => p.name === 'B 통합 테스트');
+  profileCheck(checks, 'creating a profile keeps the current profile active', c.owner().profileId === a && Boolean(created));
+  const b = created?.id ?? '';
+  await invokeControl(c, 'profiles:switch', { id: b });
   profileCheck(checks, 'profile switch isolates collected', !c.owner().getCollected(target.map_id).has(target.point_id));
   profileCheck(checks, 'profile switch isolates favorites and filters', c.owner().getFavorites(target.map_id).size === 0 && c.owner().getLabelFilters().size === 0);
   await invokeControl(c, 'panel:settings', { opacity: 0.8, markerSize: PROFILE_RESTORE_MARKER_SIZE, hideCollected: false });
   await defaultSleep(PROFILE_SWITCH_SETTLE_MS);
   profileCheck(checks, 'actual overlay store reflects B', await overlayCheck(c, `window.__genshinOverlayProbe?.().profileId === ${JSON.stringify(b)} && window.__genshinOverlayProbe?.().markerSize === ${PROFILE_RESTORE_MARKER_SIZE}`));
-  profileCheck(checks, 'actual control select reflects B', Boolean(await c.control.webContents.executeJavaScript(`document.querySelector('[aria-label="현재 프로필"]').value === ${JSON.stringify(b)}`, true)));
+  profileCheck(checks, 'actual control list reflects B', Boolean(await c.control.webContents.executeJavaScript(`document.querySelector('[data-profile-active="1"]')?.getAttribute('data-profile-id') === ${JSON.stringify(b)}`, true)));
   await verifyFreshProfileImport(c, checks, { a, b }, exported.json, aDoc);
   await verifyFreshProfileSwitches(c, checks, { a, b }, target, aDoc);
   fs.writeFileSync(expectedFile, JSON.stringify({ a, b, aDoc: c.lookup(a).exportProfile(), bDoc: c.owner().exportProfile() }), { mode: 0o600 });

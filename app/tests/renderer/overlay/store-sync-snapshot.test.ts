@@ -33,7 +33,7 @@ it('HoYoLAB 지도 창 상태 이벤트/스냅샷을 store에 반영한다', asy
     expect(useApp.getState().engine.state).toBe('tracking');
   push('hoyolab_map:state', {
     enabled: true, open: true, visible: true, page_ready: true,
-    tracking: true, interaction: false, map_id: 2, floor: null,
+    tracking: true, map_id: 2, floor: null,
     last_center_at: 123, last_error: null, opacity: 0.55,
     bounds: { x: 10, y: 20, width: 480, height: 640 },
   });
@@ -42,7 +42,7 @@ it('HoYoLAB 지도 창 상태 이벤트/스냅샷을 store에 반영한다', asy
   expect(st.page_ready).toBe(true);
   expect(st.opacity).toBe(0.55);
   expect(st.bounds).toEqual({ x: 10, y: 20, width: 480, height: 640 });
-  push('hoyolab_map:state', { enabled: false, open: false, visible: false, page_ready: false, tracking: false, interaction: false, map_id: null, floor: null, last_center_at: null, last_error: 'x' });
+  push('hoyolab_map:state', { enabled: false, open: false, visible: false, page_ready: false, tracking: false, map_id: null, floor: null, last_center_at: null, last_error: 'x' });
   expect(useApp.getState().hoyolabMap.enabled).toBe(false);
   expect(useApp.getState().hoyolabMap.last_error).toBe('x');
   expect(useApp.getState().hoyolabMap.opacity).toBe(0.8);

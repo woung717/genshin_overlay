@@ -82,6 +82,8 @@ export interface LocationMessage {
   /** 큰 지도에서 찾은 플레이어 마커의 캡처 px 좌표. 지도 중심이 플레이어와 다를 때 기준으로 쓴다. */
   player?: { x: number; y: number; radius: number; score: number; cyan?: number; dark?: number; gold?: number; style?: PlayerStyle };
   reason?: string;
+  /** 지도 이동/전환 중 기존 마커를 유지한 채 렌더러만 투명하게 만들라는 신호. */
+  provisional?: boolean;
   seeded: boolean; // 이전 위치에서 팽창 검색으로 갱신됨
   /** 게임 지도에서 검출한 네이티브 아이콘. 없으면 생략(구버전 엔진과 호환). */
   icons?: MapIcon[];

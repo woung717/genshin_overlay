@@ -101,7 +101,7 @@ export function handleMinimapPlace(msg: MinimapPlaceMessage): void {
   // 복귀 애니메이션의 임시 창 크기 프레임과 같은 이유로 위치를 적용하지 않는다.
   if (S.restoreGeometryPending) return;
   const settings = minimapSettings();
-  if (!settings.enabled || !settings.auto || !settings.placeCache) {
+  if (!settings.enabled || !settings.placeCache) {
     log(S.db, 'info', 'minimap', `장소 캐시 무시 reason=기능 꺼짐 cache=${msg.cache_id}`);
     return;
   }

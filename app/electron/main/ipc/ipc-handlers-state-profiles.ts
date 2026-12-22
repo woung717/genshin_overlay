@@ -17,6 +17,7 @@ import { broadcastProfile, importProgress } from '../runtime/profiles-progress';
 import { switchProfile } from '../hoyolab/hoyolab-collection-mutations';
 import { panelPreferences } from '../panel/panel-preferences';
 import { logIpcFailure } from '../../support/errorhandler';
+import { Persist } from '../../data/persist/persist';
 import { S } from '../../main-state';
 
 function readStringField(payload: unknown, field: string, error: string): { ok: true; value: string } | { ok: false; error: string } {
@@ -37,8 +38,10 @@ function handleProfileCreate(payload: unknown): unknown {
   const parsed = readStringField(payload, 'name', '프로필 이름 형식 오류');
   if (!parsed.ok) return parsed;
   const next = S.persist.createProfile(parsed.value);
-  switchProfile(next.profileId);
-  return { ok: true };
+  next.ensureInitialLabelFilters();
+  // 새 프로필은 목록에 추가만 하고 현재 사용 중인 프로필은 그대로 둔다.
+  broadcastProfile();
+  return { ok: true, profile_id: next.profileId };
 }
 
 function handleProfileSwitch(payload: unknown): unknown {
@@ -51,7 +54,28 @@ function handleProfileSwitch(payload: unknown): unknown {
 function handleProfileRename(payload: unknown): unknown {
   const parsed = readStringField(payload, 'name', '프로필 이름 형식 오류');
   if (!parsed.ok) return parsed;
-  S.persist.renameProfile(parsed.value);
+  let id: string | undefined;
+  if (isRecord(payload) && payload.id !== undefined) {
+    if (typeof payload.id !== 'string' || !payload.id.trim()) return { ok: false, error: '프로필 ID 형식 오류' };
+    id = payload.id;
+  }
+  try {
+    S.persist.renameProfile(parsed.value, id);
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  broadcastProfile();
+  return { ok: true };
+}
+
+function handleProfileDelete(payload: unknown): unknown {
+  const parsed = readStringField(payload, 'id', '프로필 ID 형식 오류');
+  if (!parsed.ok) return parsed;
+  try {
+    S.persist.deleteProfile(parsed.value);
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
   broadcastProfile();
   return { ok: true };
 }
@@ -64,8 +88,21 @@ async function handleProfileBackup(): Promise<unknown> {
   return { ok: true };
 }
 
-async function handleProfileExportFile(): Promise<unknown> {
-  const json = JSON.stringify(S.persist.exportProfile(), null, 2); // snapshot BEFORE dialog await
+function resolveExportProfile(payload: unknown): { ok: true; target: Persist } | { ok: false; error: string } {
+  if (payload === undefined || payload === null) return { ok: true, target: S.persist };
+  if (!isRecord(payload) || payload.id === undefined) return { ok: true, target: S.persist };
+  if (typeof payload.id !== 'string' || !payload.id.trim()) return { ok: false, error: '프로필 ID 형식 오류' };
+  try {
+    return { ok: true, target: new Persist(S.db, payload.id) };
+  } catch {
+    return { ok: false, error: '프로필을 찾을 수 없습니다.' };
+  }
+}
+
+async function handleProfileExportFile(payload?: unknown): Promise<unknown> {
+  const resolved = resolveExportProfile(payload);
+  if (!resolved.ok) return resolved;
+  const json = JSON.stringify(resolved.target.exportProfile(), null, 2); // snapshot BEFORE dialog await
   const result = await dialog.showSaveDialog({ title: '선택한 프로필 내보내기', defaultPath: 'genshin-overlay-profile.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
   if (result.canceled || !result.filePath) return { ok: false, reason: '취소됨' };
   const temp = result.filePath + '.' + crypto.randomUUID() + '.tmp';
@@ -101,6 +138,7 @@ export function buildStateProfileHandlers(): Record<string, (payload: unknown, s
     'profiles:create': handleProfileCreate,
     'profiles:switch': handleProfileSwitch,
     'profiles:rename': handleProfileRename,
+    'profiles:delete': handleProfileDelete,
     'profiles:backup': handleProfileBackup,
     'profiles:export_file': handleProfileExportFile,
     'profiles:import_file': handleProfileImportFile,

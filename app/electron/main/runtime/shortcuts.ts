@@ -55,6 +55,35 @@ function releaseObsoleteShortcuts(released: string[], deps: ReturnType<typeof sh
   for (const accelerator of released) deps.unregisterOne(accelerator);
 }
 
+/**
+ * 단축키 설정 모달이 열려 있는 동안 전역 단축키를 잠시 해제한다.
+ * OS 전역 단축키가 키 입력을 가로채 모달에서 현재 등록된 조합을 캡처하지 못하는 것을 막는다.
+ */
+export function setShortcutsCaptureMode(active: boolean): void {
+  if (S.shortcutsCaptureSuspended === active) return;
+  S.shortcutsCaptureSuspended = active;
+  const deps = shortcutRegistrationDeps();
+  if (active) {
+    const current = S.registeredShortcuts;
+    if (current) {
+      deps.unregisterOne(current.toggle);
+      deps.unregisterOne(current.quit);
+    }
+    S.roleByAccelerator.clear();
+    return;
+  }
+  const current = S.registeredShortcuts;
+  if (!current) return;
+  const plan = applyShortcutPlan(deps, current, null);
+  if (!plan.ok) {
+    log(S.db, 'warn', 'shortcut', `단축키 재등록 실패: ${plan.reason ?? ''}`);
+    return;
+  }
+  S.roleByAccelerator.clear();
+  S.roleByAccelerator.set(current.toggle, 'toggle');
+  S.roleByAccelerator.set(current.quit, 'quit');
+}
+
 function applyShortcutChordChange(nextChordMask: number): void {
   if (nextChordMask === S.overlayChordMask) return;
   S.overlayChordMask = nextChordMask;
@@ -72,6 +101,8 @@ function applyShortcutChordChange(nextChordMask: number): void {
  * 그대로 유지한다(이번 호출에 새로 등록한 잔여키만 plan이 되돌린다).
  */
 export function applyShortcuts(next?: { toggle?: string; quit?: string; clickChord?: string }): { ok: boolean; shortcuts?: { toggle: string; quit: string }; clickChord?: string; reason?: string; released?: string[] } {
+  // 모달 캡처 중 저장 요청이 오면 기존 전역 단축키를 먼저 복원한 뒤 원자적으로 교체한다.
+  if (S.shortcutsCaptureSuspended) setShortcutsCaptureMode(false);
   // 조합키를 먼저 검증한다. 잘못된 값이면 단축키 등록도 건드리지 않는다(부분 적용 금지).
   const requestedChord = requestedShortcutChord(next);
   if (requestedChord && !requestedChord.ok) {

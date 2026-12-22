@@ -56,9 +56,6 @@ export function applyMarkerToggle(mapId: number, pointId: number, marker: Marker
     applyCollected(mapId, [{ point_id: pointId, collected: !marker.collected }]);
     return;
   }
-  S.persist.atomic(() => {
-    const uh = S.persist.applyFavorites(mapId, [{ point_id: pointId, favorite: !marker.favorite }]);
-    S.persist.pushUndo({ kind: 'favorites', map_id: mapId, entries: uh.previous });
-  });
+  S.persist.applyFavorites(mapId, [{ point_id: pointId, favorite: !marker.favorite }]);
   pushMarkers();
 }

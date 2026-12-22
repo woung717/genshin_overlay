@@ -595,9 +595,18 @@ class MapUiDetector:
                 if self._scene_hist is not None:
                     distance = bhattacharyya_distance(self._scene_hist, current_hist)
                     if distance >= self.scene_cut_threshold:
-                        self.reset()
-                        self.last_quick_close_scene_cut = True
-                        return True
+                        # 확대/축소·지역 이동처럼 지도 내부 콘텐츠만 크게 바뀌어도
+                        # 색상 히스토그램 거리가 커진다. 캐시된 지도 앵커가 아직
+                        # 보이면 장면 전환이 아니라 같은 지도 화면이므로 닫지 않는다.
+                        close_hit = self._hits.get("map_close")
+                        anchors_cached = (close_hit is not None
+                                          and close_hit[:2] == self._prep_shape(frame_bgr))
+                        if not anchors_cached or self._quick_close_checks(frame_bgr, exclusions):
+                            self.reset()
+                            self.last_quick_close_scene_cut = True
+                            return True
+                        self._scene_hist = current_hist
+                        return False
             except Exception:
                 current_hist = None
         result = self._quick_close_checks(frame_bgr, exclusions)

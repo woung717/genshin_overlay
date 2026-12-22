@@ -11,7 +11,15 @@ export type IconName =
   | 'refresh'
   | 'pin'
   | 'power'
-  | 'close';
+  | 'close'
+  | 'pencil'
+  | 'home'
+  | 'map'
+  | 'link'
+  | 'layers'
+  | 'keyboard'
+  | 'user'
+  | 'wrench';
 
 const PATHS: Record<IconName, React.ReactNode> = {
   chevronRight: <path d="m9 5 7 7-7 7" />,
@@ -24,6 +32,14 @@ const PATHS: Record<IconName, React.ReactNode> = {
   pin: <><path d="M12 21s7-5.3 7-11a7 7 0 1 0-14 0c0 5.7 7 11 7 11Z" /><circle cx="12" cy="10" r="2.5" /></>,
   power: <><path d="M12 3v9" /><path d="M7.2 6.3a8 8 0 1 0 9.6 0" /></>,
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  pencil: <><path d="M4 20h4l11-11-4-4L4 16v4Z" /><path d="m13.5 6.5 4 4" /></>,
+  home: <><path d="M4 11 12 4l8 7" /><path d="M6 10v9h12v-9" /></>,
+  map: <><path d="M4 6.5 9 4l6 2 5-2.5v13L15 19l-6-2-5 2.5v-13Z" /><path d="M9 4v13M15 6v13" /></>,
+  link: <><path d="M10 13a4 4 0 0 0 5.7.1l2.8-2.8a4 4 0 0 0-5.7-5.7L11.5 6" /><path d="M14 11a4 4 0 0 0-5.7-.1l-2.8 2.8a4 4 0 0 0 5.7 5.7L12.5 18" /></>,
+  layers: <><path d="m12 4 8 4-8 4-8-4 8-4Z" /><path d="m4 12 8 4 8-4" /><path d="m4 16 8 4 8-4" /></>,
+  keyboard: <><rect x="3" y="6" width="18" height="12" rx="2" /><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" /></>,
+  user: <><circle cx="12" cy="8" r="4" /><path d="M4 20a8 8 0 0 1 16 0" /></>,
+  wrench: <path d="M14.5 6.5a4 4 0 0 0-5.6 5.6L4 17v3h3l4.9-4.9a4 4 0 0 0 5.6-5.6l-2.4 2.4-2.5-.5-.5-2.5 2.4-2.4Z" />,
 };
 
 export function Icon({ name, size = 16, strokeWidth = 1.8, className }: {

@@ -4,7 +4,7 @@ import type { FocusPoint } from '../../../hoyolab/browser-focus';
 import { log } from '../../../data/db';
 import { activeMarkerPose } from '../../minimap/minimap-pose-projection';
 import { hoyolabPageBridge, hoyolabWebContents } from '../hoyolab-page-bridge';
-import { broadcastHoyolabMapState, hoyolabMapFollowGame } from './hoyolab-map-state';
+import { broadcastHoyolabMapState } from './hoyolab-map-state';
 import { broadcast } from '../../overlay/broadcast';
 import type { HoyolabAreaResult, HoyolabCenterResult, HoyolabMapCenterResult } from '../../../main-types';
 import { logFailure } from '../../../support/errorhandler';
@@ -181,9 +181,9 @@ export async function syncHoyolabMapWholeArea(mapId: number): Promise<void> {
   }
 }
 
-/** 지도 창이 조작 모드이거나 관리 창 모드로 열려 있는지 판정한다. */
+/** 지도 창이 관리 창 모드로 열려 있는지 판정한다. */
 export function hoyolabWindowInteractive(): boolean {
-  return S.hoyolabMapInteraction || S.hoyolabManagerMode;
+  return S.hoyolabManagerMode;
 }
 
 function rememberHoyolabAreaList(areas: HoyolabArea[], now: number): HoyolabArea[] | null {

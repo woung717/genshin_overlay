@@ -12,7 +12,7 @@ import { clearCalibrationCaches, ensureCalibrationStamps, rebuildCalibrationFiel
 import { clearLocation } from '../runtime/calibration/location-apply';
 import { clearMinimapAnchor, commitMinimapAnchor } from '../minimap/minimap-anchor-state';
 import { clearMinimapCloseVerify } from '../minimap/minimap-state-reset';
-import { applyCollected, queueAccount } from '../hoyolab/hoyolab-collection-mutations';
+import { applyCollected } from '../hoyolab/hoyolab-collection-mutations';
 import { calibrationStatePayload } from '../runtime/calibration/calibration-state';
 import { panelPreferences } from '../panel/panel-preferences';
 import { isOptionalPositiveInt, isRecord, nonNegativeInt, positiveInt } from '../../data/number-guards';
@@ -47,43 +47,8 @@ function applyCollectedBatchPayload(p: { map_id: number; point_ids: number[]; co
   return applyCollected(p.map_id, targets.map((point_id) => ({ point_id, collected: Boolean(p.collected) })));
 }
 
-function applyFavoriteWithUndo(mapId: number, pointId: number, favorite: boolean): void {
-  S.persist.atomic(() => {
-    const uh = S.persist.applyFavorites(mapId, [{ point_id: pointId, favorite }]);
-    S.persist.pushUndo({ kind: 'favorites', map_id: mapId, entries: uh.previous });
-  });
-}
-
-function undoCollectedEntries(mapId: number, entries: Array<{ point_id: number; collected: boolean }>): void {
-  const collectedRows: Array<{ point_id: number; collected: boolean }> = [];
-  const ops: Array<{ point_id: number; action: 'mark' | 'unmark' }> = [];
-  for (const e of entries) {
-    collectedRows.push({ point_id: e.point_id, collected: e.collected });
-    ops.push({ point_id: e.point_id, action: e.collected ? 'mark' : 'unmark' });
-  }
-  S.persist.applyCollected(mapId, collectedRows);
-  S.persist.enqueue(queueAccount(), mapId, ops);
-}
-
-function undoFavoriteEntries(mapId: number, entries: Array<{ point_id: number; favorite: boolean; note?: string | null }>): void {
-  const favoriteRows = entries.map((e) => ({ point_id: e.point_id, favorite: e.favorite, note: e.note }));
-  S.persist.applyFavorites(mapId, favoriteRows);
-}
-
-function performUndo(): unknown {
-  const result = S.persist.atomic(() => {
-    const last = S.persist.popUndo();
-    if (!last || !last.entries.length) return { ok: false, reason: '취소 항목 없음' };
-    if (last.kind === 'collected') {
-      undoCollectedEntries(last.map_id, last.entries);
-    } else {
-      undoFavoriteEntries(last.map_id, last.entries);
-    }
-    return { ok: true };
-  });
-  S.sync.scheduleFlush();
-  pushMarkers();
-  return result;
+function applyFavorite(mapId: number, pointId: number, favorite: boolean): void {
+  S.persist.applyFavorites(mapId, [{ point_id: pointId, favorite }]);
 }
 
 function handleMapCalibrationSettings(payload: unknown): unknown {
@@ -158,7 +123,7 @@ function handleFavoritesSet(payload: unknown): unknown {
   }
   const mapId = (payload.map_id as number | undefined) ?? S.currentMapId ?? S.manualMapId;
   if (!mapId) return { error: '마커 지도가 확인되지 않았다' };
-  applyFavoriteWithUndo(mapId, payload.point_id, payload.favorite);
+  applyFavorite(mapId, payload.point_id, payload.favorite);
   pushMarkers();
   return true;
 }
@@ -235,7 +200,6 @@ export function buildMarkerCalibrationHandlers(): Record<string, (payload: unkno
     'collected:set': handleCollectedSet,
     'collected:batch': handleCollectedBatch,
     'favorites:set': handleFavoritesSet,
-    'undo': performUndo,
     'floor:set': handleFloorSet,
     'map:select': handleMapSelect,
     'minimap:anchor_now': handleMinimapAnchorNow,

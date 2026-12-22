@@ -47,6 +47,9 @@
         ]
       }
     ],
+    "mac": {
+      "icon": "build/icon.icns"
+    },
     "win": {
       "target": [
         {

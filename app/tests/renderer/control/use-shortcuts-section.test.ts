@@ -133,7 +133,7 @@ describe('useShortcutsSection', () => {
 
     h.invoke.mockResolvedValueOnce({ ok: true, clickMode: true });
     await api.toggleClickMode();
-    expect(h.state).toMatchObject({ failed: false, message: ko.settings.clickModeOn });
+    expect(h.state).toMatchObject({ failed: false, message: '' });
   });
 
   it('surfaces initial and polling load failures without noisy repeats', async () => {

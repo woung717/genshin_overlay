@@ -498,7 +498,7 @@ class MinimapTracker:
             return None
         return float(np.mean(np.abs(thumb.astype(np.int16) - prev.astype(np.int16))))
 
-    def step(self, frame_bgr, *, hud_confirmed: bool = False) -> dict:
+    def step(self, frame_bgr, *, hud_confirmed: bool = False, map_close_wait: bool = False) -> dict:
         self._last_pedestal_hit = False
         self._last_delta = None
         self._last_flow_ok = False
@@ -514,6 +514,26 @@ class MinimapTracker:
         # 받침 검출은 매 스텝(HUD 게이트 판정용), 중심 평활 적용은 기존처럼 4스텝마다.
         detected = detect_player_center(frame_bgr, circle)
         self._last_pedestal_hit = detected is not None
+        if map_close_wait and detected is None and not hud_confirmed:
+            # 지도 닫힘 검증/텔레포트 로딩 중. 검은 로딩 화면이나 일러스트
+            # 프레임을 미니맵 공백/추적 실패로 확정해 앵커를 버리지 않고,
+            # 실제 월드 HUD(받침 또는 월드 나침반 확인)가 돌아올 때까지 기다린다.
+            self.grace(POST_CLOSE_GRACE_SECONDS)
+            self.prev_gray = None
+            self.prev_shape = None
+            self.last_gray = None
+            self.last_clean_gray = None
+            self._points = None
+            self._point_age = 0
+            self._prev_thumb = None
+            self.failures = 0
+            self.blank_frames = 0
+            self.warmup = 2
+            self._scale_streak = 0
+            self._scale_suspect = False
+            self.last_frame_scale = None
+            self.circle = dict(circle)
+            return self.state(visible=False, reason="미니맵 준비 중")
         if self._center_tick % 4 == 1:
             self._apply_center(detected, circle)
         else:
@@ -640,7 +660,7 @@ class MinimapTracker:
     def _reusable_points(self, mask: np.ndarray) -> np.ndarray | None:
         """직전 프레임에서 성공한 특징점을 다음 프레임 초기점으로 재사용한다.
 
-        미니맵은 20~30fps로 연속 프레임 간 이동이 작아, 한 번 잡은 코너는 몇
+        미니맵은 30~60fps로 연속 프레임 간 이동이 작아, 한 번 잡은 코너는 몇
         프레임 동안 유효하다. goodFeaturesToTrack(매 프레임 수 ms)을 생략하고
         LK만 돌리는 경량 경로. 점이 마스크 밖으로 나가거나 너무 줄면 None을
         돌려 호출부가 재검출하게 한다.

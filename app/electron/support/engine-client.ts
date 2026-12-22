@@ -137,6 +137,9 @@ export class EngineClient {
   setMinimapSelfCheck(enabled: boolean, interval_s = 5): void {
     this.command({ v: PROTOCOL_VERSION, type: 'app.minimap_self_check', enabled, interval_s });
   }
+  setMinimapFps(fps: number): void {
+    this.command({ v: PROTOCOL_VERSION, type: 'app.set_minimap_fps', fps });
+  }
   setLayer(mode: 'auto' | 'surface' | 'floor', floor_id: number | null = null, map_id: number | null = null): void {
     this.command({ v: PROTOCOL_VERSION, type: 'app.set_layer', mode, floor_id, map_id });
   }

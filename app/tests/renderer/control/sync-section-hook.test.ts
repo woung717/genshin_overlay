@@ -50,54 +50,6 @@ function resetHook(): void {
 
 beforeEach(resetHook);
 
-describe('useSyncSection follow action', () => {
-  it('does not change follow state on resolved error envelope and surfaces failure', async () => {
-    h.invoke.mockResolvedValueOnce({ error: 'follow denied' });
-    const api = useSyncSection();
-    await api.toggleFollow(true);
-    expect(h.invoke).toHaveBeenCalledWith('sync:follow', { enabled: true });
-    expect(h.actions).toContainEqual({ type: 'begin' });
-    expect(h.actions).toContainEqual({ type: 'fail', message: 'follow denied' });
-    expect(h.actions.some((action) => action.type === 'follow')).toBe(false);
-    expect((h.state as { follow: boolean; failed: boolean; message: string }).follow).toBe(false);
-    expect((h.state as { failed: boolean }).failed).toBe(true);
-  });
-
-  it('treats ok:false and missing responses as failure', async () => {
-    h.invoke.mockResolvedValueOnce({ ok: false, reason: 'denied' });
-    const api = useSyncSection();
-    await api.toggleFollow(false);
-    expect(h.actions).toContainEqual({ type: 'fail', message: 'denied' });
-    expect(h.actions.some((action) => action.type === 'follow')).toBe(false);
-
-    resetHook();
-    h.invoke.mockResolvedValueOnce(undefined);
-    const api2 = useSyncSection();
-    await api2.toggleFollow(true);
-    expect(h.actions).toContainEqual({ type: 'fail', message: '자동 따라가기 설정 실패' });
-    expect(h.actions.some((action) => action.type === 'follow')).toBe(false);
-  });
-
-  it('updates follow state on valid success and converts rejection to failure', async () => {
-    h.invoke.mockResolvedValueOnce({ ok: true, enabled: true });
-    const api = useSyncSection();
-    await api.toggleFollow(true);
-    expect(h.actions).toContainEqual({ type: 'follow', follow: true });
-    expect(h.actions).toContainEqual({
-      type: 'success',
-      message: '게임 위치를 HoYoLAB 지도에 자동으로 따라가게 했어요.',
-    });
-    expect((h.state as { follow: boolean; failed: boolean }).follow).toBe(true);
-
-    resetHook();
-    h.invoke.mockRejectedValueOnce(new Error('boom'));
-    const api2 = useSyncSection();
-    await api2.toggleFollow(false);
-    expect(h.actions).toContainEqual({ type: 'fail', message: '설정 실패: Error: boom' });
-    expect(h.actions.some((action) => action.type === 'follow')).toBe(false);
-  });
-});
-
 describe('useSyncSection post-action refresh', () => {
   it('reports action success then surfaces refresh failure with a distinct message', async () => {
     h.invoke.mockImplementation(async (channel: string) => {

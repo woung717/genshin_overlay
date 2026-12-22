@@ -3,7 +3,6 @@ export const MS_PER_SECOND = 1000;
 export const CAPTURE_REFRESH_MS = MS_PER_SECOND;
 export const CONTROL_STATE_POLL_MS = MS_PER_SECOND * 2;
 export const INPUT_STATUS_POLL_MS = MS_PER_SECOND;
-export const LOGIN_TOAST_VISIBLE_MS = MS_PER_SECOND * 12;
 export const SYNC_BUSY_TICK_MS = 500;
 export const SYNC_BUSY_CONFIRM_MS = MS_PER_SECOND * 60;
 export const UPDATE_STATUS_POLL_MS = 700;

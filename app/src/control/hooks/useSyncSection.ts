@@ -5,7 +5,6 @@ import { useApp, type HoyolabMapState, type ProfileInfo, type SyncState } from '
 import { MS_PER_SECOND, SYNC_BUSY_CONFIRM_MS, SYNC_BUSY_TICK_MS } from '../../time';
 import { INITIAL_SYNC_UI, syncReducer, type SyncAction, type SyncPending, type SyncUiState } from '../model/syncSectionState';
 import { parseSyncState } from '../model/controlSnapshot';
-import { requestSyncFollow } from '../model/syncActions';
 import { responseEnvelopeFailure, responseFailure, type ActionInvoke } from '../model/controlActions';
 
 export interface SyncSectionApi {
@@ -14,21 +13,17 @@ export interface SyncSectionApi {
   managerStatus: HoyolabMapState;
   profile: ProfileInfo | null;
   linked: boolean;
-  connect: () => Promise<void>;
   refresh: () => Promise<void>;
   pull: () => Promise<void>;
   push: () => Promise<void>;
   confirmPending: () => Promise<void>;
   cancelPending: () => void;
-  toggleFollow: (enabled: boolean) => Promise<void>;
   focusNow: () => Promise<void>;
   pullFilters: () => Promise<void>;
   pushFilters: () => Promise<void>;
   openManager: () => Promise<void>;
-  flush: () => Promise<void>;
+  reload: () => Promise<void>;
 }
-
-interface BrowserFollowResponse { browserFollow?: boolean }
 
 const invokeBridge: ActionInvoke = (channel, payload) => bridge.invoke(channel, payload);
 
@@ -62,15 +57,19 @@ async function runSyncChannel(dispatch: Dispatch<SyncAction>, channel: string, p
   }
 }
 
-async function runToggleFollow(dispatch: Dispatch<SyncAction>, enabled: boolean): Promise<void> {
+async function runReloadMapWindow(dispatch: Dispatch<SyncAction>): Promise<void> {
   dispatch({ type: 'begin' });
-  const outcome = await requestSyncFollow(invokeBridge, enabled);
-  if (!outcome.ok) {
-    dispatch({ type: 'fail', message: outcome.message });
-    return;
+  try {
+    const result = await bridge.invoke<{ ok?: boolean; error?: string; reason?: string }>('hoyolab_map:reload');
+    const failure = responseEnvelopeFailure(result, '새로고침 실패');
+    if (failure) {
+      dispatch({ type: 'fail', message: failure });
+      return;
+    }
+    dispatch({ type: 'success', message: 'HoYoLAB 지도창을 새로고침했어요.' });
+  } catch (error) {
+    dispatch({ type: 'fail', message: '새로고침 실패: ' + String(error) });
   }
-  if (outcome.enabled !== undefined) dispatch({ type: 'follow', follow: outcome.enabled });
-  dispatch({ type: 'success', message: outcome.message });
 }
 
 async function runOpenManager(dispatch: Dispatch<SyncAction>): Promise<void> {
@@ -82,45 +81,10 @@ async function runOpenManager(dispatch: Dispatch<SyncAction>): Promise<void> {
       dispatch({ type: 'fail', message: failure });
       return;
     }
-    dispatch({ type: 'success', message: 'HoYoLAB 지도 페이지를 일반 관리 창으로 열었어요. 로그인한 뒤 계정 연결이나 기록 동기화를 눌러 주세요.' });
+    dispatch({ type: 'success', message: '' });
   } catch (error) {
     dispatch({ type: 'fail', message: '실패: ' + String(error) });
   }
-}
-
-async function runFlush(dispatch: Dispatch<SyncAction>): Promise<void> {
-  dispatch({ type: 'begin', message: '남은 변경을 보내는 중…' });
-  try {
-    const result = await bridge.invoke<number | { ok?: boolean; error?: string; reason?: string } | null>('sync:flush');
-    const failure = responseEnvelopeFailure(result, '대기 변경 전송 실패');
-    if (failure) {
-      dispatch({ type: 'fail', message: failure });
-      return;
-    }
-    if (typeof result === 'number') {
-      dispatch({ type: 'success', message: `남은 변경 ${result}개를 보냈어요.` });
-      await refreshAfterSyncAction(dispatch);
-    } else {
-      dispatch({ type: 'fail', message: '대기 변경 전송 실패' });
-    }
-  } catch (error) {
-    dispatch({ type: 'fail', message: '실패: ' + String(error) });
-  }
-}
-
-function loadBrowserFollow(dispatch: Dispatch<SyncAction>): void {
-  void bridge.invoke<BrowserFollowResponse>('state:get')
-    .then((state) => {
-      const failure = responseEnvelopeFailure(state, '응답 오류');
-      if (failure) {
-        dispatch({ type: 'fail', message: 'HoYoLAB 설정을 불러오지 못했습니다: ' + failure });
-        return;
-      }
-      dispatch({ type: 'follow', follow: Boolean(state?.browserFollow) });
-    })
-    .catch((error) => {
-      dispatch({ type: 'fail', message: 'HoYoLAB 설정을 불러오지 못했습니다: ' + String(error) });
-    });
 }
 
 function updateBusySeconds(dispatch: Dispatch<SyncAction>, busyAt: number): void {
@@ -143,15 +107,6 @@ function startPendingExpiry(dispatch: Dispatch<SyncAction>, pending: SyncPending
   if (!pending) return () => undefined;
   const timer = setTimeout(() => expirePendingConfirmation(dispatch), SYNC_BUSY_CONFIRM_MS);
   return () => clearTimeout(timer);
-}
-
-async function runSyncConnect(dispatch: Dispatch<SyncAction>): Promise<void> {
-  const result = await runSyncChannel(dispatch, 'sync:connect');
-  if (result) {
-    const name = result.account_name ? `${String(result.account_name)} (${String(result.account)})` : String(result.account);
-    dispatch({ type: 'success', message: `HoYoLAB 계정에 연결했어요: ${name}. 원래 기록은 자동으로 바꾸지 않았어요.` });
-    await refreshAfterSyncAction(dispatch);
-  }
 }
 
 async function runSyncRefresh(dispatch: Dispatch<SyncAction>): Promise<void> {
@@ -234,7 +189,6 @@ export function useSyncSection(): SyncSectionApi {
   const [ui, dispatch] = useReducer(syncReducer, INITIAL_SYNC_UI);
   const linked = Boolean(profile?.kind === 'sync' && sync.account_known && sync.account && profile.account_id === sync.account);
 
-  useEffect(() => loadBrowserFollow(dispatch), []);
   // 대기 중에는 경과 시간을 세서 보여준다 — 통신이 진행 중인지 사용자가 알 수 있게.
   useEffect(() => startBusyTicker(dispatch, ui.busy, ui.busyAt), [ui.busy, ui.busyAt]);
   // 확인 상자는 영원히 열어두지 않는다. 60초 안에 누르지 않으면 안전하게 취소한다.
@@ -242,17 +196,15 @@ export function useSyncSection(): SyncSectionApi {
 
   return {
     ui, sync, managerStatus, profile, linked,
-    connect: () => runSyncConnect(dispatch),
     refresh: () => runSyncRefresh(dispatch),
     pull: () => prepareSyncPending(dispatch, 'pull'),
     push: () => prepareSyncPending(dispatch, 'push'),
     confirmPending: () => runSyncConfirmPending(dispatch, ui.pending),
     cancelPending: () => cancelSyncPending(dispatch),
-    toggleFollow: (enabled) => runToggleFollow(dispatch, enabled),
     focusNow: () => runSyncFocusNow(dispatch),
     pullFilters: () => runSyncPullFilters(dispatch),
     pushFilters: () => runSyncPushFilters(dispatch),
     openManager: () => runOpenManager(dispatch),
-    flush: () => runFlush(dispatch),
+    reload: () => runReloadMapWindow(dispatch),
   };
 }

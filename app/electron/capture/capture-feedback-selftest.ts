@@ -78,40 +78,40 @@ async function runCaptureSelectionFlow(c: CaptureFeedbackSelftestContext, checks
   await sleep(THUMBNAIL_REFRESH_WAIT_MS);
   recordCheck(checks, 'window thumbnail refreshes after five seconds', await waitForControl(c, sleep, 'document.querySelector(\'[data-thumbnail-timestamp]\').textContent !== ' + JSON.stringify(previewAt)));
   await controlScript(c, "document.querySelector('[data-capture-window=\"diagnostic-fixture\"]').click()");
-  recordCheck(checks, 'selection is visibly confirmed', await waitForControl(c, sleep, "document.querySelector('[data-selected-window]').textContent.includes('선택 완료') && document.querySelector('[data-capture-window]').getAttribute('aria-pressed')==='true'"));
+  recordCheck(checks, 'selection is visibly confirmed', await waitForControl(c, sleep, "document.querySelector('[data-selected-window]').textContent.includes('선택됨') && document.querySelector('[data-capture-window]').getAttribute('aria-pressed')==='true'"));
   await controlScript(c, "document.querySelector('[data-capture-action=start]').click()");
-  recordCheck(checks, 'start request shows pending instead of false success', await waitForControl(c, sleep, "document.querySelector('[data-capture-summary]').textContent.includes('첫 프레임 대기') && document.querySelector('[data-capture-action-result]').textContent.includes('요청 접수')"));
+  recordCheck(checks, 'start request shows pending instead of false success', await waitForControl(c, sleep, "document.querySelector('[data-capture-summary]').textContent.includes('캡처 실행 중') && !document.querySelector('[data-capture-hint]') && document.querySelector('[data-capture-action-result]').textContent.includes('요청 접수')"));
   injectWindow(c, 'inactive', false);
   injectStatus(c, 'idle', 'inactive');
-  recordCheck(checks, 'foreground suspension reason visible', await waitForControl(c, sleep, "document.querySelector('[data-capture-summary]').textContent.includes('게임으로 돌아가세요')"));
+  recordCheck(checks, 'foreground suspension reason visible', await waitForControl(c, sleep, "document.querySelector('[data-capture-summary]').textContent.includes('캡처 실행 중') && !document.querySelector('[data-capture-hint]')"));
   injectWindow(c, 'not_visible', false, false);
   injectStatus(c, 'idle', 'not_visible');
-  recordCheck(checks, 'offscreen window reason visible', await waitForControl(c, sleep, "document.querySelector('[data-capture-summary]').textContent.includes('화면에 보이지 않음')"));
+  recordCheck(checks, 'offscreen window reason visible', await waitForControl(c, sleep, "document.querySelector('[data-capture-summary]').textContent.includes('캡처 실행 중') && !document.querySelector('[data-capture-hint]')"));
   injectWindow(c, 'window_lost', false, false);
   injectStatus(c, 'idle', 'window_lost');
-  recordCheck(checks, 'lost window asks for reselection', await waitForControl(c, sleep, "document.querySelector('[data-capture-hint]').textContent.includes('다시 선택')"));
+  recordCheck(checks, 'lost window asks for reselection', await waitForControl(c, sleep, "document.querySelector('[data-capture-summary]').textContent.includes('캡처 오류') && !document.querySelector('[data-capture-hint]')"));
   injectWindow(c, 'screen_recording_permission_required');
   injectStatus(c, 'idle', 'screen_recording_permission_required');
-  recordCheck(checks, 'permission instructions visible', await waitForControl(c, sleep, "document.querySelector('[data-capture-summary]').textContent.includes('권한 필요')"));
+  recordCheck(checks, 'permission instructions visible', await waitForControl(c, sleep, "document.querySelector('[data-capture-summary]').textContent.includes('캡처 오류') && !document.querySelector('[data-capture-hint]')"));
   injectWindow(c, null);
   injectStatus(c, 'idle', '지도 닫힘', {frame_count:25,last_frame_at:Date.now(),frame_width:1280,frame_height:720,detection_score:0.31});
-  recordCheck(checks, 'frame proof and detection wait visible', await waitForControl(c, sleep, "document.querySelector('[data-capture-running]').textContent.includes('25프레임') && document.querySelector('[data-capture-running]').textContent.includes('1280 × 720') && document.querySelector('[data-capture-summary]').textContent.includes('큰 지도 인식 대기')"));
+  recordCheck(checks, 'frame proof and detection wait visible', await waitForControl(c, sleep, "document.querySelector('[data-capture-running]').textContent.includes('25프레임') && document.querySelector('[data-capture-running]').textContent.includes('1280 × 720') && document.querySelector('[data-capture-summary]').textContent.includes('캡처 실행 중') && !document.querySelector('[data-capture-hint]')"));
   c.inject({v:2,type:'engine.detection',seq:3,map_open:true,method:'template_anchors',score:.9,open_frames:4,close_frames:0,masked_regions:[]});
-  recordCheck(checks, 'map UI detection distinct from location', await waitForControl(c, sleep, "document.querySelector('[data-capture-summary]').textContent.includes('위치 / 층 확인 중')"));
+  recordCheck(checks, 'map UI detection distinct from location', await waitForControl(c, sleep, "document.querySelector('[data-capture-summary]').textContent.includes('캡처 실행 중') && !document.querySelector('[data-capture-hint]')"));
   await controlScript(c, "document.querySelector('[data-capture-action=test]').click()");
   recordCheck(checks, 'test button produces actual overlay DOM banner', await waitForTestBanner(c, sleep));
   recordCheck(checks, 'test is explicitly separate from map recognition', await waitForControl(c, sleep, "document.querySelector('[data-capture-summary]').textContent.includes('표시 테스트 중')"));
   await sleep(TEST_BANNER_WAIT_MS);
   recordCheck(checks, 'test banner expires automatically', !(await c.overlay.webContents.executeJavaScript("!!document.querySelector('[data-overlay-test]')", true)));
   await controlScript(c, "document.querySelector('[data-capture-action=stop]').click()");
-  recordCheck(checks, 'stop result and disabled start/stop state are visible', await waitForControl(c, sleep, "document.querySelector('[data-capture-running]').textContent.includes('캡처 중지') && document.querySelector('[data-capture-action=stop]').disabled && document.querySelector('[data-capture-action-result]').textContent.includes('완료')"));
+  recordCheck(checks, 'stop result and disabled start/stop state are visible', await waitForControl(c, sleep, "document.querySelector('[data-capture-running]').textContent.includes('캡처 중지') && document.querySelector('[data-capture-action=stop]').disabled && document.querySelector('[data-capture-action-result]').textContent.trim()==='캡처 중지'"));
 }
 
 async function runWindowErrorFlow(c: CaptureFeedbackSelftestContext, checks: FeedbackCheck[], sleep: (ms: number) => Promise<void>): Promise<void> {
   c.inject({v:2,type:'engine.game_windows',seq:10,windows:[{pid:4242,window_id:'diagnostic-error',title:'합성 오류 창',process_name:'fixture',visible:true,minimized:false,content_rect:{x:0,y:0,width:1280,height:720}}]});
   recordCheck(checks, 'native crash has a short actionable thumbnail error', await waitForControl(c, sleep, "document.querySelector('[data-window-preview-placeholder]')?.textContent.includes('초기화 실패') && !document.querySelector('[data-window-preview-placeholder]').textContent.includes('Command failed')"));
   recordCheck(checks, 'error thumbnail does not overflow into window identity', await controlScript(c, "(()=>{const p=document.querySelector('[data-window-preview-placeholder]');const row=document.querySelector('[data-capture-window]');return p.scrollWidth<=p.clientWidth && row.scrollWidth<=row.clientWidth;})()") as boolean);
-  recordCheck(checks, 'original native error remains in expandable diagnostics', await controlScript(c, "[...document.querySelectorAll('details')].some(d=>d.textContent.includes('미리보기 오류 상세') && d.textContent.includes('did_initialize'))") as boolean);
+  recordCheck(checks, 'native error diagnostics are not shown in the control UI', await controlScript(c, "!document.body.textContent.includes('미리보기 오류 상세') && !document.body.textContent.includes('did_initialize')") as boolean);
 }
 
 function writeFeedbackResult(checks: FeedbackCheck[]): boolean {

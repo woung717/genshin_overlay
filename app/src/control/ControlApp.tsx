@@ -19,39 +19,39 @@ import type { CaptureDiagnostics } from '../../electron/capture/capture-status';
 import { snapshotFailureMessage, wireStoreElectron } from '../overlay/storeSync';
 import { controlCss, helpTipCss } from './model/theme';
 import HelpTip from './HelpTip';
-import { Icon } from '../ui/Icon';
+import { Icon, type IconName } from '../ui/Icon';
 import { useControlData } from './hooks/useControlData';
 import { useLoginToast } from './hooks/useLoginToast';
 import LabelSearchSection from './LabelSearchSection';
 import ProfilesSection from './ProfilesSection';
-import ImportExportSection from './ImportExportSection';
 import MinimapSection from './MinimapSection';
 import HoyolabMapSection from './HoyolabMapSection';
+import { activeMarkerDisplayMode } from './model/controlLabels';
 import ShortcutsSection from './ShortcutsSection';
 
 import SyncSection from './SyncSection';
 import MapCalibrationSection from './MapCalibrationSection';
 import DebugSection from './DebugSection';
 
-type PageId = 'start' | 'markers' | 'records' | 'map' | 'controls' | 'sync' | 'advanced';
+type PageId = 'start' | 'markers' | 'profiles' | 'map' | 'controls' | 'sync' | 'advanced';
 
 function wireStoreErrors(reportError: (message: string) => void): () => void {
   return wireStoreElectron(undefined, (failures) => reportError(snapshotFailureMessage(failures)));
 }
 
-const PRIMARY_NAV: Array<{ id: PageId; label: string }> = [
-  { id: 'start', label: '시작하기' },
-  { id: 'markers', label: '마커 표시' },
-  { id: 'records', label: '내 기록' },
-  { id: 'map', label: '미니맵·지도 창' },
-  { id: 'controls', label: '키 설정' },
-  { id: 'sync', label: 'HoYoLAB 연동' },
+const PRIMARY_NAV: Array<{ id: PageId; label: string; icon: IconName }> = [
+  { id: 'start', label: '시작하기', icon: 'home' },
+  { id: 'map', label: '미니맵·지도 창', icon: 'map' },
+  { id: 'sync', label: 'HoYoLAB 연동', icon: 'link' },
+  { id: 'markers', label: '마커 표시', icon: 'layers' },
+  { id: 'controls', label: '키 설정', icon: 'keyboard' },
+  { id: 'profiles', label: '프로필', icon: 'user' },
 ];
 
-const ADVANCED_NAV: { id: PageId; label: string } = { id: 'advanced', label: '고급·문제 해결' };
+const ADVANCED_NAV: { id: PageId; label: string; icon: IconName } = { id: 'advanced', label: '고급·문제 해결', icon: 'wrench' };
 
 function NavItemButton({ item, active, onSelect }: {
-  item: { id: PageId; label: string };
+  item: { id: PageId; label: string; icon: IconName };
   active: boolean;
   onSelect: (page: PageId) => void;
 }): React.ReactElement {
@@ -62,6 +62,7 @@ function NavItemButton({ item, active, onSelect }: {
       aria-current={active ? 'page' : undefined}
       onClick={() => onSelect(item.id)}
     >
+      <Icon name={item.icon} size={15} />
       {item.label}
     </button>
   );
@@ -127,17 +128,15 @@ function OverlayTestButton(): React.ReactElement {
   );
 }
 
-function LoginToast({ error, onOpenManager, onDismiss }: { error: string | null; onOpenManager: () => void; onDismiss: () => void }): React.ReactElement {
+function LoginToast({ error, onOpenManager, onSuppress }: { error: string | null; onOpenManager: () => void; onSuppress: () => void }): React.ReactElement {
   return (
     <div role="status" data-login-toast="1" className="toast" style={{ right: 20, bottom: 20 }}>
       <div className="toast-copy">
-        <span className="toast-title">HoYoLAB 연동하려면 로그인이 필요해요.</span>
+        <span className="toast-title">HoYoLAB과 연동하려면 로그인이 필요해요.</span>
         {error && <span role="alert" data-login-toast-error="1" className="toast-error">{error}</span>}
       </div>
-      <button type="button" className="btn btn-primary btn-sm" onClick={onOpenManager}>관리 창 열기</button>
-      <button type="button" aria-label="알림 닫기" className="toast-close" onClick={onDismiss}>
-        <Icon name="close" size={14} />
-      </button>
+      <button type="button" className="btn btn-primary btn-sm" onClick={onOpenManager}>HoYoLAB 지도창 열기</button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={onSuppress}>더 이상 표시하지 않기</button>
     </div>
   );
 }
@@ -175,11 +174,22 @@ export default function ControlApp(): React.ReactElement {
   const { state, appVersion, error: loadError, refreshState } = useControlData();
   const loginToast = useLoginToast();
   const engineState = useApp((s) => s.engine.state);
+  const minimapEnabled = useApp((s) => s.minimap.enabled);
+  const hoyolabEnabled = useApp((s) => s.hoyolabMap.enabled);
+  const activeDisplayMode = activeMarkerDisplayMode(minimapEnabled, hoyolabEnabled);
   const [page, setPage] = useState<PageId>('start');
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
 
   // storeSync 배선: 시작 snapshot(state:get)과 이벤트(filters/panel/collapsed 포함)를 여기에도 둔다.
   useEffect(() => wireStoreErrors(setSnapshotError), []);
+
+  // HoYoLAB 연동 패널이 보이는 동안에만 메인에서 지도 창 로그인 세션을 주기 확인한다.
+  useEffect(() => {
+    void bridge.invoke('hoyolab_map:sync_panel', { visible: page === 'sync' }).catch(() => undefined);
+    return () => {
+      if (page === 'sync') void bridge.invoke('hoyolab_map:sync_panel', { visible: false }).catch(() => undefined);
+    };
+  }, [page]);
 
   const hidden = (id: PageId): React.CSSProperties => ({ display: page === id ? 'block' : 'none' });
 
@@ -219,17 +229,13 @@ export default function ControlApp(): React.ReactElement {
             <LabelSearchSection />
           </div>
 
-          <div style={hidden('records')}>
+          <div style={hidden('profiles')}>
             <header className="page-header">
               <h2 className="page-title">
-                내 기록
+                프로필
               </h2>
             </header>
             <ProfilesSection />
-            <h3 className="section-heading">
-              백업·옮기기
-            </h3>
-            <ImportExportSection />
           </div>
 
           <div style={hidden('map')}>
@@ -238,8 +244,8 @@ export default function ControlApp(): React.ReactElement {
                 미니맵·지도 창
               </h2>
             </header>
-            <MinimapSection />
-            <HoyolabMapSection />
+            <MinimapSection highlighted={activeDisplayMode === 'minimap'} />
+            <HoyolabMapSection highlighted={activeDisplayMode === 'hoyolab'} />
           </div>
 
           <div style={hidden('controls')}>
@@ -266,7 +272,7 @@ export default function ControlApp(): React.ReactElement {
         </div>
       </main>
       {loginToast.visible && (
-        <LoginToast error={loginToast.error} onOpenManager={() => void loginToast.openManager()} onDismiss={loginToast.dismiss} />
+        <LoginToast error={loginToast.error} onOpenManager={() => void loginToast.openManager()} onSuppress={loginToast.suppress} />
       )}
     </div>
   );

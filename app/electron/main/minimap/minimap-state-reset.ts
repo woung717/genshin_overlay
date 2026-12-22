@@ -14,7 +14,7 @@ export function resetMinimapState(): void {
   S.restoreGeometryPending = false;
   S.restoreGeometryWaitLogged = false;
   clearMinimapAnchor();
-  S.minimapAutoStatus = S.minimapSettingsCache?.auto === false ? { state: 'off' } : { state: 'idle' };
+  S.minimapAutoStatus = { state: 'idle' };
   S.minimapPendingLogged = false;
   S.minimapCircleCapture = null;
   S.minimapCircleDip = null;

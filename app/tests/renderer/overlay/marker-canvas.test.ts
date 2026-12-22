@@ -13,10 +13,11 @@ vi.mock('../../../src/bridge', () => ({
 import MarkerCanvas from '../../../src/overlay/MarkerCanvas';
 import { useApp, type AppState, type MarkerItem } from '../../../src/store';
 import {
-  computeMarkerVisibility, detailErrorText, markerDisplayMetrics, markerFrameColor, markerHitLayout,
+  computeMarkerVisibility, detailErrorText, hoverAnchor, hoverTooltipGap, markerDisplayMetrics, markerFrameColor, markerHitLayout,
   markerKey, markerStyleKey, nextBrokenImages, parseMarkersShift, pickClickedMarker,
   pickMarkerAtPoint, sanitizeDetailResult, shiftedHoverMarker, tooltipImageUrl, tooltipLabel,
 } from '../../../src/overlay/model/markerCanvasModel';
+import { placeDetailTooltip } from '../../../src/overlay/model/detailTooltip';
 
 const TOOLTIP_IMAGE_URL = 'https://x/a.png';
 
@@ -87,6 +88,26 @@ describe('markerCanvasModel', () => {
     expect(pickClickedMarker(a, [], true, { x: 0, y: 0 }, 1, visibility, { x: 0, y: 0 })).toBe(a);
   });
 
+  it('places the tooltip outside the marker hit box so it never captures the pointer', () => {
+    const pin = marker({ point_id: 12, label_id: 2, x: 200, y: 500 });
+    const viewport = { width: 1400, height: 900 };
+    for (const geometry of [{ markerSize: 1, zoomScale: 1 }, { markerSize: 2, zoomScale: 1.44 }]) {
+      const anchor = hoverAnchor(pin, { x: 0, y: 0 }, geometry);
+      const gap = hoverTooltipGap(geometry);
+      const metrics = markerDisplayMetrics(false, geometry.markerSize, geometry.zoomScale);
+      expect(gap).toBeGreaterThan(metrics.hitHalf);
+      const placed = placeDetailTooltip(anchor, viewport, { gap });
+      expect(placed.placement).toBe('above');
+      // 위쪽 배치의 말풍선 하단(anchor.y - gap)이 히트박스 상단(anchor.y - hitHalf)보다 위에 있어야 한다.
+      expect(anchor.y - gap).toBeLessThan(anchor.y - metrics.hitHalf);
+      // 마커가 화면 위쪽에 있어 아래로 배치될 때도 히트박스와 겹치지 않는다.
+      const topAnchor = { x: 200, y: 30 };
+      const below = placeDetailTooltip(topAnchor, viewport, { gap });
+      expect(below.placement).toBe('below');
+      expect(below.top).toBeGreaterThan(topAnchor.y + metrics.hitHalf);
+    }
+  });
+
   it('picks overlapping map markers geometrically with pin anchor correction', () => {
     const pin = marker({ point_id: 1, label_id: 2, x: 200, y: 80 });
     const item = marker({ point_id: 2, label_id: 4, x: 200, y: 68 });
@@ -139,6 +160,13 @@ describe('markerCanvasModel', () => {
     expect(shiftedHoverMarker(current, [marker({ point_id: 10, x: 30, y: 40 })], { x: 5, y: -2 }))
       .toEqual({ marker: marker({ point_id: 10, x: 30, y: 40 }), anchor: { x: 35, y: 38 } });
     expect(shiftedHoverMarker(current, [marker({ point_id: 99 })], { x: 0, y: 0 })).toBeNull();
+
+    // 핀형 마커(2/3)의 말풍선 기준점은 히트박스/표시 중심과 같아야 한다.
+    const pin = marker({ point_id: 12, label_id: 2, x: 200, y: 80 });
+    expect(hoverAnchor(pin, { x: 0, y: 0 }, { markerSize: 1, zoomScale: 1 })).toEqual({ x: 200, y: 67.5 });
+    expect(hoverAnchor(marker({ label_id: 4 }), { x: 3, y: -2 }, { markerSize: 1, zoomScale: 1 })).toEqual({ x: 103, y: 48 });
+    expect(shiftedHoverMarker({ marker: pin, anchor: { x: 200, y: 67.5 } }, [pin], { x: 0, y: 0 }, { markerSize: 1, zoomScale: 1 }))
+      .toEqual({ marker: pin, anchor: { x: 200, y: 67.5 } });
 
     const names = new Map([[4, '신상']]);
     expect(tooltipLabel({ label_name: '서버 이름' }, names, marker())).toBe('서버 이름');

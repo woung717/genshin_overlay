@@ -4,7 +4,7 @@ import { defaultHoyolabMapBounds, HOYOLAB_MAP_BOUNDS_SETTING, sanitizeHoyolabMap
 import { log } from '../../../data/db';
 import { applyHoyolabCollapseVisuals, attachHoyolabViewToShell, clearHoyolabMapSizePreview, createHoyolabPageView, ensureHoyolabManagerShell, exitHoyolabManagerMode, saveHoyolabMapBounds, scheduleHoyolabMapBoundsSave } from './hoyolab-page-view';
 import { resetHoyolabMapWindowSharedState } from './hoyolab-map-window-state';
-import { applyHoyolabMapFollow, clearHoyolabMapInteraction, clearHoyolabMapInteractionAndArea, notifyEngineMinimapSelfCheck, startHoyolabMapTracking, stopHoyolabMapInteraction, syncHoyolabMapVisibility, syncHoyolabViewBounds, stopHoyolabMapTracking } from './hoyolab-map-tracking';
+import { applyHoyolabMapFollow, notifyEngineMinimapSelfCheck, startHoyolabMapTracking, syncHoyolabMapVisibility, syncHoyolabViewBounds, stopHoyolabMapTracking } from './hoyolab-map-tracking';
 import { hoyolabWebContents, sendHoyolabCollapseState } from '../hoyolab-page-bridge';
 import { broadcastHoyolabMapState, hoyolabManagerVisible, hoyolabMapOpacity, isWindowBounds } from './hoyolab-map-state';
 import { pushMarkers } from '../../minimap/minimap-roster-push';
@@ -33,7 +33,6 @@ export function openHoyolabManagerWindow(focus = true): { ok: boolean; open?: bo
   const shell = ensureHoyolabManagerShell();
   if (!shell) return { ok: false, error: 'HoYoLAB 관리 창을 만들지 못했습니다.' };
   S.hoyolabManagerMode = true;
-  clearHoyolabMapInteractionAndArea();
   if (S.hoyolabMapWin && !S.hoyolabMapWin.isDestroyed() && S.hoyolabMapWin.isVisible()) S.hoyolabMapWin.hide();
   attachHoyolabViewToShell(shell);
   sendHoyolabCollapseState();
@@ -86,7 +85,6 @@ function createHoyolabMapShell(bounds: WindowBounds): BaseWindow {
 function resetHoyolabMapWindowState(): void {
   S.hoyolabMapDestroying = false;
   resetHoyolabMapWindowSharedState();
-  clearHoyolabMapInteraction();
   S.hoyolabMapCollapsed = false;
   S.hoyolabMapExpandedBounds = null;
 }
@@ -128,7 +126,6 @@ function handleHoyolabMapWindowClosed(win: BaseWindow): void {
     S.hoyolabViewShell = undefined;
   }
   stopHoyolabMapTracking();
-  stopHoyolabMapInteraction();
   notifyEngineMinimapSelfCheck(false);
   S.hoyolabMapCollapsed = false;
   S.hoyolabMapExpandedBounds = null;

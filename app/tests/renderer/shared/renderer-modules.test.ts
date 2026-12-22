@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 
 import * as DebugSection from '../../../src/control/DebugSection';
 import * as HoyolabMapSection from '../../../src/control/HoyolabMapSection';
-import * as ImportExportSection from '../../../src/control/ImportExportSection';
 import * as LabelSearchSection from '../../../src/control/LabelSearchSection';
 import * as MapCalibrationSection from '../../../src/control/MapCalibrationSection';
 import * as MinimapSection from '../../../src/control/MinimapSection';
@@ -24,7 +23,7 @@ import * as useOverlayTargets from '../../../src/overlay/hooks/useOverlayTargets
 describe('renderer split modules', () => {
   it('imports every extracted section, hook and drawing module', () => {
     const modules = [
-      DebugSection, HoyolabMapSection, ImportExportSection, LabelSearchSection, MapCalibrationSection,
+      DebugSection, HoyolabMapSection, LabelSearchSection, MapCalibrationSection,
       MinimapSection, ProfilesSection, RecognitionControls, ShortcutsSection, SyncSection,
       useControlData, useHoyolabMapControls, useSyncSection, MarkerCanvasViews,
       markerDrawing, useMarkerEngine, useMarkerHover, useOverlayTargets,

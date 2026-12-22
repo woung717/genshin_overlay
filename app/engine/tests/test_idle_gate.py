@@ -8,7 +8,8 @@ import time
 from types import SimpleNamespace
 import cv2
 import numpy as np
-from engine_main import Engine
+import pytest
+from engine_main import Engine, capture_interval_ms
 from minimap_place_cache import MinimapPlaceCache
 from minimap_tracker import POST_CLOSE_GRACE_SECONDS
 
@@ -450,7 +451,7 @@ def test_deep_idle_precheck_hit_returns_to_active_polling():
 
 
 def test_minimap_live_throttles_precheck_without_stopping_tracking():
-    # 미니맵 추적은 20fps로 돌지만, 지도 열림 precheck는 100ms 간격으로
+    # 미니맵 추적은 30~60fps로 돌지만, 지도 열림 precheck는 100ms 간격으로
     # 낮춰 CPU를 줄인다. 간격이 지나면 다시 호출되어야 한다.
     spy = SpyDetector(precheck=False)
     e = idle_engine(spy)
@@ -550,8 +551,17 @@ def test_frame_interval_follows_state_and_fixture_stays_fast():
         assert e._frame_interval() == 1 / 10          # 지도 열림 → 1/fps
         e.map_open = False
         e._minimap_live = True
-        assert e._frame_interval() == .05            # 미니맵 추적 중 20fps
+        assert e._frame_interval() == pytest.approx(1 / 20)  # 미니맵 추적 중 기본 20fps
+        e.config = {"fps": 10, "minimap_fps": 30}
+        assert e._frame_interval() == pytest.approx(1 / 30)  # 30fps 설정
+        e.config = {"fps": 10, "minimap_fps": 60}
+        assert e._frame_interval() == pytest.approx(1 / 60)  # 최대 60fps
+        e.config = {"fps": 10, "minimap_fps": 120}
+        assert e._frame_interval() == pytest.approx(1 / 60)  # 상한 60fps
+        e.config = {"fps": 10, "minimap_fps": 10}
+        assert e._frame_interval() == pytest.approx(1 / 20)  # 하한 20fps
         e._minimap_live = False
+        e.config = {"fps": 10}
         e._active_at = time.monotonic() - 10.0
         assert e._frame_interval() == 1.0            # 절전 조건 → 1초 폴링
         e.detector = SpyDetector(has_lock=False)
@@ -559,6 +569,54 @@ def test_frame_interval_follows_state_and_fixture_stays_fast():
         e.detector = SpyDetector(has_lock=True)
         e.source = "fixture"
         assert e._frame_interval() == .25            # fixture는 절전 폴링 없음
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_transition_and_close_hold_keep_slow_polling_even_with_minimap_live():
+    e = Engine()
+    e.detector = SpyDetector(has_lock=True)
+    e.source = "window"
+    e.config = {"fps": 10, "minimap_fps": 60}
+    try:
+        e._minimap_live = True
+        e._fast_until = time.monotonic() + .5
+        assert e._frame_interval() == pytest.approx(.05)   # 전환 중 20fps
+        e._fast_until = 0.0
+        e._map_close_hold_until = time.monotonic() + 2.5
+        assert e._frame_interval() == pytest.approx(.1)    # 닫힘 hold 10fps
+        e._map_close_hold_until = 0.0
+        assert e._frame_interval() == pytest.approx(1 / 60)  # 추적 중 설정 fps
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_capture_interval_uses_fastest_recognition_part():
+    # 기본 minimap_fps=20, 전환 20fps, 지도 10fps → 가장 빠른 주기는 50ms.
+    assert capture_interval_ms({"fps": 10, "minimap_fps": 20}) == pytest.approx(50.0)
+    # 미니맵 설정이 더 빠르면 그 주기를 쓴다.
+    assert capture_interval_ms({"fps": 10, "minimap_fps": 60}) == pytest.approx(1000 / 60)
+    assert capture_interval_ms({"fps": 10, "minimap_fps": 40}) == pytest.approx(25.0)
+    # 다른 인식 경로가 더 빠를 때도 그 주기를 쓴다.
+    assert capture_interval_ms({"fps": 60, "minimap_fps": 20}) == pytest.approx(1000 / 60)
+    assert capture_interval_ms({"fps": 10}) == pytest.approx(50.0)
+
+
+def test_set_minimap_fps_command_updates_config_and_capture_interval():
+    e = Engine()
+    e.config = {"fps": 10, "minimap_fps": 20}
+    calls = []
+    e.capture = SimpleNamespace(set_capture_interval_ms=lambda ms: calls.append(ms))
+    try:
+        asyncio.run(e.handle_command({"v": 2, "type": "app.set_minimap_fps", "fps": 60}, None))
+        assert e.config["minimap_fps"] == 60
+        assert calls[-1] == pytest.approx(1000 / 60)
+        e._minimap_live = True
+        assert e._frame_interval() == pytest.approx(1 / 60)
+        # 하한 20fps 밖의 값은 20으로 보정된다.
+        asyncio.run(e.handle_command({"v": 2, "type": "app.set_minimap_fps", "fps": 5}, None))
+        assert e.config["minimap_fps"] == 20
+        assert calls[-1] == pytest.approx(50.0)
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)
 
@@ -578,6 +636,44 @@ def test_map_close_grants_post_close_minimap_grace():
         assert e.minimap.resets == [True]
         assert e.minimap.grace_calls == [POST_CLOSE_GRACE_SECONDS]
         assert e._map_close_hold_until > before
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_map_close_wait_keeps_pending_polling_and_passes_loading_flag():
+    """지도 닫힘 검증 중에는 10fps로 대기하고 추적기에 로딩 대기 상태를 넘긴다."""
+    spy = SpyDetector(map_open=False)
+    e = minimap_engine(spy)
+    try:
+        e._minimap_close_pending = True
+        e._minimap_live = True
+        e._fast_until = 0.0
+        e._map_close_hold_until = 0.0
+        assert e._frame_interval() == pytest.approx(.1)
+        e._process([], None, False)
+        assert e.minimap.last_step_kwargs.get("map_close_wait") is True
+        e._minimap_close_pending = False
+        e._process([], None, False)
+        assert e.minimap.last_step_kwargs.get("map_close_wait") is False
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
+
+
+def test_map_close_wait_suppresses_blank_lost_with_real_tracker():
+    """로딩 프레임이 이어져도 미니맵 lost로 앵커를 지우지 않는다."""
+    from minimap_tracker import MinimapTracker
+    spy = SpyDetector(map_open=False)
+    e = minimap_engine(spy)
+    e.minimap = MinimapTracker()
+    e._minimap_close_pending = True
+    e._minimap_resume_at = 0.0
+    e._map_close_hold_until = 0.0
+    try:
+        for _ in range(20):
+            packet = e._process([], None, False)
+            assert packet["minimap"]["visible"] is False
+            assert packet["minimap"]["lost"] is False
+            assert packet["minimap"]["reason"] == "미니맵 준비 중"
     finally:
         e._worker.shutdown(wait=False, cancel_futures=True)
 

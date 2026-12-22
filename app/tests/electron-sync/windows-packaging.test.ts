@@ -135,6 +135,8 @@ describe('Windows portable packaging', () => {
     expect(existsSync(path.join(ROOT, 'electron', 'portable-extension.ts'))).toBe(false);
     expect(existsSync(path.join(ROOT, 'build', 'icon.png'))).toBe(true);
     expect(existsSync(path.join(ROOT, 'build', 'icon.ico'))).toBe(true);
+    expect(existsSync(path.join(ROOT, 'assets', 'icon.png'))).toBe(true);
+    expect(existsSync(path.join(ROOT, 'assets', 'icon.ico'))).toBe(true);
     expect(pkg.build.win.icon).toBe('build/icon.ico');
   });
 });

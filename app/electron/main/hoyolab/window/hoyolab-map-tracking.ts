@@ -1,15 +1,14 @@
 // HoYoLAB 지도 창 추적/표시/위치 동기화.
 import { shouldShowHoyolabMapWindow, HOYOLAB_MAP_TICK_MS, WindowBounds, HOYOLAB_MAP_COLLAPSED_HEIGHT, placeHoyolabMapWindow, HOYOLAB_MAP_COLLAPSED_WIDTH, collapsedShellBounds, collapsedShellOffset } from '../../../hoyolab/hoyolab-map';
-import { log } from '../../../data/db';
 import { screen } from 'electron';
 import { clearMinimapRoster } from '../../minimap/minimap-roster-push';
 import { notifyEngineMinimapAnchor } from '../../minimap/engine-anchor-sync';
 import { broadcast } from '../../overlay/broadcast';
 import { activeMarkerPose } from '../../minimap/minimap-pose-projection';
 import { broadcastMinimapState, logMinimapDiagnostic } from '../../minimap/minimap-state-payload';
-import { hoyolabMapEnabled, hoyolabMapVisible, setHoyolabActivationProtection } from './hoyolab-map-flags';
+import { hoyolabMapEnabled, hoyolabMapVisible } from './hoyolab-map-flags';
 import { centerHoyolabMap, hoyolabWindowInteractive } from './hoyolab-map-open';
-import { broadcastHoyolabMapState, hoyolabMapFollowGame } from './hoyolab-map-state';
+import { broadcastHoyolabMapState, hoyolabMapTrackPlayer } from './hoyolab-map-state';
 import { hoyolabPageBridge } from '../hoyolab-page-bridge';
 import { logFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
@@ -41,7 +40,6 @@ function hoyolabVisibilityDecision(): { normalVisible: boolean; shouldShow: bool
 }
 
 function stopHoyolabTrackingWhenDisallowed(): void {
-  if (S.hoyolabMapInteraction && !S.hoyolabManagerMode) stopHoyolabMapInteraction(false);
   void setHoyolabPageMarker(S.minimapHeadingDeg, false);
   notifyEngineMinimapSelfCheck(false);
   stopHoyolabMapTracking();
@@ -95,51 +93,7 @@ export function startHoyolabMapTracking(): void {
   void tickHoyolabMap();
 }
 
-export function clearHoyolabInteractionTimer(): void {
-  if (!S.hoyolabMapInteractionTimer) return;
-  clearTimeout(S.hoyolabMapInteractionTimer);
-  S.hoyolabMapInteractionTimer = undefined;
-}
-
-export function clearHoyolabMapInteraction(): boolean {
-  clearHoyolabInteractionTimer();
-  if (!S.hoyolabMapInteraction) return false;
-  S.hoyolabMapInteraction = false;
-  return true;
-}
-
-export function clearHoyolabMapInteractionAndArea(): boolean {
-  const changed = clearHoyolabMapInteraction();
-  // 조작 모드에서 페이지의 지역을 직접 바꿨을 수 있다. 다음 추적 tick에
-  // 페이지의 실제 선택을 다시 읽고 게임 위치와 맞춘다.
-  if (changed) invalidateHoyolabAreaSelection();
-  return changed;
-}
-
-export function stopHoyolabMapInteraction(logChange = false): void {
-  if (!clearHoyolabMapInteractionAndArea()) return;
-  if (S.hoyolabManagerMode) {
-    // 같은 창이 관리 모드로 열려 있으면 포커스/이동 가능 상태를 유지한다.
-    if (logChange) log(S.db, 'info', 'hoyolab-map', '지도 조작 모드 종료(관리 모드 유지)');
-    broadcastHoyolabMapState(true);
-    return;
-  }
-  const win = S.hoyolabMapWin;
-  if (win && !win.isDestroyed()) {
-    try {
-      win.setFocusable(false);
-      win.setMovable(false);
-      win.blur();
-      void setHoyolabActivationProtection(win, true);
-    } catch (error) {
-      logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 플레이 모드 전환 실패', error);
-    }
-  }
-  if (logChange) log(S.db, 'info', 'hoyolab-map', '지도 창 플레이 모드(비활성 클릭)');
-  broadcastHoyolabMapState(true);
-}
-
-/** 사용자가 페이지에서 지역을 직접 바꿨을 수 있으므로 다음 tick에 페이지 상태를 다시 읽는다. */
+/** 사용자가 페이지에서 지역을 바꿨을 수 있으므로 다음 tick에 페이지 상태를 다시 읽는다. */
 export function invalidateHoyolabAreaSelection(): void {
   S.hoyolabMapPageAreaId = null;
   S.hoyolabMapPageAreaMapId = null;
@@ -168,9 +122,13 @@ async function performHoyolabMapTick(): Promise<void> {
     await setHoyolabPageMarker(S.minimapHeadingDeg, false);
     return;
   }
-  const markerWanted = pose.mode === 'minimap' && !S.mapOpen;
   S.hoyolabMapLastMapId = pose.mapId;
   S.hoyolabMapLastFloor = pose.floor ?? null;
+  if (!hoyolabMapTrackPlayer()) {
+    await setHoyolabPageMarker(S.minimapHeadingDeg, false);
+    return;
+  }
+  const markerWanted = pose.mode === 'minimap' && !S.mapOpen;
   const centered = await centerHoyolabMap(false);
   await setHoyolabPageMarker(S.minimapHeadingDeg, shouldShowHoyolabMapMarker(markerWanted, centered));
 }
@@ -234,7 +192,7 @@ export function applyHoyolabMapFollow(force = false): void {
 }
 
 function followWindowAndWorkArea(): { win: NonNullable<typeof S.hoyolabMapWin>; current: WindowBounds; workArea: WindowBounds | null } | null {
-  if (!hoyolabMapFollowGame() || hoyolabWindowInteractive()) return null;
+  if (hoyolabWindowInteractive()) return null;
   const win = S.hoyolabMapWin;
   if (!win || win.isDestroyed() || !win.isVisible()) return null;
   // 창을 드래그하는 동안 게임이 잠깐 inactive로 보고되어도 마지막 content rect는

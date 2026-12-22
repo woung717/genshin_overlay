@@ -110,12 +110,10 @@ interface HoyolabMapRuntimeA {
 hoyolabMapTimer: NodeJS.Timeout | undefined;
 hoyolabMapTickSoonTimer: NodeJS.Timeout | undefined;
 hoyolabMapBoundsTimer: NodeJS.Timeout | undefined;
-hoyolabMapInteractionTimer: NodeJS.Timeout | undefined;
 hoyolabMapSizePreviewTimer: NodeJS.Timeout | undefined;
 hoyolabMapSizePreviewUntil: number;
 hoyolabMapTickBusy: boolean;
 hoyolabMapDestroying: boolean;
-hoyolabMapInteraction: boolean;
 hoyolabMapCollapsed: boolean;
 hoyolabMapExpandedBounds: WindowBounds | null;
 hoyolabMapBridgeReady: boolean;
@@ -152,6 +150,9 @@ interface HoyolabAccountRuntime {
 hoyolabMapAccount: string | null;
 hoyolabMapAccountName: string | null;
 hoyolabMapSessionSource: 'manager' | null;
+hoyolabAccountPollTimer: NodeJS.Timeout | undefined;
+hoyolabAccountPollBusy: boolean;
+hoyolabSyncPanelVisible: boolean;
 HOYOLAB_VIEW_BACKGROUND: "#0f1216";
 }
 
@@ -385,6 +386,7 @@ interface ShortcutRuntime {
 shortcutDefaults: { toggle: string; quit: string; };
 registeredShortcuts: { toggle: string; quit: string } | null;
 roleByAccelerator: Map<string, "toggle" | "quit">;
+shortcutsCaptureSuspended: boolean;
 }
 
 export type MainState = RuntimeHelpers & TimingConstantsA & TimingConstantsB & CoreRuntime & UpdateRuntime & WindowRuntime & HoyolabViewRuntime & HoyolabMapRuntimeA & HoyolabMapRuntimeB & HoyolabAreaRuntime & HoyolabAccountRuntime & HoyolabFilterRuntime & OverlayCaptureRuntime & GameViewportRuntime & MapLocationRuntime & MinimapTrackingRuntime & MinimapStatusRuntime & MinimapCloseRuntime & MinimapScaleRuntime & MapSelectionRuntime & EngineStatusRuntime & MarkerRosterRuntime & FixtureInputRuntime & CalibrationConfig & CalibrationTrackingRuntime & InputTargetsRuntime & InputReceivingRuntime & InputGestureRuntime & DiagnosticsRuntime & ResourceRuntime & IpcHandlersRuntime & SelftestRuntime & ShortcutRuntime;

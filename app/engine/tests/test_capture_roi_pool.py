@@ -83,6 +83,23 @@ def test_normalize_roi_accepts_forms_clips_and_rejects_bad():
             normalize_roi(bad, 100, 50)
 
 
+def test_capture_interval_propagates_to_provider():
+    class IntervalProvider(Provider):
+        def __init__(self):
+            super().__init__()
+            self.intervals = []
+
+        def set_capture_interval_ms(self, value):
+            self.intervals.append(value)
+
+    p = IntervalProvider()
+    cap = WindowCapture(provider=p)
+    cap.set_capture_interval_ms(25.0)
+    assert p.intervals == [25.0]
+    cap.set_capture_interval_ms(0)
+    assert p.intervals[-1] is None
+
+
 def test_capture_roi_uses_provider_grab_region_and_maps_rect(monkeypatch):
     monkeypatch.delenv("GENSHIN_OVERLAY_GUARD_NOCAPTURE", raising=False)
 

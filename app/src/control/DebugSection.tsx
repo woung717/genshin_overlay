@@ -52,12 +52,7 @@ export default function DebugSection({ state }: { state: Record<string, unknown>
       if (failure) { dispatch({ type: 'fail', message: failure }); setEnabled(!value); return; }
       const next = r?.enabled === true;
       setEnabled(next);
-      dispatch({
-        type: 'success',
-        message: next
-          ? '이제 스크린샷·녹화에 마커와 지도 창이 함께 찍혀요.'
-          : '다시 원래대로, 캡처에서는 마커와 지도 창이 찍히지 않아요.',
-      });
+      dispatch({ type: 'success', message: '' });
     } catch (e) {
       dispatch({ type: 'fail', message: '설정 실패: ' + String(e) });
       setEnabled(!value);
@@ -68,18 +63,20 @@ export default function DebugSection({ state }: { state: Record<string, unknown>
     <section className="card card-debug">
       <div className="card-head">
         <div className="card-heading">
-          <h2 className="card-title">캡처한 화면에 마커 보이게 하기<HelpTip text="캡처·녹화 화면에 마커와 지도 창을 함께 표시해요." /></h2>
+          <h2 className="card-title">캡처한 화면에 마커 표시<HelpTip text="캡처·녹화 화면에 마커와 지도 창을 함께 표시해요." /></h2>
         </div>
-      </div>
-      <label className="check check-main">
-        <input
-          type="checkbox"
-          checked={enabled === true}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled === true}
+          aria-label="캡처한 화면에 마커 표시"
+          className="switch"
           disabled={enabled === null}
-          onChange={(e) => void toggle(e.target.checked)}
-        />
-        스크린샷·녹화에 마커와 지도 창도 함께 찍기
-      </label>
+          onClick={() => void toggle(!(enabled === true))}
+        >
+          <span className="switch-track"><span className="switch-thumb" /></span>
+        </button>
+      </div>
       {status.message && (
         <p role={status.failed ? 'alert' : 'status'} className={`status-line${status.failed ? ' status-error' : ' status-warn'}`} style={{ marginTop: 10 }}>
           {status.message}

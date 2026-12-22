@@ -1,4 +1,4 @@
-// SQLite 재시작 영속성 + 실행 취소 + 필터/collected 분리 검증.
+// SQLite 재시작 영속성 + 필터/collected 분리 검증.
 import { describe, expect, it, beforeEach } from 'vitest';
 import { openDb } from '../../electron/data/db';
 import { Persist } from '../../electron/data/persist/persist';
@@ -12,11 +12,6 @@ const TMP = mkdtempSync(path.join(os.tmpdir(), 'genshin-overlay-db-'));
 const CALIBRATION_POINT_ID = 100673;
 const EMPTY_CALIBRATION_OVERRIDES: Record<string, unknown> = {};
 
-function requireUndo<T>(undo: T | null): T {
-  if (!undo) throw new Error('undo entry missing');
-  return undo;
-}
-
 beforeEach(() => {
   for (const f of ['genshin-overlay.sqlite3']) {
     rmSafe(path.join(TMP, f));
@@ -27,14 +22,13 @@ function rmSafe(p: string): void {
 }
 
 describe('SQLite persistence', () => {
-  it('재시작 후 필터·설정·collected·undo가 유지된다', () => {
+  it('재시작 후 필터·설정·collected가 유지된다', () => {
     const db1 = openDb(TMP, 'test-app-root');
     const p1 = new Persist(db1);
     p1.setLabelFilter(13, false);
     p1.setSetting('panel', { opacity: 0.85, markerSize: 1.3, hideCollected: true });
     p1.upsertMarkers([{ map_id: 2, point_id: 107135, label_id: 46, area_id: 16, x: 10300, y: 4680, floor_id: null, group_id: null, source: 'bundled' }]);
-    const r = p1.applyCollected(2, [{ point_id: 107135, collected: true, source: 'local' }]);
-    p1.pushUndo({ kind: 'collected', map_id: 2, entries: r.previous });
+    p1.applyCollected(2, [{ point_id: 107135, collected: true, source: 'local' }]);
     p1.setAllLabelFilters(false);
     expect(Array.from(p1.getLabelFilters().entries()).filter(([, v]) => v)).toHaveLength(0);
     db1.close();
@@ -45,25 +39,48 @@ describe('SQLite persistence', () => {
     expect(p2.getLabelFilters().get(13)).toBe(false);
     expect(p2.getCollected(2).has(107135)).toBe(true);
     expect(p2.getSettingValidated('panel', {}, isPanelSettingsPartial).opacity).toBe(0.85);
-    const undo = requireUndo(p2.popUndo());
-    expect(undo.kind).toBe('collected');
-    expect(undo.entries[0]).toMatchObject({ point_id: 107135, collected: false });
-    // undo 적용 → 수집 상태 복원
-    p2.applyCollected(2, undo.entries.map((e) => ({ point_id: e.point_id, collected: e.collected })));
-    expect(p2.getCollected(2).has(107135)).toBe(false);
   });
 
-  it('일괄 해제 후 실행 취소가 개별+일괄을 되돌린다', () => {
+  it('일괄 해제 후 개별 수집 상태 변경이 정상 반영된다', () => {
     const db = openDb(TMP + '_batch.sqlite3', 'test-app-root');
     const p = new Persist(db);
     const pts = [1, 2, 3, 4];
     p.upsertMarkers(pts.map((id) => ({ map_id: 2, point_id: id, label_id: 13, area_id: 1, x: 100, y: 100, floor_id: null, group_id: null, source: 'bundled' })));
-    const r1 = p.applyCollected(2, pts.map((point_id) => ({ point_id, collected: true })));
-    p.pushUndo({ kind: 'collected', map_id: 2, entries: r1.previous });
+    p.applyCollected(2, pts.map((point_id) => ({ point_id, collected: true })));
     expect(p.getCollected(2).size).toBe(4);
-    const undo = requireUndo(p.popUndo());
-    p.applyCollected(2, undo.entries.map((e) => ({ point_id: e.point_id, collected: e.collected })));
+    p.applyCollected(2, pts.map((point_id) => ({ point_id, collected: false })));
     expect(p.getCollected(2).size).toBe(0);
+    p.applyCollected(2, [{ point_id: 2, collected: true }]);
+    expect([...p.getCollected(2)]).toEqual([2]);
+  });
+
+  it('새 프로필에는 제외한 마커 유형그룹만 기본 숨김으로 저장하고 사용자 변경은 보존한다', () => {
+    const db = openDb(TMP + '_initial_filters.sqlite3', 'test-app-root');
+    const p = new Persist(db);
+    p.upsertLabelMeta([
+      { label_id: 1, name: '워프 지점', parent_id: 0, map_id: 2 },
+      { label_id: 2, name: '일곱신상', parent_id: 1, map_id: 2 },
+      { label_id: 11, name: '광물', parent_id: 0, map_id: 2 },
+      { label_id: 12, name: '철 광석', parent_id: 11, map_id: 2 },
+      { label_id: 50, name: '적', parent_id: 0, map_id: 2 },
+      { label_id: 51, name: '슬라임', parent_id: 50, map_id: 2 },
+    ]);
+    expect(p.ensureInitialLabelFilters()).toBe(true);
+    expect(p.getLabelFilters().get(2)).toBeUndefined(); // 기본 표시(미저장=켜짐)
+    expect(p.getLabelFilters().get(11)).toBe(false);
+    expect(p.getLabelFilters().get(12)).toBe(false);
+    expect(p.getLabelFilters().get(50)).toBe(false);
+    expect(p.getLabelFilters().get(51)).toBe(false);
+    // 두 번째 호출은 기존 값을 덮어쓰지 않는다.
+    p.setLabelFilter(12, true);
+    expect(p.ensureInitialLabelFilters()).toBe(false);
+    expect(p.getLabelFilters().get(12)).toBe(true);
+    // 새 프로필도 같은 기본값을 받는다.
+    const b = p.createProfile('새 프로필');
+    expect(b.ensureInitialLabelFilters()).toBe(true);
+    expect(b.getLabelFilters().get(12)).toBe(false);
+    expect(b.getLabelFilters().get(2)).toBeUndefined();
+    db.close();
   });
 
   it('필터 변경은 collected·즐겨찾기를 절대 수정하지 않는다', () => {

@@ -114,23 +114,11 @@ describe('persistence module layers', () => {
     db.close();
   });
 
-  it('throws explicitly for a missing profile row and rejects malformed undo payloads', () => {
+  it('throws explicitly for a missing profile row', () => {
     const db = freshDb();
     expect(() => new PersistBase(db, 'missing-profile')).toThrow(/프로필 없음/);
     const persist = new Persist(db);
     expect(persist.profile()).toMatchObject({ id: persist.profileId, kind: 'local' });
-    const insert = db.prepare('INSERT INTO undo_log(profile_id,created_at,payload) VALUES (?,?,?)');
-    const now = Date.now();
-    insert.run(persist.profileId, now, 'not-json');
-    expect(persist.popUndo()).toBeNull();
-    insert.run(persist.profileId, now + 1, JSON.stringify({ kind: 'invalid', map_id: 2, entries: [] }));
-    expect(persist.popUndo()).toBeNull();
-    insert.run(persist.profileId, now + 2, JSON.stringify({ kind: 'collected', map_id: 2, entries: [{ point_id: 1, collected: true }] }));
-    expect(persist.popUndo()).toBeNull();
-    insert.run(persist.profileId, now + 3, JSON.stringify({ kind: 'collected', map_id: 2, entries: [{ point_id: 1, collected: true, favorite: false }] }));
-    expect(persist.popUndo()).toEqual({
-      kind: 'collected', map_id: 2, entries: [{ point_id: 1, collected: true, favorite: false }],
-    });
     db.close();
   });
 });

@@ -4,11 +4,9 @@ import { deadlineLogged, withDeadline } from '../../support/deadline';
 import { logIpcFailure } from '../../support/errorhandler';
 import { parseReusableSnapshot } from '../../hoyolab/hoyolab';
 import { ensureHoyolabManagerReady } from '../hoyolab/window/hoyolab-manager-window';
-import { refreshHoyolabMapAccount } from '../hoyolab/hoyolab-manager-state';
 import { applyRemoteSnapshot } from '../hoyolab/hoyolab-collection-mutations';
 import { backupCurrentProfile } from '../../data/profile-backup';
 import { ensureWritableAccount, remoteCollectedSnapshot, remoteDiff } from '../hoyolab/hoyolab-remote-sync';
-import { broadcastProfile } from '../runtime/profiles-progress';
 import { maybeFocusBrowserMap } from '../hoyolab/window/hoyolab-browser-focus';
 import { S } from '../../main-state';
 
@@ -37,21 +35,6 @@ export async function runRemoteSyncAction(options: RemoteSyncActionOptions): Pro
     options.fn,
     deadlineLogged(options.deadlineLabel ?? options.label),
   );
-}
-
-async function connectSyncAccount(): Promise<unknown> {
-  const accountResult = await refreshHoyolabMapAccount('manual');
-  if (!accountResult.ok || !accountResult.account) {
-    return { error: accountResult.error ?? 'HoYoLAB 로그인 계정을 확인하지 못했습니다. 관리 창에서 로그인한 뒤 다시 시도해 주세요.' };
-  }
-  try {
-    S.persist.linkProfile(accountResult.account);
-  } catch (error) {
-    logIpcFailure(S.db, 'ipc', 'sync:connect', error);
-    return { error: String(error) };
-  }
-  broadcastProfile();
-  return { ok: true, account: accountResult.account, account_name: accountResult.name ?? null };
 }
 
 async function refreshSyncSnapshot(): Promise<unknown> {
@@ -140,20 +123,6 @@ async function pushAllToRemote(payload: unknown): Promise<unknown> {
   return { ok: true, queued: ops.length, backup };
 }
 
-function flushPendingSync(): Promise<number> {
-  return S.sync.flushPending(true);
-}
-
-function handleSyncConnect(): Promise<unknown> {
-  return runRemoteSyncAction({
-    channel: 'sync:connect',
-    deniedAction: '원격 계정 연결',
-    label: '계정 연결',
-    timeoutMs: 20000,
-    fn: connectSyncAccount,
-  });
-}
-
 function handleSyncRefresh(): Promise<unknown> {
   return runRemoteSyncAction({
     channel: 'sync:refresh',
@@ -162,14 +131,6 @@ function handleSyncRefresh(): Promise<unknown> {
     timeoutMs: 45000,
     fn: refreshSyncSnapshot,
   });
-}
-
-function handleSyncFollow(payload: unknown): unknown {
-  if (!isRecord(payload) || typeof payload.enabled !== 'boolean') return { error: '게임 위치 추적 설정 값 오류' };
-  const enabled = payload.enabled;
-  S.persist.setSetting('browser.follow_game', enabled);
-  if (enabled) maybeFocusBrowserMap({ force: true });
-  return { ok: true, enabled };
 }
 
 function handleSyncFocusNow(): Promise<unknown> {
@@ -215,24 +176,12 @@ function handleSyncPushAll(payload: unknown): Promise<unknown> {
   });
 }
 
-function handleSyncFlush(): Promise<unknown> {
-  return runRemoteSyncAction({
-    channel: 'sync:flush',
-    label: '대기 변경 전송',
-    timeoutMs: 120000,
-    fn: flushPendingSync,
-  });
-}
-
 export function buildSyncHandlers(): Record<string, (payload: unknown, sender?: Electron.WebContents) => Promise<unknown> | unknown> {
   return {
-    'sync:connect': handleSyncConnect,
     'sync:refresh': handleSyncRefresh,
-    'sync:follow': handleSyncFollow,
     'sync:focus_now': handleSyncFocusNow,
     'sync:diff': handleSyncDiff,
     'sync:apply_remote': handleSyncApplyRemote,
     'sync:push_all': handleSyncPushAll,
-    'sync:flush': handleSyncFlush,
   };
 }

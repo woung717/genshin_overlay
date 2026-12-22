@@ -40,6 +40,7 @@ export class HoYoSync {
   private _accountKnown = false;
   private _lastError: string | null = null;
   private _pageMapId: number | null = null;
+  private lastAccountMissingLogAt = 0;
   onStatusChange: ((status: SyncStatus) => void) | null = null;
 
   constructor(private persist: Persist, private db: Db) {}
@@ -281,8 +282,12 @@ export class HoYoSync {
       this._accountKnown = Boolean(msg.account);
       this._status = msg.account ? 'ready' : 'account_unknown';
       if (!msg.account) {
-        this._lastError = 'HoYoLAB 로그인 계정을 확인하지 못했습니다.';
-        this.safeLog('warn', 'sync', `HoYoLAB 계정 없음: ${msg.diagnostic ?? '진단 정보 없음'}`);
+        this._lastError = 'HoYoLAB 로그인 계정을 확인하지 못했습니다. HoYoLAB 지도창에서 로그인해주세요.';
+        const now = Date.now();
+        if (now - this.lastAccountMissingLogAt >= 60_000) {
+          this.lastAccountMissingLogAt = now;
+          this.safeLog('warn', 'sync', `HoYoLAB 계정 없음: ${msg.diagnostic ?? '진단 정보 없음'}`);
+        }
       } else {
         this._lastError = null;
         this.scheduleFlush();

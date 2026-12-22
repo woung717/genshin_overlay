@@ -142,6 +142,26 @@ def test_reset_clears_scene_hist_and_lock_is_kept():
     assert det.is_open is False
 
 
+def test_quick_close_does_not_scene_cut_when_map_anchors_still_visible():
+    """확대/축소로 히스토그램이 크게 변해도 지도 앵커가 남아 있으면 닫지 않는다."""
+    det = MapUiDetector(str(TEMPLATES))
+    frame_a, frame_b = _dark(), _bright()
+    _open_detector_state(det, frame_a)
+    shape = det._prep_shape(frame_a)
+    det._hits["map_close"] = (*shape, 10, 10, 50, 50)
+    checks = []
+    det._quick_close_checks = lambda *a, **k: checks.append(1) or False
+    assert det.quick_close(frame_b) is False
+    assert det.is_open is True
+    assert det.last_quick_close_scene_cut is False
+    assert checks == [1]
+    # 앵커가 사라진 장면 전환이면 기존처럼 즉시 닫는다.
+    det._quick_close_checks = lambda *a, **k: True
+    assert det.quick_close(frame_a) is True
+    assert det.last_quick_close_scene_cut is True
+    assert det.is_open is False
+
+
 def test_opening_map_from_closed_world_never_scene_cuts():
     det = MapUiDetector(str(TEMPLATES))
     det.open_frames_required = 1

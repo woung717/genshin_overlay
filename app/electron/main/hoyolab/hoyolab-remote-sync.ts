@@ -31,7 +31,7 @@ function remoteSnapshotFailure(result: RemoteRefreshResult): string | null {
       : 'HoYoLAB 관리 창 응답이 없습니다. 관리 창 상태를 확인한 뒤 다시 시도해 주세요.';
   }
   if (!result.ok) return result.error ?? 'HoYoLAB 조회 실패';
-  if (!result.account) return 'HoYoLAB 로그인 계정을 확인하지 못했습니다. 관리 창에서 로그인해 주세요.';
+  if (!result.account) return 'HoYoLAB 로그인 계정을 확인하지 못했습니다. HoYoLAB 지도창에서 로그인해주세요.';
   if (!result.complete) return '원격 수집 목록이 완전한 스냅샷으로 확인되지 않아 덮어쓰지 않았습니다.';
   return null;
 }
@@ -58,7 +58,7 @@ export async function remoteCollectedSnapshot(reuse: RemoteSnapshotReuse | null 
   const snapshotResponse = await S.sync.refreshRemote(mapId, null, null, 'manual_refresh', false);
   const error = remoteSnapshotFailure(snapshotResponse);
   if (error) return { ok: false, error };
-  if (!snapshotResponse || !snapshotResponse.account) return { ok: false, error: 'HoYoLAB 로그인 계정을 확인하지 못했습니다. 관리 창에서 로그인해 주세요.' };
+  if (!snapshotResponse || !snapshotResponse.account) return { ok: false, error: 'HoYoLAB 로그인 계정을 확인하지 못했습니다. HoYoLAB 지도창에서 로그인해주세요.' };
   log(S.db, 'info', 'sync', `원격 상태 읽기 완료 map=${mapId} collected=${(snapshotResponse.collected ?? []).length} elapsed=${Date.now() - startedAt}ms`);
   return { ok: true, mapId, account: snapshotResponse.account, collected: snapshotResponse.collected ?? [] };
 }

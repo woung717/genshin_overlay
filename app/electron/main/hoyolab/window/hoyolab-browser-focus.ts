@@ -1,11 +1,10 @@
 // 게임 지도 위치를 HoYoLAB 지도 중심 이동으로 연계한다.
 import type { HoyolabFocusResponse } from '../../../hoyolab/hoyolab';
-import { FocusPoint, focusPointFromPose, pickStaleFocus, shouldFocus, HOYOLAB_ATLAS_OFFSETS as HOYOLAB_OFFSET } from '../../../hoyolab/browser-focus';
+import { FocusPoint, focusPointFromPose, pickStaleFocus, HOYOLAB_ATLAS_OFFSETS as HOYOLAB_OFFSET } from '../../../hoyolab/browser-focus';
 import { log } from '../../../data/db';
 import { logFailure } from '../../../support/errorhandler';
 import { viewBBox } from '../../../map/projection';
 import { pushMarkers } from '../../minimap/minimap-roster-push';
-import { isBooleanSetting } from '../../../data/persist/persist-base';
 import { S } from '../../../main-state';
 
 function resolveCurrentMapFocusPoint(now: number): { point: FocusPoint | null; failed: boolean } {
@@ -18,17 +17,13 @@ function resolveCurrentMapFocusPoint(now: number): { point: FocusPoint | null; f
   return { point, failed: false };
 }
 
-export function maybeFocusBrowserMap(opts: { force?: boolean; requireSetting?: boolean; wait?: boolean } = {}): { ok: boolean; reason?: string; skipped?: boolean; stale?: boolean; focus?: Promise<HoyolabFocusResponse | null> } {
+export function maybeFocusBrowserMap(opts: { force?: boolean; wait?: boolean } = {}): { ok: boolean; reason?: string; skipped?: boolean; stale?: boolean; focus?: Promise<HoyolabFocusResponse | null> } {
   const force = opts.force === true;
   if (S.fixtureMode) return { ok: false, reason: 'fixture 모드에서는 지도 이동을 보내지 않습니다.' };
-  const follow = S.persist.getSettingValidated<boolean>('browser.follow_game', false, isBooleanSetting);
   const now = Date.now();
   // 현재 게임 지도·위치가 확인되면 항상 마지막 인식 지점을 갱신한다.
-  // 자동 반영이 꺼져 있어도 수동 '현재 위치로 이동'은 이 값을 사용할 수 있다.
   const current = resolveCurrentMapFocusPoint(now);
   if (current.failed) return { ok: false, reason: '지원하지 않는 지도이거나 좌표를 계산할 수 없습니다.' };
-  if (opts.requireSetting && !follow) return { ok: false, reason: '게임 위치 추적이 꺼져 있습니다.' };
-  if (!force && !follow) return { ok: false, reason: '게임 위치 추적이 꺼져 있습니다.' };
   // 수동 이동은 게임 지도를 닫은 뒤에도 최근 인식 위치로 한 번 이동할 수 있다.
   let point: FocusPoint | null = current.point;
   let stale = false;
@@ -39,7 +34,6 @@ export function maybeFocusBrowserMap(opts: { force?: boolean; requireSetting?: b
   if (!point) {
     return { ok: false, reason: '게임 지도 위치가 아직 확인되지 않았습니다. 게임 지도를 연 뒤 다시 시도해 주세요.' };
   }
-  if (!force && !shouldFocus(S.lastBrowserFocus, point, now)) return { ok: true, skipped: true };
   const focus = S.sync.focusRemote(point.mapId, point.x, point.y);
   if (!focus) {
     return { ok: false, reason: 'HoYoLAB 관리 창이 준비되지 않았습니다.' };

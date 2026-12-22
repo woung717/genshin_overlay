@@ -166,7 +166,7 @@ describe('관리 창 전환 회귀 검사', () => {
     const handler = pinSource.slice(start, end);
     expect(handler).toContain('persist.getCollected(mapId).has(pointId) === marked');
     expect(handler).toContain('persist.applyCollected(');
-    expect(handler).toContain("persist.pushUndo({ kind: 'collected'");
+    expect(handler).not.toContain('pushUndo');
     expect(handler).toContain('persist.supersedePendingOps');
     expect(handler).not.toContain('applyFavorites');
     expect(handler).not.toContain('getFavorites');
@@ -195,9 +195,10 @@ describe('관리 창 전환 회귀 검사', () => {
   it('앱 시작 시 로그인되어 있지 않으면 오른쪽 아래 토스트로 안내하고 관리 창 열기 버튼을 제공한다', () => {
     const control = readTree(path.join(ROOT, 'src', 'control'));
     expect(control).toContain('data-login-toast');
-    expect(control).toContain('HoYoLAB 연동하려면 로그인이 필요해요.');
+    expect(control).toContain('HoYoLAB과 연동하려면 로그인이 필요해요.');
     expect(control).toContain("'hoyolab_manager:open'");
-    expect(control).toContain('관리 창 열기');
+    expect(control).toContain('HoYoLAB 지도창 열기');
+    expect(control).toContain('더 이상 표시하지 않기');
     expect(control).toContain('right: 20');
     expect(control).toContain('bottom: 20');
   });

@@ -24,8 +24,9 @@ class MotionState:
     stable: bool
     changed: bool
     revision: int
-    # changed일 때 원인. engine은 structure/uncertain일 때만 이전 인식 결과를
-    # 재사용한다. geometry(실제 이동·확대)는 항상 재인식한다.
+    # changed일 때 원인. engine은 structure/uncertain/geometry 모두
+    # same_map_view로 실제 같은 화면인지 확인한 뒤 날씨(눈·안개)로 인한
+    # 오탐이면 이전 인식 결과를 유지하고, 실제 이동·확대만 재인식한다.
     reason: str = ''
 
 
@@ -76,6 +77,44 @@ def _frame_features(frame):
     x0,x1=int(w*.14),max(int(w*.82),int(w*.14)+1)
     crop=frame[y0:y1,x0:x1]
     return texture_of(_gray_small(crop)),_chroma_of_small(_color_small(crop))
+
+
+def _panel_ignored_region(shape, exclusions, box, width, height):
+    """오른쪽 상세 패널 영역을 축소 텍스처 좌표의 무시 마스크로 만든다.
+
+    워프/신상 클릭으로 패널이 열고 닫히면 화면과 제외 마스크가 바뀐다. 이
+    영역을 모션 기준에서 무시해 패널 클릭만으로 마커가 페이드/재인식되지
+    않게 한다. 작은 HUD 앵커나 일반 제외 영역은 대상이 아니다.
+    """
+    ignored=np.zeros((height,width),bool)
+    h,w=shape[:2]
+    if h<=0 or w<=0 or not exclusions:
+        return ignored
+    y0,y1,x0,x1=box
+    ch,cw=y1-y0,x1-x0
+    if ch<=0 or cw<=0:
+        return ignored
+    for r in exclusions:
+        try:
+            if isinstance(r,dict):
+                x,y,rw,rh=(float(r[k]) for k in ("x","y","width","height"))
+            else:
+                x,y,rw,rh=(float(v) for v in r[:4])
+        except (KeyError,TypeError,ValueError):
+            continue
+        if rw < w*.15 or rh < h*.5 or x < w*.45:
+            continue
+        px0=max(0.0,x-x0);px1=min(float(cw),x+rw-x0)
+        py0=max(0.0,y-y0);py1=min(float(ch),y+rh-y0)
+        if px1<=px0 or py1<=py0:
+            continue
+        sx0=max(0,int(np.floor(px0*width/cw))-8)
+        sx1=min(width,int(np.ceil(px1*width/cw))+8)
+        sy0=max(0,int(np.floor(py0*height/ch))-8)
+        sy1=min(height,int(np.ceil(py1*height/ch))+8)
+        if sx1>sx0 and sy1>sy0:
+            ignored[sy0:sy1,sx0:sx1]=True
+    return ignored
 
 
 def _view_of(texture,chroma):
@@ -170,6 +209,7 @@ class MotionGate:
         self.revision=0
         self._current_color=None
         self._current_texture=None
+        self.ignored=None
 
     @staticmethod
     def _texture(small):
@@ -193,6 +233,8 @@ class MotionGate:
         kernel=np.ones((3,3),np.uint8)
         unmatched=((edges>0)&(cv2.dilate(self.edges,kernel)==0))|((self.edges>0)&(cv2.dilate(edges,kernel)==0))
         unmatched&=self.mask
+        if self.ignored is not None:
+            unmatched&=~self.ignored
         _,_,stats,_=cv2.connectedComponentsWithStats(unmatched.astype(np.uint8),connectivity=8)
         span=max(24,current.shape[1]*.1)
         return any(s[cv2.CC_STAT_AREA]>=60 and max(s[cv2.CC_STAT_WIDTH],s[cv2.CC_STAT_HEIGHT])>=span for s in stats[1:])
@@ -244,8 +286,7 @@ class MotionGate:
     def observe(self, frame, exclusions=(), *, now=None):
         now=time.monotonic() if now is None else now
         h,w=frame.shape[:2]
-        y0,y1=int(h*.16),max(int(h*.84),int(h*.16)+1)
-        x0,x1=int(w*.14),max(int(w*.82),int(w*.14)+1)
+        y0,y1,x0,x1=int(h*.16),max(int(h*.84),int(h*.16)+1),int(w*.14),max(int(w*.82),int(w*.14)+1)
         crop=frame[y0:y1,x0:x1]
         width,height=_small_size(crop)
         gray=_gray_small(crop)
@@ -253,8 +294,28 @@ class MotionGate:
         texture=self._texture(gray)
         self._current_color=_color_small(crop)
         self._current_texture=texture
+        panel_ignored=_panel_ignored_region(frame.shape,exclusions,(y0,y1,x0,x1),width,height)
+        shape_reset=(self.frame_shape!=frame.shape[:2] or self.reference is None
+                     or self.reference.shape!=texture.shape
+                     or self.ignored is None or self.ignored.shape!=panel_ignored.shape)
+        if shape_reset:
+            self.ignored=panel_ignored
+            reset=True
+        else:
+            # 패널 영역은 이전/현재 모두 비교에서 제외한다. 패널 열림/닫힘만으로
+            # 마스크가 달라졌다고 모션 기준을 재설정하지 않는다.
+            compare_ignored=self.ignored|panel_ignored
+            reset=not np.array_equal(mask&~compare_ignored,self.mask&~compare_ignored)
+            self.ignored=compare_ignored
         terrain=self._terrain_mask(gray,mask)
-        reset=self.frame_shape!=frame.shape[:2] or self.reference is None or self.reference.shape!=texture.shape or not np.array_equal(mask,self.mask)
+        if self.ignored.any():
+            terrain[self.ignored]=0
+            if self.points is not None and len(self.points)>0:
+                px=np.clip(np.round(self.points[:,0,0]).astype(int),0,width-1)
+                py=np.clip(np.round(self.points[:,0,1]).astype(int),0,height-1)
+                keep=~self.ignored[py,px]
+                if not keep.all():
+                    self.points=self.points[keep]
         reason='reset' if reset else (self._camera_changed(texture,terrain) if self.delay>0 else None)
         changed=reason is not None
         if changed:

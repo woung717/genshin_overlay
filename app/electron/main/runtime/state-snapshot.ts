@@ -31,7 +31,6 @@ export interface StateSnapshot {
   };
   sync: typeof S.sync.status;
   debug: { captureOverlay: boolean };
-  browserFollow: boolean;
   hoyolabMap: ReturnType<typeof hoyolabMapStatePayload>;
   gameWindows: ReturnType<typeof S.gameWindowsService.list>;
   filters: Record<string, boolean>;
@@ -58,7 +57,6 @@ export function buildStateSnapshot(): StateSnapshot {
     map: { open: S.mapOpen, located: S.mapLocated, zoom: S.latestLocation?.zoom ?? null, marker_zoom_scale: S.markerZoomScale, floor: S.lastFloor, map_id: S.currentMapId },
     sync: S.sync.status,
     debug: { captureOverlay: captureOverlayEnabled() },
-    browserFollow: S.persist.getSettingValidated<boolean>('browser.follow_game', false, isBooleanSetting),
     hoyolabMap: hoyolabMapStatePayload(),
     gameWindows: S.gameWindowsService.list(),
     filters: Object.fromEntries(S.persist.getLabelFilters()),

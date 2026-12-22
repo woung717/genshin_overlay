@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../src/bridge', () => ({ bridge: { invoke: vi.fn(async () => null) } }));
 
-import CaptureControls, { acceptCapture } from '../../../src/control/CaptureControls';
+import CaptureControls, { acceptCapture, captureStatusColor } from '../../../src/control/CaptureControls';
 import { useApp } from '../../../src/store';
 import { emptyCaptureDiagnostics, type CaptureDiagnostics } from '../../../electron/capture/capture-status';
 import { colors } from '../../../src/control/model/theme';
@@ -54,14 +54,37 @@ describe('CaptureControls', () => {
     const html = renderToStaticMarkup(React.createElement(CaptureControls, { release: false }));
     expect(html).toContain('data-capture-status="1"');
     expect(html).toContain('캡처 상태');
+    expect(html).not.toContain('data-capture-hint');
+    expect(html).not.toContain('아래 목록에서 실제 게임 화면이 있는 창을 선택해 주세요.');
     expect(html).toContain('아직 선택하지 않았습니다');
     expect(html).toContain('data-capture-action="start"');
     expect(html).toContain('data-capture-action="stop"');
-    expect(html).toContain('data-thumbnail-notice="1"');
+    expect(html).toContain('원신 게임창 선택');
+    expect(html).not.toContain('캡처할 게임 창 선택');
+    expect(html).not.toContain('data-thumbnail-notice');
+    expect(html).not.toContain('5초마다 자동 갱신');
+    expect(html).not.toContain('이미지는 파일로 저장하지 않습니다');
+    // 상태 자세히 보기에는 이벤트 기록 목록을 표시하지 않는다.
+    useApp.setState({ capture: { ...readyCapture(), events: [{ at: 1, text: '게임으로 돌아가세요' }] } });
+    const withEvents = renderToStaticMarkup(React.createElement(CaptureControls, { release: false }));
+    expect(withEvents).toContain('상태 자세히 보기');
+    expect(withEvents).not.toContain('event-list');
+    expect(withEvents).not.toContain('게임으로 돌아가세요');
     expect(html).toContain('엔진: starting');
-    expect(html).toContain(colors.warning);
+    expect(html).toContain(colors.info);
     expect(html).toContain(colors.brand);
     expect(html).toContain(colors.border);
+  });
+
+  it('uses a distinct semantic color for each rough capture status', () => {
+    expect(captureStatusColor('stopped')).toBe(colors.textMuted);
+    expect(captureStatusColor('running')).toBe(colors.brandDark);
+    expect(captureStatusColor('preparing')).toBe(colors.info);
+    expect(captureStatusColor('selecting')).toBe(colors.warning);
+    expect(captureStatusColor('needs_selection')).toBe(colors.warningDark);
+    expect(captureStatusColor('selection_failed')).toBe(colors.danger);
+    expect(captureStatusColor('error')).toBe(colors.danger);
+    expect(captureStatusColor('test')).toBe(colors.brand);
   });
 
   it('hides engine diagnostics in release builds', () => {

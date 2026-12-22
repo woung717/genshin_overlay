@@ -75,13 +75,15 @@ import sys,json,struct
 for line in sys.stdin:
  r=json.loads(line)
  assert r['window_id']==123 and r['frame']['width']==2
- h={'ok':True,'window_id':123,'width':2,'height':1,'format':'BGRA','payload_bytes':8,'frame':r['frame'],'backend':r['mode']}
+ h={'ok':True,'window_id':123,'width':2,'height':1,'format':'BGRA','payload_bytes':8,'frame':r['frame'],'backend':r['mode'],'interval':r.get('min_frame_interval_ms')}
  b=json.dumps(h).encode();sys.stdout.buffer.write(struct.pack('<I',len(b))+b+bytes(8));sys.stdout.buffer.flush()
 ''');helper.chmod(0o755)
     c=ScreenKitClient(helper)
     try:
         frame={'x':0,'y':0,'width':2,'height':1}
         c.grab('123',frame);assert c.last_header['backend']=='stream'
+        assert c.last_header['interval'] is None
+        c.grab('123',frame,min_frame_interval_ms=25.0);assert c.last_header['interval']==25.0
         monkeypatch.setenv('GENSHIN_OVERLAY_CAPTURE_MODE','screenshot')
         c.grab('123',frame);assert c.last_header['backend']=='screenshot'
     finally:c.close()

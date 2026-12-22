@@ -10,12 +10,11 @@ export interface SyncUiState {
   busySeconds: number;
   message: string;
   failed: boolean;
-  follow: boolean;
   pending: SyncPending | null;
 }
 
 export const INITIAL_SYNC_UI: SyncUiState = {
-  busy: false, busyAt: 0, busySeconds: 0, message: '', failed: false, follow: false, pending: null,
+  busy: false, busyAt: 0, busySeconds: 0, message: '', failed: false, pending: null,
 };
 
 export type SyncAction =
@@ -25,7 +24,6 @@ export type SyncAction =
   | { type: 'setMessage'; message: string }
   | { type: 'success'; message: string }
   | { type: 'fail'; message: string }
-  | { type: 'follow'; follow: boolean }
   | { type: 'pending'; pending: SyncPending | null };
 
 export function syncReducer(state: SyncUiState, action: SyncAction): SyncUiState {
@@ -48,8 +46,6 @@ export function syncReducer(state: SyncUiState, action: SyncAction): SyncUiState
       return { ...state, busy: false, failed: false, message: action.message };
     case 'fail':
       return { ...state, busy: false, failed: true, message: action.message };
-    case 'follow':
-      return { ...state, follow: action.follow };
     case 'pending':
       return { ...state, pending: action.pending };
     default:

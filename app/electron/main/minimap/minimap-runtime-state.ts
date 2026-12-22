@@ -3,6 +3,7 @@ import { app } from 'electron';
 import type { MarkerRow, MinimapRoster, MinimapSettingsState } from '../../main-types';
 import { anyMarkerHitAtPoint } from '../../map/marker-geometry';
 import { S } from '../../main-state';
+import { MINIMAP_FPS_DEFAULT, clampMinimapFps } from '../../map/minimap/fps';
 
 /** 커서(오버레이 로컬 DIP)가 현재 미니맵 마커 히트 영역 위인지. */
 export function minimapCursorOverMarker(local: { x: number; y: number }): boolean {
@@ -52,6 +53,7 @@ interface MinimapSettingsRaw {
   auto?: boolean;
   dynamicScale?: boolean;
   placeCache?: boolean;
+  fps?: number;
   scaleByMap?: Record<string, unknown>;
 }
 
@@ -61,6 +63,7 @@ function isMinimapSettingsRaw(value: unknown): value is MinimapSettingsRaw {
   for (const key of ['enabled', 'auto', 'dynamicScale', 'placeCache']) {
     if (raw[key] !== undefined && typeof raw[key] !== 'boolean') return false;
   }
+  if (raw.fps !== undefined && (typeof raw.fps !== 'number' || !Number.isFinite(raw.fps))) return false;
   if (raw.scaleByMap !== undefined) {
     if (!raw.scaleByMap || typeof raw.scaleByMap !== 'object' || Array.isArray(raw.scaleByMap)) return false;
   }
@@ -76,20 +79,22 @@ function readScaleByMap(raw: Record<string, unknown> | undefined): Record<string
   return scaleByMap;
 }
 
-function buildMinimapSettings(raw: { enabled?: boolean; auto?: boolean; dynamicScale?: boolean; placeCache?: boolean; scaleByMap?: Record<string, unknown> } | undefined): MinimapSettingsState {
+function buildMinimapSettings(raw: { enabled?: boolean; auto?: boolean; dynamicScale?: boolean; placeCache?: boolean; fps?: number; scaleByMap?: Record<string, unknown> } | undefined): MinimapSettingsState {
   return {
     enabled: raw?.enabled !== false,
-    auto: raw?.auto !== false,
+    // 자동 크기 맞추기는 항상 켜짐. 예전 설정에 auto:false가 남아 있어도 무시한다.
+    auto: true,
     dynamicScale: raw?.dynamicScale !== false,
     // Phase 1은 개발 빌드에서만 기본 활성화하고, 패키지 빌드는 opt-in이다.
     placeCache: typeof raw?.placeCache === 'boolean' ? raw.placeCache : !app.isPackaged,
+    fps: clampMinimapFps(raw?.fps ?? MINIMAP_FPS_DEFAULT),
     scaleByMap: readScaleByMap(raw?.scaleByMap),
   };
 }
 
 export function minimapSettings(): MinimapSettingsState {
   if (!S.minimapSettingsCache) {
-    const raw = S.persist.getSettingValidated<MinimapSettingsRaw>('minimap', { enabled: true, auto: true, scaleByMap: {} }, isMinimapSettingsRaw);
+    const raw = S.persist.getSettingValidated<MinimapSettingsRaw>('minimap', { enabled: true, auto: true, fps: MINIMAP_FPS_DEFAULT, scaleByMap: {} }, isMinimapSettingsRaw);
     S.minimapSettingsCache = buildMinimapSettings(raw);
   }
   return S.minimapSettingsCache;

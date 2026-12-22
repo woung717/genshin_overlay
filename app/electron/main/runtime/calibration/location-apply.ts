@@ -9,7 +9,7 @@ import { broadcastCountsState } from '../../minimap/counts-floor-cache';
 import { broadcastMinimapState, logMinimapDiagnostic } from '../../minimap/minimap-state-payload';
 import { clearBroadcastMarkers, clearMinimapRoster, invalidateMarkerDataCaches, pushMarkers } from '../../minimap/minimap-roster-push';
 import { clearMinimapAnchorPending, commitMinimapAnchor, dropMinimapAnchorForScopeChange } from '../../minimap/minimap-anchor-state';
-import { maybeFocusBrowserMap, scheduleBrowserQuery } from '../../hoyolab/window/hoyolab-browser-focus';
+import { scheduleBrowserQuery } from '../../hoyolab/window/hoyolab-browser-focus';
 import { notifyEngineMinimapAnchor } from '../../minimap/engine-anchor-sync';
 import { broadcast } from '../../overlay/broadcast';
 import { positiveInt } from '../../../data/number-guards';
@@ -23,6 +23,14 @@ function locationMid(msg: LocationMessage): number | null {
 }
 
 function handleRejectedLocation(msg: LocationMessage): void {
+  if (msg.provisional) {
+    // 지도 이동/확대 중: 기존 마커 목록과 최근 위치는 그대로 두고 렌더러에만
+    // located=false를 보내 부드럽게 투명해지게 한다. 새 위치가 확정되면
+    // handleLocation이 located=true를 보내 원래 투명도로 되돌린다.
+    S.mapLocated = false;
+    broadcast('engine:location', { located: false, reason: msg.reason ?? '지도 이동·확대축소 중', provisional: true });
+    return;
+  }
   // 복귀 직후 엔진이 모션 게이트를 다시 안정화하는 동안 오는 '위치 재확인'
   // 메시지로 캐시된 마커를 지우지 않는다. 새 검출이 오면 곧 갱신된다.
   if (Date.now() < S.mapResumeGraceUntil && S.latestLocation !== null && S.mapLocated) {
@@ -151,7 +159,6 @@ function publishLocatedPose(msg: LocationMessage, begun: number): void {
   // receives visible markers while location is still invalid after a map switch.
   broadcast('engine:location', { located: true, zoom: msg.zoom, marker_zoom_scale: S.markerZoomScale, floor: S.lastFloor, map_id: S.currentMapId, affine: msg.affine, scale: S.gameScale, captured_at: msg.captured_at });
   pushMarkers(false);
-  maybeFocusBrowserMap();
   S.trackingPerformance = { ...S.trackingPerformance, ...msg.timings, marker_ms: performance.now() - begun, captured_at: msg.captured_at, mode: msg.mode, flow_failure: msg.flow_failure, anchor_failure: msg.anchor_failure };
 }
 

@@ -58,7 +58,7 @@ function resetForNewBigMapSession(): void {
   markMinimapAnchorPending();
   S.minimapVisible = false;
   S.minimapLost = false;
-  S.minimapAutoStatus = minimapSettings().auto ? { state: 'idle' } : { state: 'off' };
+  S.minimapAutoStatus = { state: 'idle' };
   invalidateMarkerDataCaches();
   clearCalibrationTracking();
   clearMinimapRoster();
@@ -129,12 +129,12 @@ function updateDetectionMapState(msg: DetectionMessage): { wasOpen: boolean; res
   return { wasOpen, resumed };
 }
 
-function applyDetectionOverlayBranch(panelChanged: boolean, resumeCached: boolean): void {
+function applyDetectionOverlayBranch(resumeCached: boolean): void {
   if (S.mapOpen && S.gameWindowReady) {
     showOverlay();
-    // The detail panel is opaque game UI: keep its markers out of display and
-    // hit targets while the engine continues locating the map outside it.
-    if ((panelChanged || resumeCached) && S.mapLocated && S.latestLocation) pushMarkers(false);
+    // 상세 패널 열림/닫힘은 지도 이동이 아니므로 마커 목록을 다시 만들지
+    // 않는다. 캡처 복귀에서만 보존한 위치로 마커 표시를 재동기화한다.
+    if (resumeCached && S.mapLocated && S.latestLocation) pushMarkers(false);
     return;
   }
   if (!S.mapOpen && minimapDataActive()) activateMinimapAfterMapClosed();
@@ -144,10 +144,10 @@ function applyDetectionOverlayBranch(panelChanged: boolean, resumeCached: boolea
 export function handleDetection(msg: DetectionMessage): void {
   const state = updateDetectionMapState(msg);
   if (!state) return;
-  const panelChanged = updateGamePanelRect(msg);
+  updateGamePanelRect(msg);
   const resumeCached = S.mapOpen && !state.wasOpen && beginBigMapSession(state.resumed) === 'resumed';
   broadcast('engine:map', { open: S.mapOpen });
-  applyDetectionOverlayBranch(panelChanged, resumeCached);
+  applyDetectionOverlayBranch(resumeCached);
   broadcastMinimapState();
 }
 

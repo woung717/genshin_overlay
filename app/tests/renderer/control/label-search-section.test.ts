@@ -38,6 +38,18 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 8; i += 1) await Promise.resolve();
 }
 
+function collectCheckboxes(node: unknown, out: unknown[] = []): unknown[] {
+  if (Array.isArray(node)) {
+    for (const child of node) collectCheckboxes(child, out);
+    return out;
+  }
+  if (!node || typeof node !== 'object') return out;
+  const element = node as { type?: unknown; props?: { type?: unknown; children?: unknown } };
+  if (typeof element.type === 'function') return collectCheckboxes((element.type as (props: unknown) => unknown)(element.props), out);
+  if (element.type === 'input' && element.props?.type === 'checkbox') out.push(element);
+  return collectCheckboxes(element.props?.children, out);
+}
+
 function findCheckbox(node: unknown): { props: { onChange?: (e: { target: { checked: boolean } }) => void } } | null {
   if (Array.isArray(node)) {
     for (const child of node) {
@@ -70,6 +82,26 @@ describe('LabelSearchSection', () => {
     expect(h.invoke).toHaveBeenCalledWith('filters:region', { map_id: 2, area_id: 1, label_ids: [1], enabled: false });
     expect(h.slots[1]).toBe('필터 변경 실패: Error: ipc down');
     expect(h.filters).toEqual({});
+  });
+
+  it('expands regions by default but keeps item groups collapsed until clicked', () => {
+    const previous = h.labels;
+    h.labels = [
+      { label_id: 1, name: '워프 지점', parent_id: 0, regions: [] },
+      { label_id: 2, name: '일곱신상', parent_id: 1, regions: [{ map_id: 2, area_id: 1, name: '몬드' }] },
+    ];
+    try {
+      const tree = LabelSearchSection();
+      // 국가(지역) + 항목 그룹 체크박스만 보이고 개별 마커 체크박스는 접혀 있어야 한다.
+      expect(collectCheckboxes(tree)).toHaveLength(2);
+      const serialized = JSON.stringify(tree);
+      expect(serialized).toContain('"aria-expanded":true');
+      expect(serialized).toContain('"aria-expanded":false');
+      expect(serialized).toContain('워프 지점');
+      expect(serialized).not.toContain('일곱신상');
+    } finally {
+      h.labels = previous;
+    }
   });
 
   it('surfaces filter toggle error envelopes and clears the error on retry', async () => {

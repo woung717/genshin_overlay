@@ -17,6 +17,7 @@ import { saveMinimapSettings } from '../minimap/minimap-settings-apply';
 import type { MinimapSettingsState } from '../../main-types';
 import { logIpcFailure } from '../../support/errorhandler';
 import { S } from '../../main-state';
+import { MINIMAP_FPS_MAX, MINIMAP_FPS_MIN } from '../../map/minimap/fps';
 
 
 const MIN_MINIMAP_SCALE = 0.1;
@@ -28,22 +29,26 @@ function readMinimapBoolean(value: unknown, fallback: boolean, errorMessage: str
   return { ok: true, value };
 }
 
+function readMinimapFps(value: unknown, fallback: number): { ok: true; value: number } | { ok: false; error: string } {
+  if (value === undefined) return { ok: true, value: fallback };
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < MINIMAP_FPS_MIN || value > MINIMAP_FPS_MAX) {
+    return { ok: false, error: `미니맵 추적 속도는 ${MINIMAP_FPS_MIN}~${MINIMAP_FPS_MAX} FPS 사이여야 합니다` };
+  }
+  return { ok: true, value: Math.round(value) };
+}
+
 function parseMinimapSettingsPatch(p: Record<string, unknown>): { error: string } | { settings: MinimapSettingsState } {
   const cur = minimapSettings();
   const enabled = readMinimapBoolean(p.enabled, cur.enabled, '미니맵 사용 값 오류');
   if (!enabled.ok) return { error: enabled.error };
-  const auto = readMinimapBoolean(p.auto, cur.auto, '미니맵 자동 보정 값 오류');
-  if (!auto.ok) return { error: auto.error };
   const dynamicScale = readMinimapBoolean(p.dynamicScale, cur.dynamicScale, '미니맵 동적 배율 보정 값 오류');
   if (!dynamicScale.ok) return { error: dynamicScale.error };
   const placeCache = readMinimapBoolean(p.placeCache, cur.placeCache, '미니맵 장소 캐시 값 오류');
   if (!placeCache.ok) return { error: placeCache.error };
-  return { settings: { enabled: enabled.value, auto: auto.value, dynamicScale: dynamicScale.value, placeCache: placeCache.value, scaleByMap: { ...cur.scaleByMap } } };
-}
-
-function updateAutoStatusWithoutScale(p: Record<string, unknown>, settings: MinimapSettingsState): void {
-  if (!settings.auto) S.minimapAutoStatus = { state: 'off' };
-  else if (p.auto === true) S.minimapAutoStatus = { state: 'idle' };
+  const fps = readMinimapFps(p.fps, cur.fps);
+  if (!fps.ok) return { error: fps.error };
+  // 자동 크기 맞추기는 토글 없이 항상 켜져 있다.
+  return { settings: { enabled: enabled.value, auto: true, dynamicScale: dynamicScale.value, placeCache: placeCache.value, fps: fps.value, scaleByMap: { ...cur.scaleByMap } } };
 }
 
 function validateMinimapScaleValue(value: number): string | null {
@@ -68,10 +73,7 @@ function storeMinimapScale(value: number, mapId: number, floor: number | null, s
 }
 
 function applyMinimapScaleSetting(p: Record<string, unknown>, settings: MinimapSettingsState): string | null {
-  if (p.scale === undefined) {
-    updateAutoStatusWithoutScale(p, settings);
-    return null;
-  }
+  if (p.scale === undefined) return null;
   if (typeof p.scale !== 'number' || !Number.isFinite(p.scale)) return '미니맵 배율은 숫자여야 합니다';
   const value = p.scale;
   const rangeError = validateMinimapScaleValue(value);
@@ -98,12 +100,17 @@ function refreshMinimapOverlayAfterSettings(): void {
 }
 
 function updateMinimapSettingsFromPatch(p: Record<string, unknown>): string | null {
+  const previousFps = minimapSettings().fps;
   const parsed = parseMinimapSettingsPatch(p);
   if ('error' in parsed) return parsed.error;
   const settings = parsed.settings;
   const scaleError = applyMinimapScaleSetting(p, settings);
   if (scaleError) return scaleError;
   saveMinimapSettings(settings);
+  if (settings.fps !== previousFps) {
+    S.engineHandleRef?.client.setMinimapFps(settings.fps);
+    log(S.db, 'info', 'minimap', `미니맵 추적 속도 설정 fps=${settings.fps}`);
+  }
   notifyEngineMinimapAnchor(S.minimapAnchorSource, true);
   invalidateMarkerDataCaches();
   broadcastMinimapState();

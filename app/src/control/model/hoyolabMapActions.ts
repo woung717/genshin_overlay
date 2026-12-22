@@ -12,8 +12,8 @@ export function interpretHoyolabFollow(response: unknown): HoyolabActionResult {
   const rec = responseRecord(response);
   const follow = rec ? rec.follow === true : false;
   return successOutcome(follow
-    ? '지도 창이 게임 화면 왼쪽에 붙어서 따라다녀요. 큰 지도를 열면 숨겨져요.'
-    : '지도 창 따라다니기를 껐어요.');
+    ? '지도 안의 플레이어 위치와 중심을 자동으로 추적해요.'
+    : '지도 안의 플레이어 위치/중심 추적을 껐어요.');
 }
 
 export function interpretHoyolabOpenManager(response: unknown): HoyolabActionResult {
@@ -29,15 +29,6 @@ export function interpretHoyolabToggle(response: unknown): HoyolabActionResult {
   return successOutcome(rec && rec.enabled === true
     ? '지도 창을 열었어요. 켜져 있는 동안에는 미니맵 마커 대신 이 지도 창이 보여요.'
     : 'HoYoLAB 지도 창을 껐어요. 미니맵 마커가 다시 보여요.');
-}
-
-export function interpretHoyolabInteraction(response: unknown): HoyolabActionResult {
-  const failure = responseFailure(response, '조작 모드 전환 실패', true);
-  if (failure) return failureOutcome(failure);
-  const rec = responseRecord(response);
-  return successOutcome(rec && rec.interaction === true
-    ? '이제 지도 창을 직접 만질 수 있어요 (2분 동안). 로그인·검색·이동을 해보세요.'
-    : '다시 플레이 모드예요. 지도 창을 눌러도 게임 화면이 벗어나지 않아요.');
 }
 
 export function interpretHoyolabFocus(response: unknown): HoyolabActionResult {
@@ -91,9 +82,6 @@ export const requestHoyolabOpenManager = (invoke: ActionInvoke): Promise<Hoyolab
 
 export const requestHoyolabToggle = (invoke: ActionInvoke, enabled: boolean): Promise<HoyolabActionResult> =>
   requestHoyolabAction(invoke, 'hoyolab_map:toggle', { enabled }, interpretHoyolabToggle, '설정 실패');
-
-export const requestHoyolabInteraction = (invoke: ActionInvoke, current: boolean): Promise<HoyolabActionResult> =>
-  requestHoyolabAction(invoke, 'hoyolab_map:interaction', { enabled: !current }, interpretHoyolabInteraction, '조작 모드 실패');
 
 export const requestHoyolabFocus = (invoke: ActionInvoke): Promise<HoyolabActionResult> =>
   requestHoyolabAction(invoke, 'hoyolab_map:focus_now', undefined, interpretHoyolabFocus, '지도 이동 실패');

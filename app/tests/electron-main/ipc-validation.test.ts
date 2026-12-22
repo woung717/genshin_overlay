@@ -129,20 +129,94 @@ describe('minimap settings validation', () => {
     expect(S.persist.setSetting).not.toHaveBeenCalled();
   });
 
+  it('rejects minimap fps outside 20..60 or non-numeric', () => {
+    for (const invalid of [10, 61, '45', Number.NaN, null]) {
+      const result = invoke(minimapHandlers, 'minimap:settings', { fps: invalid }) as { error?: string };
+      expect(result.error).toContain('20~60');
+    }
+    expect(S.persist.setSetting).not.toHaveBeenCalled();
+  });
+
+  it('persists a valid minimap fps and notifies the running engine', () => {
+    const setMinimapFps = vi.fn();
+    const setMinimapAnchor = vi.fn();
+    S.engineHandleRef = { client: { setMinimapFps, setMinimapAnchor } } as never;
+    S.minimapSettingsCache = { enabled: true, auto: true, dynamicScale: true, placeCache: false, fps: 20, scaleByMap: {} };
+    S.candidateCache = { clear: vi.fn() } as never;
+    S.db = { prepare: vi.fn(() => ({ run: vi.fn() })) } as never;
+    const result = invoke(minimapHandlers, 'minimap:settings', { fps: 45 }) as { ok?: boolean; fps?: number };
+    expect(result.ok).toBe(true);
+    expect(result.fps).toBe(45);
+    expect(S.persist.setSetting).toHaveBeenCalledWith('minimap', expect.objectContaining({ fps: 45 }));
+    expect(setMinimapFps).toHaveBeenCalledWith(45);
+  });
+
+  it('forces automatic scale matching on even when a legacy payload requests auto=false', () => {
+    S.engineHandleRef = { client: { setMinimapFps: vi.fn(), setMinimapAnchor: vi.fn() } } as never;
+    S.minimapSettingsCache = { enabled: true, auto: false, dynamicScale: true, placeCache: false, fps: 20, scaleByMap: {} };
+    S.candidateCache = { clear: vi.fn() } as never;
+    S.db = { prepare: vi.fn(() => ({ run: vi.fn() })) } as never;
+    const result = invoke(minimapHandlers, 'minimap:settings', { auto: false }) as { ok?: boolean; auto?: boolean };
+    expect(result.ok).toBe(true);
+    expect(result.auto).toBe(true);
+    expect(S.persist.setSetting).toHaveBeenCalledWith('minimap', expect.objectContaining({ auto: true }));
+  });
+
   it('rejects malformed panel input payloads without trusting a cast shape', () => {
     for (const invalid of [null, 'panel', [], { action: 42, domEvent: 'click' }, { action: 'panel:tab', domEvent: 'hover' }]) {
       expect(invoke(captureHandlers, 'panel:input', invalid)).toEqual({ ok: false, reason: 'panel payload 형식 오류' });
     }
   });
 
+  it('creates a new profile without switching away from the active profile', () => {
+    const ensureInitialLabelFilters = vi.fn(() => true);
+    const createProfile = vi.fn(() => ({ profileId: 'new-profile', ensureInitialLabelFilters }));
+    const activateProfile = vi.fn();
+    S.persist = {
+      ...S.persist,
+      profileId: 'default-local',
+      profile: vi.fn(() => ({ id: 'default-local', name: '기본 로컬', kind: 'local', account_id: null, created_at: 0 })),
+      profiles: vi.fn(() => []),
+      createProfile,
+      activateProfile,
+    } as never;
+    S.sync = { status: {} } as never;
+    S.currentMarkers = [];
+    expect(invoke(stateProfileHandlers, 'profiles:create', { name: '새 프로필' })).toEqual({ ok: true, profile_id: 'new-profile' });
+    expect(createProfile).toHaveBeenCalledWith('새 프로필');
+    expect(ensureInitialLabelFilters).toHaveBeenCalledTimes(1);
+    expect(activateProfile).not.toHaveBeenCalled();
+  });
+
+  it('renames the requested profile by id', () => {
+    const renameProfile = vi.fn();
+    S.persist = {
+      ...S.persist,
+      profileId: 'default-local',
+      profile: vi.fn(() => ({ id: 'default-local', name: '기본 로컬', kind: 'local', account_id: null, created_at: 0 })),
+      profiles: vi.fn(() => []),
+      renameProfile,
+    } as never;
+    S.sync = { status: {} } as never;
+    S.currentMarkers = [];
+    expect(invoke(stateProfileHandlers, 'profiles:rename', { id: 'p2', name: '바뀐 이름' })).toEqual({ ok: true });
+    expect(renameProfile).toHaveBeenCalledWith('바뀐 이름', 'p2');
+    expect(invoke(stateProfileHandlers, 'profiles:rename', { id: 5, name: 'x' })).toEqual({ ok: false, error: '프로필 ID 형식 오류' });
+    expect(invoke(stateProfileHandlers, 'profiles:rename', { id: '  ', name: 'x' })).toEqual({ ok: false, error: '프로필 ID 형식 오류' });
+  });
+
   it('rejects malformed mutation payloads before reaching persisted state', () => {
     const createProfile = vi.fn();
-    S.persist = { ...S.persist, createProfile, renameProfile: vi.fn(), activateProfile: vi.fn() } as never;
+    const deleteProfile = vi.fn();
+    S.persist = { ...S.persist, createProfile, deleteProfile, renameProfile: vi.fn(), activateProfile: vi.fn() } as never;
     expect(invoke(stateProfileHandlers, 'profiles:create', null)).toEqual({ ok: false, error: '프로필 이름 형식 오류' });
     expect(invoke(stateProfileHandlers, 'profiles:create', { name: '   ' })).toEqual({ ok: false, error: '프로필 이름 형식 오류' });
     expect(invoke(stateProfileHandlers, 'profiles:switch', { id: 5 })).toEqual({ ok: false, error: '프로필 ID 형식 오류' });
     expect(invoke(stateProfileHandlers, 'profiles:rename', [])).toEqual({ ok: false, error: '프로필 이름 형식 오류' });
+    expect(invoke(stateProfileHandlers, 'profiles:delete', null)).toEqual({ ok: false, error: '프로필 ID 형식 오류' });
+    expect(invoke(stateProfileHandlers, 'profiles:delete', { id: '   ' })).toEqual({ ok: false, error: '프로필 ID 형식 오류' });
     expect(createProfile).not.toHaveBeenCalled();
+    expect(deleteProfile).not.toHaveBeenCalled();
 
     expect(invoke(markerHandlers, 'collected:set', { map_id: 2, point_id: 'x', collected: true })).toEqual({ error: '수집 상태 값 오류' });
     expect(invoke(markerHandlers, 'collected:batch', { map_id: 2, point_ids: [1, 'x'], collected: true })).toEqual({ error: '일괄 수집 형식 오류' });
@@ -152,6 +226,8 @@ describe('minimap settings validation', () => {
     expect(invoke(captureHandlers, 'recognition:layer', { mode: 'invalid' })).toEqual({ error: '층 모드 오류' });
     expect(invoke(captureHandlers, 'recognition:layer', { mode: 'auto', map_id: 'x' })).toEqual({ error: '층/지도 값 오류' });
     expect(invoke(captureHandlers, 'shortcuts:set', null)).toEqual({ error: '단축키 형식 오류' });
+    expect(invoke(captureHandlers, 'shortcuts:capture_mode', null)).toEqual({ ok: false, error: '단축키 캡처 모드 값 오류' });
+    expect(invoke(captureHandlers, 'shortcuts:capture_mode', { active: 'yes' })).toEqual({ ok: false, error: '단축키 캡처 모드 값 오류' });
     expect(invoke(captureHandlers, 'input:set_click_mode', { enabled: 'yes' })).toEqual({ ok: false, error: '클릭 모드 값 오류' });
   });
 });

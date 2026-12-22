@@ -59,24 +59,24 @@ function runEffects(): void {
   for (const effect of pending) effect();
 }
 
-function findCheckbox(node: unknown): {
+function findSwitch(node: unknown): {
   props: {
-    checked?: boolean;
+    'aria-checked'?: boolean;
     disabled?: boolean;
-    onChange?: (e: { target: { checked: boolean } }) => void;
+    onClick?: () => void;
   };
 } | null {
   if (Array.isArray(node)) {
     for (const child of node) {
-      const found = findCheckbox(child);
+      const found = findSwitch(child);
       if (found) return found;
     }
     return null;
   }
   if (!node || typeof node !== 'object') return null;
-  const element = node as { type?: unknown; props?: { type?: unknown; children?: unknown; checked?: boolean; disabled?: boolean; onChange?: (e: { target: { checked: boolean } }) => void } };
-  if (element.type === 'input' && element.props?.type === 'checkbox') return element;
-  return findCheckbox(element.props?.children);
+  const element = node as { type?: unknown; props?: { role?: unknown; children?: unknown; 'aria-checked'?: boolean; disabled?: boolean; onClick?: () => void } };
+  if (element.type === 'button' && element.props?.role === 'switch') return element;
+  return findSwitch(element.props?.children);
 }
 
 beforeEach(() => {
@@ -96,21 +96,21 @@ describe('DebugSection', () => {
     runEffects();
     await flush();
 
-    const checkbox = findCheckbox(render());
+    const toggleSwitch = findSwitch(render());
     expect(h.invoke).toHaveBeenCalledWith('debug:capture_overlay');
     expect(h.status).toMatchObject({
       failed: true,
       message: '현재 설정을 불러오지 못했습니다: Error: fetch down',
     });
-    expect(checkbox?.props.disabled).toBe(false);
-    expect(checkbox?.props.checked).toBe(false);
+    expect(toggleSwitch?.props.disabled).toBe(false);
+    expect(toggleSwitch?.props['aria-checked']).toBe(false);
 
     h.invoke.mockResolvedValueOnce({ ok: true, enabled: true });
-    checkbox?.props.onChange?.({ target: { checked: true } });
+    toggleSwitch?.props.onClick?.();
     await flush();
     expect(h.invoke).toHaveBeenLastCalledWith('debug:capture_overlay', { enabled: true });
     expect(h.status).toMatchObject({ failed: false });
-    expect(findCheckbox(render())?.props.checked).toBe(true);
+    expect(findSwitch(render())?.props['aria-checked']).toBe(true);
   });
 
   it('reports error envelopes from initial fetch without disabling the toggle', async () => {
@@ -119,9 +119,9 @@ describe('DebugSection', () => {
     runEffects();
     await flush();
 
-    const checkbox = findCheckbox(render());
+    const toggleSwitch = findSwitch(render());
     expect(h.status).toMatchObject({ failed: true, message: '조회 실패' });
-    expect(checkbox?.props.disabled).toBe(false);
+    expect(toggleSwitch?.props.disabled).toBe(false);
   });
 
   it('accepts valid debug snapshot values and ignores malformed ones', async () => {
@@ -130,7 +130,7 @@ describe('DebugSection', () => {
     render({ debug: { captureOverlay: true } });
     runEffects();
     await flush();
-    expect(findCheckbox(render({ debug: { captureOverlay: true } }))?.props.checked).toBe(true);
+    expect(findSwitch(render({ debug: { captureOverlay: true } }))?.props['aria-checked']).toBe(true);
 
     h.slots = [];
     h.cursor = 0;
@@ -138,6 +138,6 @@ describe('DebugSection', () => {
     render({ debug: { captureOverlay: 'yes' } });
     runEffects();
     await flush();
-    expect(findCheckbox(render({ debug: { captureOverlay: 'yes' } }))?.props.checked).toBe(false);
+    expect(findSwitch(render({ debug: { captureOverlay: 'yes' } }))?.props['aria-checked']).toBe(false);
   });
 });

@@ -49,13 +49,12 @@ export function handleHoyolabPinChanged(payload: unknown, sender: Electron.WebCo
   try {
     S.persist.atomic(() => {
       const account = queueAccount();
-      const uh = S.persist.applyCollected(mapId, [{
+      S.persist.applyCollected(mapId, [{
         point_id: pointId,
         collected: marked,
         source: 'remote',
         ...(account ? { accountId: account } : {}),
       }]);
-      S.persist.pushUndo({ kind: 'collected', map_id: mapId, entries: uh.previous });
       // 사이트가 이미 서버에 반영했으므로 같은 포인트의 반대 대기 작업만 정리한다.
       S.persist.supersedePendingOps(account, mapId, [pointId], 'HoYoLAB 지도에서 직접 변경됨');
     });
@@ -84,10 +83,7 @@ export function handleHoyolabMapMarkerInput(payload: unknown, sender: Electron.W
   }
   const favorite = !S.persist.getFavorites(mapId).has(pointId);
   try {
-    S.persist.atomic(() => {
-      const uh = S.persist.applyFavorites(mapId, [{ point_id: pointId, favorite }]);
-      S.persist.pushUndo({ kind: 'favorites', map_id: mapId, entries: uh.previous });
-    });
+    S.persist.applyFavorites(mapId, [{ point_id: pointId, favorite }]);
   } catch (error) {
     logFailure(S.db, 'warn', 'hoyolab-map', '지도 창 즐겨찾기 변경 실패', error);
     return;

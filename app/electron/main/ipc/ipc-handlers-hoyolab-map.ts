@@ -1,17 +1,16 @@
 // IPC 핸들러: HoYoLAB 지도/관리 창 채널.
 import { isRecord } from '../../data/number-guards';
-import { HOYOLAB_MAP_FOLLOW_SETTING, sanitizeHoyolabMapOpacity, HOYOLAB_MAP_OPACITY_SETTING } from '../../hoyolab/hoyolab-map';
+import { HOYOLAB_MAP_TRACK_PLAYER_SETTING, sanitizeHoyolabMapOpacity, HOYOLAB_MAP_OPACITY_SETTING } from '../../hoyolab/hoyolab-map';
 import { centerHoyolabMap } from '../hoyolab/window/hoyolab-map-open';
 import { broadcastHoyolabMapState, hoyolabMapStatePayload } from '../hoyolab/window/hoyolab-map-state';
 import { isControlSender } from '../panel/panel-preferences';
 import { applyHoyolabMapOpacity, openHoyolabManagerWindow, setHoyolabMapEnabled } from '../hoyolab/window/hoyolab-map-window';
 import { ensureHoyolabManagerReady } from '../hoyolab/window/hoyolab-manager-window';
 import { resizeHoyolabMapToWidth, showHoyolabMapSizePreview } from '../hoyolab/window/hoyolab-map-resize';
-import { setHoyolabMapInteraction } from '../hoyolab/window/hoyolab-map-interaction';
-import { applyHoyolabMapFollow, syncHoyolabMapVisibility } from '../hoyolab/window/hoyolab-map-tracking';
+import { syncHoyolabMapVisibility } from '../hoyolab/window/hoyolab-map-tracking';
 import { clearHoyolabMapSizePreview } from '../hoyolab/window/hoyolab-page-view';
 import { resetHoyolabMapBounds } from '../hoyolab/window/hoyolab-collapse';
-import { refreshHoyolabMapAccount } from '../hoyolab/hoyolab-manager-state';
+import { refreshHoyolabMapAccount, setHoyolabSyncPanelVisible } from '../hoyolab/hoyolab-manager-state';
 import { hoyolabWebContents } from '../hoyolab/hoyolab-page-bridge';
 import { logIpcFailure } from '../../support/errorhandler';
 import { S } from '../../main-state';
@@ -32,27 +31,19 @@ function handleHoyolabMapToggle(payload: unknown, sender?: Electron.WebContents)
   return setHoyolabMapEnabled(enabled.value, '설정 창');
 }
 
-function handleHoyolabMapInteraction(payload: unknown, sender?: Electron.WebContents): unknown {
-  if (!isControlSender(sender)) return { error: '설정 창에서만 지도 조작 모드를 전환할 수 있습니다.' };
-  const enabled = readEnabledPayload(payload, '지도 조작 모드 값 오류');
-  if (!enabled.ok) return { ok: false, error: enabled.error };
-  return setHoyolabMapInteraction(enabled.value);
-}
-
 async function handleHoyolabMapFocusNow(_payload: unknown, sender?: Electron.WebContents): Promise<unknown> {
   if (!isControlSender(sender)) return controlDenied('설정 창에서만 지도 중심을 이동할 수 있습니다.');
   return await centerHoyolabMap(true);
 }
 
 function handleHoyolabMapFollow(payload: unknown, sender?: Electron.WebContents): unknown {
-  if (!isControlSender(sender)) return controlDenied('설정 창에서만 위치 추적을 전환할 수 있습니다.');
-  const enabled = readEnabledPayload(payload, '위치 추적 설정 값 오류');
+  if (!isControlSender(sender)) return controlDenied('설정 창에서만 플레이어 위치 추적을 전환할 수 있습니다.');
+  const enabled = readEnabledPayload(payload, '플레이어 위치 추적 설정 값 오류');
   if (!enabled.ok) return { ok: false, error: enabled.error };
-  try { S.persist.setSetting(HOYOLAB_MAP_FOLLOW_SETTING, enabled.value); } catch (error) {
+  try { S.persist.setSetting(HOYOLAB_MAP_TRACK_PLAYER_SETTING, enabled.value); } catch (error) {
     logIpcFailure(S.db, 'ipc', 'hoyolab_map:follow', error);
     return { ok: false, error: String(error) };
   }
-  if (enabled.value) applyHoyolabMapFollow(true);
   broadcastHoyolabMapState(true);
   return { ok: true, follow: enabled.value };
 }
@@ -111,6 +102,13 @@ async function handleHoyolabMapAccount(_payload: unknown, sender?: Electron.WebC
   return refreshHoyolabMapAccount('manual');
 }
 
+function handleHoyolabMapSyncPanel(payload: unknown, sender?: Electron.WebContents): unknown {
+  if (!isControlSender(sender)) return controlDenied('설정 창에서만 HoYoLAB 연동 패널 상태를 바꿀 수 있습니다.');
+  if (!isRecord(payload) || typeof payload.visible !== 'boolean') return controlDenied('HoYoLAB 연동 패널 상태 값 오류');
+  setHoyolabSyncPanelVisible(payload.visible);
+  return { ok: true, visible: payload.visible };
+}
+
 function handleHoyolabMapReload(_payload: unknown, sender?: Electron.WebContents): unknown {
   if (!isControlSender(sender)) return controlDenied('설정 창에서만 지도 페이지를 새로고침할 수 있습니다.');
   const wc = hoyolabWebContents();
@@ -123,7 +121,6 @@ export function buildHoyolabMapHandlers(): Record<string, (payload: unknown, sen
   return {
     'hoyolab_map:status': hoyolabMapStatePayload,
     'hoyolab_map:toggle': handleHoyolabMapToggle,
-    'hoyolab_map:interaction': handleHoyolabMapInteraction,
     'hoyolab_map:focus_now': handleHoyolabMapFocusNow,
     'hoyolab_map:follow': handleHoyolabMapFollow,
     'hoyolab_manager:open': handleHoyolabManagerOpen,
@@ -132,6 +129,7 @@ export function buildHoyolabMapHandlers(): Record<string, (payload: unknown, sen
     'hoyolab_map:size_preview': handleHoyolabMapSizePreview,
     'hoyolab_map:reset_bounds': handleHoyolabMapResetBounds,
     'hoyolab_map:account': handleHoyolabMapAccount,
+    'hoyolab_map:sync_panel': handleHoyolabMapSyncPanel,
     'hoyolab_map:reload': handleHoyolabMapReload,
   };
 }

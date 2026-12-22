@@ -15,6 +15,7 @@ import { updateMarkerPool, type MarkerPoolItem } from '../canvas/markerDrawing';
 import { PIXI_RENDER_ACK_INTERVAL_MS, PIXI_INIT_TIMEOUT_MS } from '../../time';
 import { createPixiTeardown, startGuardedPixiInit } from '../model/pixiLifecycle';
 import { invokeFailureMessage } from '../../control/model/controlActions';
+import { initialMarkerFade, MARKER_FADE_MS, markerFadeTarget, retargetMarkerFade, stepMarkerFade, type MarkerFadeState } from '../model/markerFade';
 
 interface EngineRuntime {
   app: Application | null;
@@ -23,6 +24,8 @@ interface EngineRuntime {
   visible: Map<string, boolean>;
   iconCache: IconTextureCache<Texture> | null;
   lastAck: number;
+  fade: MarkerFadeState;
+  fadeFrame: number | undefined;
 }
 
 interface EngineLatest {
@@ -30,6 +33,7 @@ interface EngineLatest {
   panel: OverlayPanelState;
   zoomScale: number;
   minimap: boolean;
+  located: boolean;
   onShiftChanged: () => void;
 }
 
@@ -37,7 +41,37 @@ function createRuntime(): EngineRuntime {
   return {
     app: null, container: null, pool: new Map(),
     visible: new Map(), iconCache: null, lastAck: 0,
+    fade: initialMarkerFade(1), fadeFrame: undefined,
   };
+}
+
+// 지도 이동(provisional) 시 마커 컨테이너 전체를 부드럽게 투명하게 만들고,
+// 새 위치/배율이 인식되면(located=true) 다시 원래 투명도로 되돌린다.
+function setMarkerFadeTarget(runtime: EngineRuntime, located: boolean, minimap: boolean, now = performance.now()): void {
+  const previous = runtime.fade;
+  const next = retargetMarkerFade(previous, markerFadeTarget(located, minimap), now);
+  runtime.fade = next;
+  if (runtime.container) {
+    runtime.container.alpha = next.alpha;
+    renderScene(runtime);
+  }
+  if (next === previous && runtime.fadeFrame !== undefined) return;
+  if (runtime.fadeFrame !== undefined) {
+    cancelAnimationFrame(runtime.fadeFrame);
+    runtime.fadeFrame = undefined;
+  }
+  if (!next.active) return;
+  const tick = (): void => {
+    runtime.fadeFrame = undefined;
+    const stepped = stepMarkerFade(runtime.fade, performance.now());
+    runtime.fade = stepped;
+    if (runtime.container) {
+      runtime.container.alpha = stepped.alpha;
+      renderScene(runtime);
+    }
+    if (stepped.active) runtime.fadeFrame = requestAnimationFrame(tick);
+  };
+  runtime.fadeFrame = requestAnimationFrame(tick);
 }
 
 // Pixi 티커는 초기화에 멈춘다(상시 렌더링 방지). 화면이 실제로 바뀐
@@ -171,6 +205,7 @@ function mountPixiEngine(params: {
       app.canvas.style.inset = '0';
       app.canvas.style.pointerEvents = 'none';
       const c = new Container();
+      c.alpha = runtime.fade.alpha;
       app.stage.addChild(c);
       runtime.container = c;
       // resizeTo(window/element)가 초기 크기에 맞춰 캔버스 크기를 설정 — overlay 창 컨텐츠 bounds.
@@ -212,6 +247,10 @@ function mountPixiEngine(params: {
     initGuard.cancel();
     try { ro?.disconnect(); } catch { /* noop */ }
     window.removeEventListener('resize', syncSize);
+    if (runtime.fadeFrame !== undefined) {
+      cancelAnimationFrame(runtime.fadeFrame);
+      runtime.fadeFrame = undefined;
+    }
     runtime.app = null;
     runtime.container = null;
     runtime.pool.clear();
@@ -235,15 +274,34 @@ export function useMarkerEngine(params: {
   panel: OverlayPanelState;
   zoomScale: number;
   minimap: boolean;
+  located: boolean;
   shiftRef: MutableRefObject<Shift>;
   onShiftChanged: () => void;
 }): MarkerEngineApi {
-  const { markers, panel, zoomScale, minimap, shiftRef, onShiftChanged } = params;
+  const { markers, panel, zoomScale, minimap, located, shiftRef, onShiftChanged } = params;
   const runtimeRef = useRef<EngineRuntime>(createRuntime());
-  const latestRef = useRef<EngineLatest>({ markers, panel, zoomScale, minimap, onShiftChanged });
+  const latestRef = useRef<EngineLatest>({ markers, panel, zoomScale, minimap, located, onShiftChanged });
   const pixiHostRef = useRef<HTMLDivElement | null>(null);
   const hitLayerRef = useRef<HTMLDivElement | null>(null);
-  latestRef.current = { markers, panel, zoomScale, minimap, onShiftChanged };
+  const fadeInitializedRef = useRef(false);
+  latestRef.current = { markers, panel, zoomScale, minimap, located, onShiftChanged };
+
+  // 첫 상태는 애니메이션 없이 맞추고, 이후 지도 이동/재인식 전환만 부드럽게 보간한다.
+  // 미니맵 마커는 지도 위치 확정(located)과 무관하므로 항상 표시 상태를 유지한다.
+  useEffect(() => {
+    const runtime = runtimeRef.current;
+    const target = markerFadeTarget(located, minimap);
+    if (!fadeInitializedRef.current) {
+      fadeInitializedRef.current = true;
+      runtime.fade = { alpha: target, from: target, to: target, startedAt: performance.now(), duration: MARKER_FADE_MS, active: false };
+      if (runtime.container) {
+        runtime.container.alpha = target;
+        renderScene(runtime);
+      }
+      return;
+    }
+    setMarkerFadeTarget(runtime, located, minimap);
+  }, [located, minimap]);
 
   // 마커 로스터가 바뀌면 좌표 기준(원점)이 새 플레이어 위치이므로 shift를 0으로 되돌린다.
   // paint 전에 처리해야 새 좌표에 이전 shift가 한 프레임 적용되는 튐이 없다.
@@ -287,6 +345,9 @@ export function useMarkerEngine(params: {
     mapAnchorRadius,
     resolveMarkerAtPoint: (point) => {
       const latest = latestRef.current;
+      // 지도 이동 중(provisional)에는 흐려지는 이전 위치 마커를 클릭/호버 대상으로
+      // 삼지 않는다. 미니맵 마커는 지도 위치 확정과 무관하다.
+      if (!latest.located && !latest.minimap) return null;
       return pickMarkerAtPoint(
         latest.markers,
         latest.minimap,

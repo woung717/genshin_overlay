@@ -6,6 +6,7 @@ import { minimapDataActive } from '../minimap/minimap-runtime-state';
 import { hideOverlay, showOverlay } from '../overlay/overlay-visibility';
 import { log } from '../../data/db';
 import { logFailure } from '../../support/errorhandler';
+import { appIconPath, applyDockIcon } from './app-icon';
 import { S } from '../../main-state';
 
 function restoreMainWindowAfterFocus(): void {
@@ -31,6 +32,7 @@ export function showControlWindow(): void {
   S.mainWin.focus();
   // macOS 메뉴 막대 앱(dock 숨김)은 app.focus가 있어야 다른 앱/전체 화면 위로 올라온다.
   if (!S.fixtureMode && process.platform === 'darwin') app.focus({ steal: true });
+  if (process.platform === 'darwin') applyDockIcon();
   if (process.platform === 'darwin') setTimeout(restoreMainWindowAfterFocus, 600);
 }
 
@@ -79,6 +81,7 @@ export function createMainWindow(): void {
   S.mainWin = new BrowserWindow({
     width: 720, height: 680, show: false,
     title: 'Genshin Overlay',
+    icon: appIconPath(),
     webPreferences: { nodeIntegration: false, contextIsolation: true, preload: path.join(S.APP_ROOT, 'dist', 'main', 'preload.js') },
   });
   S.mainWin.webContents.setWindowOpenHandler(denyWindowOpen);

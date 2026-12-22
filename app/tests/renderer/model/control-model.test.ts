@@ -10,7 +10,6 @@ import {
 } from '../../../src/control/model/controlActions';
 import *
   as HoyolabActions from '../../../src/control/model/hoyolabMapActions';
-import { interpretSyncFollowResponse, requestSyncFollow } from '../../../src/control/model/syncActions';
 import { interpretRecognitionLayerResponse } from '../../../src/control/model/recognitionActions';
 import { initialMinimapUi, minimapReducer } from '../../../src/control/model/minimapSectionState';
 import { INITIAL_SHORTCUTS_UI, shortcutsReducer } from '../../../src/control/model/shortcutsSectionState';
@@ -147,7 +146,7 @@ describe('hoyolabMapActions', () => {
 
   it('interprets success and error envelopes for every action', () => {
     expect(HoyolabActions.interpretHoyolabFollow({ ok: true, follow: true }).failed).toBe(false);
-    expect(HoyolabActions.interpretHoyolabFollow({ ok: true, follow: false }).message).toContain('따라다니기를 껐어요');
+    expect(HoyolabActions.interpretHoyolabFollow({ ok: true, follow: false }).message).toContain('추적을 껐어요');
     expect(HoyolabActions.interpretHoyolabFollow({ ok: false, error: 'follow error' })).toEqual({ failed: true, message: 'follow error' });
     expect(HoyolabActions.interpretHoyolabFollow({ error: 'missing ok' }).failed).toBe(true);
     expect(HoyolabActions.interpretHoyolabFollow(null).failed).toBe(true);
@@ -158,8 +157,6 @@ describe('hoyolabMapActions', () => {
     expect(HoyolabActions.interpretHoyolabToggle({ ok: true, enabled: true }).failed).toBe(false);
     expect(HoyolabActions.interpretHoyolabToggle({ ok: true, enabled: false }).message).toContain('껐어요');
     expect(HoyolabActions.interpretHoyolabToggle({ ok: false, error: 'toggle error' }).message).toBe('toggle error');
-    expect(HoyolabActions.interpretHoyolabInteraction({ ok: true, interaction: true }).failed).toBe(false);
-    expect(HoyolabActions.interpretHoyolabInteraction(null).failed).toBe(true);
     expect(HoyolabActions.interpretHoyolabFocus({ ok: true }).failed).toBe(false);
     expect(HoyolabActions.interpretHoyolabFocus({ ok: false, reason: 'no position' }).message).toBe('no position');
     expect(HoyolabActions.interpretHoyolabFocus({ error: 'focus error' }).message).toBe('focus error');
@@ -184,8 +181,6 @@ describe('hoyolabMapActions', () => {
     expect(openThrow.message).toBe('HoYoLAB 관리 창 열기 실패: down');
     const toggleThrow = await HoyolabActions.requestHoyolabToggle(invokeRejecting('down'), true);
     expect(toggleThrow.message).toBe('설정 실패: down');
-    const interactionThrow = await HoyolabActions.requestHoyolabInteraction(invokeRejecting('down'), false);
-    expect(interactionThrow.message).toBe('조작 모드 실패: down');
     const focusThrow = await HoyolabActions.requestHoyolabFocus(invokeRejecting('down'));
     expect(focusThrow.message).toBe('지도 이동 실패: down');
     const accountThrow = await HoyolabActions.requestHoyolabAccount(invokeRejecting('down'));
@@ -198,27 +193,6 @@ describe('hoyolabMapActions', () => {
     const invoke = invokeReturning({ ok: true });
     expect((await HoyolabActions.requestHoyolabOpenManager(invoke)).failed).toBe(false);
     expect((await HoyolabActions.requestHoyolabFocus(invoke)).failed).toBe(false);
-  });
-});
-
-describe('syncActions', () => {
-  it('classifies follow responses and rejects error envelopes', () => {
-    expect(interpretSyncFollowResponse({ ok: true, enabled: true })).toMatchObject({ ok: true, enabled: true });
-    expect(interpretSyncFollowResponse({ ok: true, enabled: false }).message).toBe('자동 따라가기를 껐어요.');
-    expect(interpretSyncFollowResponse({ ok: false, error: 'denied' })).toEqual({ ok: false, message: 'denied' });
-    expect(interpretSyncFollowResponse({ error: 'bad envelope' })).toEqual({ ok: false, message: 'bad envelope' });
-    expect(interpretSyncFollowResponse({ ok: false, reason: 'reason' })).toEqual({ ok: false, message: 'reason' });
-    expect(interpretSyncFollowResponse(null)).toEqual({ ok: false, message: '자동 따라가기 설정 실패' });
-    expect(interpretSyncFollowResponse({ ok: true, error: 'bad' })).toEqual({ ok: false, message: 'bad' });
-  });
-
-  it('requests follow state and converts thrown errors', async () => {
-    const ok = await requestSyncFollow(vi.fn(async () => ({ ok: true, enabled: true })), true);
-    expect(ok).toMatchObject({ ok: true, enabled: true });
-    const rejected = await requestSyncFollow(vi.fn(async () => { throw new Error('boom'); }), true);
-    expect(rejected).toEqual({ ok: false, message: '설정 실패: Error: boom' });
-    const failed = await requestSyncFollow(vi.fn(async () => ({ ok: false, error: 'denied' })), true);
-    expect(failed).toEqual({ ok: false, message: 'denied' });
   });
 });
 
@@ -352,20 +326,20 @@ describe('pixiLifecycle guards', () => {
 describe('section state reducers', () => {
   it('transitions minimap ui state through sync, toggle and result actions', () => {
     const minimap = {
-      enabled: true, auto: true, dynamicScale: true, placeCache: false, scaleByMap: {},
+      enabled: true, auto: true, dynamicScale: true, placeCache: false, fps: 20, scaleByMap: {},
       calibration: { state: 'idle' as const }, active: false, anchored: false,
       anchor_map_id: null, anchor_floor: null, anchor_source: null, visible: false,
       lost: false, tracking: false, circle: null, scale: 2, dx: 0, dy: 0,
       visible_markers: 0, calibrating: false, pending: false,
     };
     let ui = initialMinimapUi(minimap);
-    expect(ui).toMatchObject({ scale: 2, enabled: true, auto: true, placeCache: false });
+    expect(ui).toMatchObject({ scale: 2, fps: 20, enabled: true, placeCache: false });
     ui = minimapReducer(ui, { type: 'setScale', scale: 3 });
-    ui = minimapReducer(ui, { type: 'setAuto', auto: false });
+    ui = minimapReducer(ui, { type: 'setFps', fps: 60 });
     ui = minimapReducer(ui, { type: 'result', message: 'saved', failed: false });
-    expect(ui).toMatchObject({ scale: 3, auto: false, message: 'saved', failed: false });
-    ui = minimapReducer(ui, { type: 'sync', minimap: { ...minimap, enabled: false, scale: Number.NaN, placeCache: true } });
-    expect(ui).toMatchObject({ enabled: false, scale: 3, placeCache: true });
+    expect(ui).toMatchObject({ scale: 3, fps: 60, message: 'saved', failed: false });
+    ui = minimapReducer(ui, { type: 'sync', minimap: { ...minimap, enabled: false, scale: Number.NaN, placeCache: true, fps: 99 } });
+    expect(ui).toMatchObject({ enabled: false, scale: 3, placeCache: true, fps: 60 });
   });
 
   it('normalizes canonical and legacy overlay input payloads into one typed shape', () => {

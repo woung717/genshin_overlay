@@ -66,7 +66,6 @@ describe('split main-process modules', () => {
       import('../../electron/main/hoyolab/window/hoyolab-collapse'),
       import('../../electron/main/hoyolab/window/hoyolab-manager-window'),
       import('../../electron/main/hoyolab/window/hoyolab-map-flags'),
-      import('../../electron/main/hoyolab/window/hoyolab-map-interaction'),
       import('../../electron/main/hoyolab/window/hoyolab-map-open'),
       import('../../electron/main/hoyolab/window/hoyolab-map-resize'),
       import('../../electron/main/hoyolab/window/hoyolab-map-state'),

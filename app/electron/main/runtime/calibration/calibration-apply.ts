@@ -14,7 +14,7 @@ import { bboxForPose, captureCenterAtlas, capturePointAtlas, minimapScaleFor } f
 import { broadcastCountsState } from '../../minimap/counts-floor-cache';
 import { broadcastMinimapState, calibrationScopeKey, logMinimapDiagnostic } from '../../minimap/minimap-state-payload';
 import { clearMinimapRoster, pushMarkers } from '../../minimap/minimap-roster-push';
-import { maybeFocusBrowserMap, scheduleBrowserQuery } from '../../hoyolab/window/hoyolab-browser-focus';
+import { scheduleBrowserQuery } from '../../hoyolab/window/hoyolab-browser-focus';
 import { notifyEngineMinimapAnchor } from '../../minimap/engine-anchor-sync';
 import { broadcast } from '../../overlay/broadcast';
 import type { CalibrationSynthetic } from '../../../main-types';

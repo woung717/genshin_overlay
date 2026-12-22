@@ -13,8 +13,8 @@ vi.mock('../../../src/bridge', () => ({
 import ControlApp from '../../../src/control/ControlApp';
 import { diagnosticsToText } from '../../../src/control/DiagnosticsSection';
 import {
-  clampMinimapScale, formatLastCenter, hoyolabAccountLabel, hoyolabManagerLabel,
-  hoyolabMapLabel, hoyolabMapStateLabel, minimapAutoStatus, minimapCacheStatus, minimapTrackingStatus,
+  activeMarkerDisplayMode, clampMinimapScale, formatLastCenter, hoyolabAccountLabel, hoyolabManagerLabel,
+  hoyolabMapLabel, hoyolabMapStateLabel, minimapTrackingStatus,
 } from '../../../src/control/model/controlLabels';
 import { INITIAL_SECTION_STATUS, sectionStatusReducer } from '../../../src/control/hooks/useSectionStatus';
 import { INITIAL_SYNC_UI, syncReducer } from '../../../src/control/model/syncSectionState';
@@ -34,13 +34,10 @@ describe('control labels and reducers', () => {
     expect(clampMinimapScale(0)).toBe(0.1);
     expect(clampMinimapScale(99)).toBe(8);
     expect(clampMinimapScale(2.5)).toBe(2.5);
-    expect(minimapAutoStatus({ state: 'applied' }, true)).toBe('자동 맞춤됨');
-    expect(minimapAutoStatus({ state: 'failed', reason: '흐림' }, true)).toContain('흐림');
-    expect(minimapAutoStatus({ state: 'failed' }, true)).toContain('미니맵 모양이 잘 안 맞아요');
-    expect(minimapAutoStatus({ state: 'manual' }, true)).toContain('다음 지도부터 자동 맞춤');
-    expect(minimapAutoStatus({ state: 'manual' }, false)).not.toContain('다음 지도부터');
-    expect(minimapAutoStatus(null, true)).toContain('자동 맞춤 대기 중');
-    expect(minimapAutoStatus(null, false)).toBe('자동 맞춤 꺼짐');
+    expect(activeMarkerDisplayMode(true, false)).toBe('minimap');
+    expect(activeMarkerDisplayMode(false, true)).toBe('hoyolab');
+    expect(activeMarkerDisplayMode(true, true)).toBe('hoyolab');
+    expect(activeMarkerDisplayMode(false, false)).toBeNull();
 
     const base = useApp.getInitialState().minimap;
     expect(minimapTrackingStatus({ ...base, lost: true, tracking: true })).toContain('위치를 잃었어요');
@@ -48,9 +45,6 @@ describe('control labels and reducers', () => {
     expect(minimapTrackingStatus({ ...base, tracking: true })).toContain('정상적으로');
     expect(minimapTrackingStatus({ ...base, anchored: true })).toContain('기준은 잡혔어요');
     expect(minimapTrackingStatus(base)).toContain('아직 기준이 없어요');
-    expect(minimapCacheStatus(false, null)).toBe('장소 기억 꺼짐');
-    expect(minimapCacheStatus(true, null)).toBe('장소 기억 준비 중');
-    expect(minimapCacheStatus(true, { entries: 5, lookups: 0, hits: 0, restores: 0 })).toBe('기억해 둔 장소 5곳');
   });
 
   it('derives HoYoLAB map, account and manager labels', () => {
@@ -59,6 +53,7 @@ describe('control labels and reducers', () => {
     expect(hoyolabMapStateLabel({ ...base, open: false }, false)).toBe('아직 안 열림');
     expect(hoyolabMapStateLabel({ ...base, visible: false }, true)).toBe('큰 지도 보는 중이라 숨김');
     expect(hoyolabMapStateLabel({ ...base, visible: false }, false)).toContain('지도창 열기');
+    expect(hoyolabMapStateLabel({ ...base, follow: false }, false)).toBe('플레이어 위치/중심 추적 꺼짐');
     expect(hoyolabMapStateLabel({ ...base, page_ready: true }, false)).toBe('내 위치를 따라가는 중');
     expect(hoyolabMapStateLabel({ ...base, page_ready: false }, false)).toBe('지도 준비 중');
     expect(hoyolabMapStateLabel({ ...base, tracking: false }, false)).toBe('내 위치 찾는 중');
@@ -99,7 +94,6 @@ describe('control labels and reducers', () => {
     expect(sync).toMatchObject({ busy: false, failed: false, message: '끝', pending: { direction: 'pull' } });
     sync = syncReducer(sync, { type: 'fail', message: '오류' });
     expect(sync).toMatchObject({ busy: false, failed: true, message: '오류' });
-    expect(syncReducer(sync, { type: 'follow', follow: true }).follow).toBe(true);
     expect(syncReducer(sync, { type: 'setMessage', message: '메시지' }).message).toBe('메시지');
   });
 
@@ -113,15 +107,17 @@ describe('control labels and reducers', () => {
 describe('ControlApp render', () => {
   it('keeps capture status before filters and includes all navigation pages', () => {
     const html = renderToStaticMarkup(React.createElement(ControlApp));
-    const navLabels = ['시작하기', '마커 표시', '내 기록', '미니맵·지도 창', '키 설정', 'HoYoLAB 연동', '고급·문제 해결'];
+    const navLabels = ['시작하기', '미니맵·지도 창', 'HoYoLAB 연동', '마커 표시', '키 설정', '프로필', '고급·문제 해결'];
     for (const label of navLabels) expect(html).toContain(label);
+    expect(html).not.toContain('>내 기록<');
     expect(html.indexOf('캡처 상태')).toBeGreaterThan(-1);
     expect(html.indexOf('캡처 상태')).toBeLessThan(html.indexOf('마커 종류 필터'));
     expect(html).toContain('앱 업데이트');
     expect(html).toContain('미니맵 마커');
     expect(html).toContain('HoYoLAB 지도 창');
-    expect(html).toContain('마커 위치 자동 맞춤');
-    expect(html).toContain('캡처한 화면에 마커 보이게 하기');
+    expect(html).toContain('마커 위치 자동 보정');
+    expect(html).toContain('캡처한 화면에 마커 표시');
     expect(html).toContain('aria-label="설정 메뉴"');
+    expect(html.match(/class="card is-highlighted"/g)).toHaveLength(1);
   });
 });

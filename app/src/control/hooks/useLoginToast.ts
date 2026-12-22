@@ -1,42 +1,57 @@
-// 앱 시작 뒤 HoYoLAB 계정 미확인 안내 토스트를 한 번만 띄우고 자동으로 닫는다.
+// HoYoLAB 계정 미확인 안내 토스트: 미연결 상태면 계속 표시하고, '더 이상 표시하지 않기'는 저장한다.
 import { useEffect, useReducer } from 'react';
 import { bridge } from '../../bridge';
 import { useApp, type SyncState } from '../../store';
-import { LOGIN_TOAST_VISIBLE_MS } from '../../time';
 import { responseEnvelopeFailure } from '../model/controlActions';
 
-interface LoginToastState { shown: boolean; visible: boolean; error: string | null }
-interface ManagerOpenResult { ok?: boolean; error?: string; reason?: string }
-type LoginToastAction = { type: 'show' } | { type: 'hide' } | { type: 'error'; message: string };
+const LOGIN_TOAST_SUPPRESS_KEY = 'genshinOverlay.loginToast.suppressed';
 
-function loginToastReducer(state: LoginToastState, action: LoginToastAction): LoginToastState {
-  if (action.type === 'show') {
-    if (state.shown) return state;
-    return { shown: true, visible: true, error: null };
+interface LoginToastState { suppressed: boolean; error: string | null }
+interface ManagerOpenResult { ok?: boolean; error?: string; reason?: string }
+type LoginToastAction =
+  | { type: 'error'; message: string }
+  | { type: 'clearError' }
+  | { type: 'suppress' };
+
+function readSuppressed(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(LOGIN_TOAST_SUPPRESS_KEY) === '1';
+  } catch {
+    return false;
   }
-  if (action.type === 'error') {
-    return state.visible ? { ...state, error: action.message } : state;
-  }
-  return state.visible ? { shown: state.shown, visible: false, error: null } : state;
 }
 
-export function useLoginToast(): { visible: boolean; error: string | null; dismiss: () => void; openManager: () => Promise<void> } {
+function writeSuppressed(): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(LOGIN_TOAST_SUPPRESS_KEY, '1');
+  } catch { /* 저장 실패 시에도 이번 세션은 숨긴다. */ }
+}
+
+function loginToastReducer(state: LoginToastState, action: LoginToastAction): LoginToastState {
+  if (action.type === 'error') return { ...state, error: action.message };
+  if (action.type === 'clearError') return state.error ? { ...state, error: null } : state;
+  if (action.type === 'suppress') return { suppressed: true, error: null };
+  return state;
+}
+
+export function useLoginToast(): {
+  visible: boolean;
+  error: string | null;
+  suppress: () => void;
+  openManager: () => Promise<void>;
+} {
   const sync: SyncState = useApp((s) => s.sync);
-  const [toast, dispatch] = useReducer(loginToastReducer, { shown: false, visible: false, error: null });
-
-  // 앱 시작 뒤 계정 확인이 끝났는데 로그인되어 있지 않으면 한 번만 안내하고,
-  // 로그인되면 즉시 닫는다.
-  useEffect(() => {
-    if (sync.account_known) { dispatch({ type: 'hide' }); return; }
-    if (toast.shown) return;
-    if (sync.state === 'account_unknown' && sync.last_error) dispatch({ type: 'show' });
-  }, [sync.state, sync.account_known, sync.last_error, toast.shown]);
+  const [toast, dispatch] = useReducer(loginToastReducer, { suppressed: readSuppressed(), error: null });
+  const visible = !sync.account_known && !toast.suppressed;
 
   useEffect(() => {
-    if (!toast.visible) return;
-    const timer = setTimeout(() => dispatch({ type: 'hide' }), LOGIN_TOAST_VISIBLE_MS);
-    return () => clearTimeout(timer);
-  }, [toast.visible]);
+    if (sync.account_known && toast.error) dispatch({ type: 'clearError' });
+  }, [sync.account_known, toast.error]);
+
+  const suppress = (): void => {
+    writeSuppressed();
+    dispatch({ type: 'suppress' });
+  };
 
   const openManager = async (): Promise<void> => {
     try {
@@ -46,11 +61,11 @@ export function useLoginToast(): { visible: boolean; error: string | null; dismi
         dispatch({ type: 'error', message: failure ?? 'HoYoLAB 관리 창을 열지 못했습니다.' });
         return;
       }
-      dispatch({ type: 'hide' });
+      dispatch({ type: 'clearError' });
     } catch (error) {
       dispatch({ type: 'error', message: 'HoYoLAB 관리 창을 열지 못했습니다: ' + String(error) });
     }
   };
 
-  return { visible: toast.visible, error: toast.error, dismiss: () => dispatch({ type: 'hide' }), openManager };
+  return { visible, error: toast.error, suppress, openManager };
 }

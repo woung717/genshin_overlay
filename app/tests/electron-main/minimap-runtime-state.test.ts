@@ -80,7 +80,7 @@ beforeEach(() => {
     gameScale: { x: 1, y: 1 }, origin: { x: 100, y: 100 }, markers: [{ map_id: 2, point_id: 1, label_id: 1, atlas_x: 100, atlas_y: 100, x: 100, y: 100, collected: false, favorite: false }],
     markerSize: 1, half: 16, hitHalf: 12, signature: 'sig', builtAt: 1,
   };
-  S.minimapSettingsCache = { enabled: true, auto: true, dynamicScale: false, placeCache: false, scaleByMap: {} };
+  S.minimapSettingsCache = { enabled: true, auto: true, dynamicScale: false, placeCache: false, fps: 20, scaleByMap: {} };
 });
 
 describe('minimap runtime state predicates', () => {
@@ -113,12 +113,36 @@ describe('minimap runtime state predicates', () => {
         return guard(raw) ? raw : _fallback;
       }),
     } as never;
-    expect(minimapSettings()).toMatchObject({ enabled: true, auto: true, dynamicScale: true, scaleByMap: { '2': 0.75 } });
+    expect(minimapSettings()).toMatchObject({ enabled: true, auto: true, dynamicScale: true, fps: 20, scaleByMap: { '2': 0.75 } });
+  });
+
+  it('ignores a stored auto=false and always enables automatic scale matching', () => {
+    S.minimapSettingsCache = null;
+    S.persist = {
+      getSettingValidated: vi.fn((_key: string, fallback: unknown, guard: (value: unknown) => boolean) => {
+        const raw = { enabled: true, auto: false, scaleByMap: {} };
+        return guard(raw) ? raw : fallback;
+      }),
+    } as never;
+    expect(minimapSettings().auto).toBe(true);
+  });
+
+  it('clamps persisted minimap fps to the 20..60 range', () => {
+    for (const [stored, expected] of [[99, 60], [5, 20], [45, 45]] as const) {
+      S.minimapSettingsCache = null;
+      S.persist = {
+        getSettingValidated: vi.fn((_key: string, fallback: unknown, guard: (value: unknown) => boolean) => {
+          const raw = { enabled: true, auto: true, fps: stored, scaleByMap: {} };
+          return guard(raw) ? raw : fallback;
+        }),
+      } as never;
+      expect(minimapSettings().fps).toBe(expected);
+    }
   });
 });
 
-describe('minimap resync auto gate', () => {
-  it('leaves anchor, track, and status untouched when automatic adjustment is disabled', () => {
+describe('minimap resync automatic correction', () => {
+  it('applies resync even when a legacy settings cache says auto is false', () => {
     const resync = {
       id: 1, session: 2, map_id: 2, floor_id: null,
       x: 500, y: 600, scale: 0.5, shift: [3, -4] as [number, number],
@@ -134,16 +158,9 @@ describe('minimap resync auto gate', () => {
     S.minimapSession = 2;
     S.minimapSettingsCache = { ...(S.minimapSettingsCache ?? minimapSettings()), auto: false };
     S.db = { prepare: vi.fn(() => ({ run: vi.fn() })) } as never;
-
-    expect(applyMinimapResync(resync, msg)).toBe(false);
-
-    expect(S.minimapAnchor).toEqual({ mapId: 2, floor: null, x: 100, y: 100 });
-    expect(S.minimapTrack).toEqual({ dx: 10, dy: 20 });
-    expect(S.minimapAutoStatus).toEqual({ state: 'manual' });
-
-    S.minimapSettingsCache = { ...minimapSettings(), auto: true };
     S.candidateCache = { clear: vi.fn() } as never;
     S.minimapRoster = null;
+
     expect(applyMinimapResync(resync, msg)).toBe(true);
     expect(S.minimapAnchor).toEqual({ mapId: 2, floor: null, x: 500, y: 600 });
     expect(S.minimapTrack).toEqual({ dx: 0, dy: 0 });

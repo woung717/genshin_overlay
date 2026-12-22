@@ -62,6 +62,8 @@ export function shortcutsReducer(state: ShortcutsUiState, action: ShortcutsActio
         failed: false,
         message: action.message,
         saved: action.saved ?? state.saved,
+        toggle: action.saved?.toggle ?? state.toggle,
+        quit: action.saved?.quit ?? state.quit,
         mask: action.mask ?? state.mask,
       };
     default:

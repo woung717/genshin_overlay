@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => {
   const initialMinimap = () => ({
-    enabled: true, auto: true, dynamicScale: true, placeCache: false, scaleByMap: {},
+    enabled: true, auto: true, dynamicScale: true, placeCache: false, fps: 20, scaleByMap: {},
     calibration: { state: 'idle' as const }, active: false, anchored: false,
     anchor_map_id: null, anchor_floor: null, anchor_source: null, visible: false,
     lost: false, tracking: false, circle: null, scale: 2, dx: 0, dy: 0,
@@ -82,7 +82,7 @@ describe('useMinimapSection', () => {
   it('initializes ui from store and saves toggles through IPC envelopes', async () => {
     const api = useMinimapSection();
     expect(api.mapOpen).toBe(true);
-    expect(api.ui).toMatchObject({ scale: 2, enabled: true, auto: true, placeCache: false });
+    expect(api.ui).toMatchObject({ scale: 2, fps: 20, enabled: true, placeCache: false });
 
     h.invoke.mockResolvedValueOnce({ error: 'denied' });
     api.toggle('enabled', false);
@@ -92,9 +92,9 @@ describe('useMinimapSection', () => {
     expect(h.state).toMatchObject({ failed: true, message: 'denied' });
 
     h.invoke.mockResolvedValueOnce({ ok: true });
-    api.toggle('auto', false);
+    api.toggle('enabled', true);
     await flush();
-    expect(h.state).toMatchObject({ auto: false, failed: false, message: '자동 맞춤을 껐어요.' });
+    expect(h.state).toMatchObject({ enabled: true, failed: false, message: '미니맵 마커를 켰어요.' });
 
     h.invoke.mockResolvedValueOnce({ ok: false, reason: 'place denied' });
     api.toggle('placeCache', true);
@@ -119,6 +119,25 @@ describe('useMinimapSection', () => {
     expect(h.state).toMatchObject({ failed: false, message: '미니맵 맞춤을 저장했어요.' });
   });
 
+  it('clamps minimap fps to 20..60 and debounces save by 180ms', async () => {
+    vi.useFakeTimers();
+    const api = useMinimapSection();
+    h.actions = [];
+    api.changeFps(Number.NaN);
+    expect(h.actions).toEqual([]);
+    expect(h.invoke).not.toHaveBeenCalled();
+
+    api.changeFps(99);
+    expect(h.state).toMatchObject({ fps: 60 });
+    expect(h.invoke).not.toHaveBeenCalled();
+    api.changeFps(5);
+    expect(h.state).toMatchObject({ fps: 20 });
+    vi.advanceTimersByTime(180);
+    await flush();
+    expect(h.invoke).toHaveBeenCalledWith('minimap:settings', { fps: 20 });
+    expect(h.state).toMatchObject({ failed: false, message: '미니맵 추적 속도를 저장했어요.' });
+  });
+
   it('handles anchor errors and confirmed place-cache clearing', async () => {
     const confirm = vi.fn();
     vi.stubGlobal('window', { confirm });
@@ -140,7 +159,7 @@ describe('useMinimapSection', () => {
     confirm.mockReturnValueOnce(true);
     h.invoke.mockResolvedValueOnce({ ok: true });
     await api.clearPlaceCache();
-    expect(h.state).toMatchObject({ failed: false, message: '저장해 둔 장소를 지웠어요.' });
+    expect(h.state).toMatchObject({ failed: false, message: '캐시를 초기화했어요.' });
   });
 
   it('registers sync and cleanup effects from store minimap values', () => {

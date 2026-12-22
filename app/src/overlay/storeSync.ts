@@ -150,6 +150,7 @@ interface LocationEvent {
   scale?: Scale;
   captured_at?: number;
   marker_zoom_scale?: number;
+  provisional?: boolean;
 }
 
 function isNullableFiniteNumber(value: unknown): value is number | null {
@@ -191,6 +192,7 @@ function parseLocationEvent(v: unknown): LocationEvent | null {
   if (!readOptionalLocationField(event, 'scale', v.scale, isScale)) return null;
   if (!readOptionalLocationField(event, 'captured_at', v.captured_at, isFiniteNumberValue)) return null;
   if (!readOptionalLocationField(event, 'marker_zoom_scale', v.marker_zoom_scale, isFiniteNumberValue)) return null;
+  if (!readOptionalLocationField(event, 'provisional', v.provisional, isBooleanValue)) return null;
   return event;
 }
 
@@ -212,13 +214,16 @@ function applyLocatedMapFields(nextMap: AppState['map'], m: LocationEvent): void
 
 function buildNextLocationMap(curMap: AppState['map'], m: LocationEvent): AppState['map'] {
   const located = Boolean(m.located);
+  // provisional 무효화는 마커 페이드를 위한 신호다. 확대/층/캡처 시각은
+  // 그대로 보존해 새 위치가 확정될 때까지 화면 상태가 튀지 않게 한다.
+  const fading = !located && Boolean(m.provisional);
   const nextMap: AppState['map'] = {
     ...curMap,
     located,
-    zoom: mapZoomFor(located, m.zoom, curMap.zoom),
+    zoom: fading ? curMap.zoom : mapZoomFor(located, m.zoom, curMap.zoom),
   };
   if (located) applyLocatedMapFields(nextMap, m);
-  nextMap.captured_at = m.captured_at;
+  if (!fading) nextMap.captured_at = m.captured_at;
   return nextMap;
 }
 

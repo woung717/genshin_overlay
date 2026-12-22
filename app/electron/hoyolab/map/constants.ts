@@ -1,6 +1,6 @@
 // HoYoLAB 지도 창 설정/추적/불투명도/방향 상수.
 export const HOYOLAB_MAP_SETTING = 'hoyolab.map_window';
-export const HOYOLAB_MAP_FOLLOW_SETTING = 'hoyolab.map_window_follow';
+export const HOYOLAB_MAP_TRACK_PLAYER_SETTING = 'hoyolab.map_track_player';
 export const HOYOLAB_MAP_BOUNDS_SETTING = 'hoyolab.map_window_bounds';
 export const HOYOLAB_MAP_OPACITY_SETTING = 'hoyolab.map_window_opacity';
 export const HOYOLAB_MAP_URL = 'https://act.hoyolab.com/ys/app/interactive-map/index.html?lang=ko-kr';

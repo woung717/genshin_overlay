@@ -6,16 +6,11 @@ import { broadcastProfile } from '../runtime/profiles-progress';
 import { S } from '../../main-state';
 
 export function applyRemoteSnapshot(mapId: number, account: string, collected: number[]): number {
-  let changed = 0;
-  S.persist.atomic(() => {
-    const result = S.persist.replaceCollectedFromRemote(mapId, account, collected);
-    changed = result.changed;
-    if (result.previous.length) S.persist.pushUndo({ kind: 'collected', map_id: mapId, entries: result.previous });
-  });
+  const result = S.persist.replaceCollectedFromRemote(mapId, account, collected);
   invalidateMarkerDataCaches();
   S.countsSignature = '';
   pushMarkers();
-  return changed;
+  return result.changed;
 }
 
 function applyCollectedTransaction(mapId: number, safeUpdates: Array<{ point_id: number; collected: boolean }>): void {
@@ -26,8 +21,7 @@ function applyCollectedTransaction(mapId: number, safeUpdates: Array<{ point_id:
       sourceRows.push({ ...update, source: 'local' });
       queuedOps.push({ point_id: update.point_id, action: update.collected ? 'mark' : 'unmark' });
     }
-    const uh = S.persist.applyCollected(mapId, sourceRows);
-    S.persist.pushUndo({ kind: 'collected', map_id: mapId, entries: uh.previous });
+    S.persist.applyCollected(mapId, sourceRows);
     S.persist.enqueue(queueAccount(), mapId, queuedOps);
   });
 }
@@ -50,6 +44,8 @@ export function queueAccount(): string | null {
 
 export function switchProfile(id: string): void {
   const next = S.persist.activateProfile(id); // validates before invalidating existing state
+  // 아직 필터를 저장한 적 없는 프로필이면 처음 실행과 같은 기본 필터를 적용한다.
+  if (typeof next.ensureInitialLabelFilters === 'function') next.ensureInitialLabelFilters();
   S.gestureTracker.invalidate('프로필 변경');
   S.profileEpoch++; S.profileSwitchedAt = Date.now();
   clearMinimapRoster(false);

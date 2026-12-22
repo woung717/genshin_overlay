@@ -110,7 +110,9 @@ function MarkerItemRow({ label, enabled, onToggle }: {
 export default function LabelSearchSection(): React.ReactElement {
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  // 기본 표시: 국가(지역)는 펼치고, 그 아래 항목 그룹(카테고리)까지만 보이게 하고
+  // 개별 마커 목록은 접어 둔다. 검색 중에는 일치하는 항목까지 펼친다.
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const labels = useApp((s) => s.labels);
   const filters = useApp((s) => s.filters);
   const panel = useApp((s) => s.panel);
@@ -125,8 +127,12 @@ export default function LabelSearchSection(): React.ReactElement {
     void applyRegionToggle(mapId, areaId, labelIds, enabled, setError);
   };
 
-  const toggleCollapsed = (key: string): void => {
-    setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
+  const toggleRegion = (key: string): void => {
+    setExpanded((prev) => ({ ...prev, [key]: !(prev[key] ?? true) }));
+  };
+
+  const toggleCategory = (key: string): void => {
+    setExpanded((prev) => ({ ...prev, [key]: !(prev[key] ?? false) }));
   };
 
   return (
@@ -153,7 +159,7 @@ export default function LabelSearchSection(): React.ReactElement {
             const allIds = allItems.map((item) => item.label_id);
             const state = regionState(filters, regionFilters, group, allIds);
             const regionKey = `region:${group.key}`;
-            const regionOpen = q !== '' || !collapsed[regionKey];
+            const regionOpen = q !== '' || expanded[regionKey] !== false;
             return (
               <section key={group.key} className="region-block" aria-label={`${group.name} 지역`}>
                 <div className="region-head">
@@ -167,7 +173,7 @@ export default function LabelSearchSection(): React.ReactElement {
                     type="button"
                     className="tree-toggle tree-toggle-region"
                     aria-expanded={regionOpen}
-                    onClick={() => toggleCollapsed(regionKey)}
+                    onClick={() => toggleRegion(regionKey)}
                   >
                     <Icon name={regionOpen ? 'chevronDown' : 'chevronRight'} size={14} />
                     <span>{group.name}</span>
@@ -180,7 +186,7 @@ export default function LabelSearchSection(): React.ReactElement {
                       const categoryIds = category.items.map((item) => item.label_id);
                       const categoryState = regionState(filters, regionFilters, group, categoryIds);
                       const categoryKey = `category:${group.key}:${category.label.label_id}`;
-                      const categoryOpen = q !== '' || !collapsed[categoryKey];
+                      const categoryOpen = q !== '' || expanded[categoryKey] === true;
                       return (
                         <div key={category.label.label_id} className="category-block">
                           <div className="category-head">
@@ -194,7 +200,7 @@ export default function LabelSearchSection(): React.ReactElement {
                               type="button"
                               className="tree-toggle tree-toggle-category"
                               aria-expanded={categoryOpen}
-                              onClick={() => toggleCollapsed(categoryKey)}
+                              onClick={() => toggleCategory(categoryKey)}
                             >
                               <Icon name={categoryOpen ? 'chevronDown' : 'chevronRight'} size={14} />
                               <span>{category.label.name}</span>

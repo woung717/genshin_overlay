@@ -117,7 +117,7 @@ function applyAutoCalibrationResult(
 /** 큰 지도 이미지로 계산한 자동 보정값을 앵커·배율에 적용한다. */
 export function applyMinimapCalibration(cal: NonNullable<MinimapMessage['calibration']>): boolean {
   const settings = minimapSettings();
-  if (!settings.auto || S.mapOpen) return false;
+  if (S.mapOpen) return false;
   if (!cal.ok) return logAutoCalibrationFailure(cal);
   const input = parseAutoCalibrationInput(cal);
   if (!input) return false;
@@ -206,7 +206,7 @@ function applyAcceptedCorrection(
 /** 표시 중 배율 변화/위치 오차를 엔진 주기 체커가 보정한 결과를 적용한다. */
 export function applyMinimapCorrection(correction: MinimapCorrectionMessage, msg: MinimapMessage): boolean {
   const settings = minimapSettings();
-  if (!settings.auto || !settings.dynamicScale || S.mapOpen) return false;
+  if (!settings.dynamicScale || S.mapOpen) return false;
   const anchor = S.minimapAnchor;
   if (!anchor || !msg.visible || msg.lost) return false;
   if (!correctionSessionAccepted(correction, msg)) return false;
@@ -322,8 +322,7 @@ function resyncAccepted(resync: MinimapResyncMessage, msg: MinimapMessage, ancho
  * 추적값을 함께 교체해야 이후 이동량이 중복 반영되지 않는다.
  */
 export function applyMinimapResync(resync: MinimapResyncMessage, msg: MinimapMessage): boolean {
-  // 자동 보정/동적 보정과 동일하게 자동 조정(auto)만 게이트한다. enabled는 표시/입력 활성화 담당.
-  if (!minimapSettings().auto) return false;
+  // 자동 보정/동적 보정과 동일하게 자동 조정은 항상 켜져 있다. enabled는 표시/입력 활성화 담당.
   const anchor = S.minimapAnchor;
   if (!anchor) return false;
   if (!resyncAccepted(resync, msg, anchor)) return false;

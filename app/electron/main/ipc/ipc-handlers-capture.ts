@@ -13,7 +13,7 @@ import { clearLocation } from '../runtime/calibration/location-apply';
 import { clearMinimapAnchor } from '../minimap/minimap-anchor-state';
 import { resetMinimapState } from '../minimap/minimap-state-reset';
 import { syncHoyolabMapVisibility } from '../hoyolab/window/hoyolab-map-tracking';
-import { applyShortcuts } from '../runtime/shortcuts';
+import { applyShortcuts, setShortcutsCaptureMode } from '../runtime/shortcuts';
 import { setClickMode } from '../runtime/tray/tray';
 import { resolveMarkerDetail } from '../markers/marker-detail-resolve';
 import { logIpcFailure } from '../../support/errorhandler';
@@ -142,6 +142,12 @@ function handleShortcutsSet(payload: unknown): unknown {
   return applyShortcuts({ toggle, quit, clickChord });
 }
 
+function handleShortcutsCaptureMode(payload: unknown): unknown {
+  if (!isRecord(payload) || typeof payload.active !== 'boolean') return { ok: false, error: '단축키 캡처 모드 값 오류' };
+  setShortcutsCaptureMode(payload.active);
+  return { ok: true };
+}
+
 function handleInputSetClickMode(payload: unknown, sender?: Electron.WebContents): unknown {
   // 설정 창에서만 바꾼다(오버레이 창이나 외부 sender 조작 차단).
   if (sender && S.mainWin && !S.mainWin.isDestroyed() && sender !== S.mainWin.webContents) {
@@ -167,6 +173,7 @@ export function buildCaptureInputHandlers(): Record<string, (payload: unknown, s
     'hoyolab:detail': handleHoyolabDetail,
     'panel:input': handlePanelInput,
     'shortcuts:set': handleShortcutsSet,
+    'shortcuts:capture_mode': handleShortcutsCaptureMode,
     'input:set_click_mode': handleInputSetClickMode,
   };
 }

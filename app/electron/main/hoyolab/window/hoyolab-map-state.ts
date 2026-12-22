@@ -2,7 +2,7 @@
 import { screen } from 'electron';
 import {
   HOYOLAB_MAP_BOUNDS_SETTING,
-  HOYOLAB_MAP_FOLLOW_SETTING,
+  HOYOLAB_MAP_TRACK_PLAYER_SETTING,
   HOYOLAB_MAP_OPACITY_SETTING,
   HOYOLAB_MAP_DEFAULT_OPACITY,
   HOYOLAB_MAP_MAX_WIDTH,
@@ -31,7 +31,7 @@ export function broadcastHoyolabMapState(force = false): void {
     payload.manager_open, payload.manager_visible, payload.manager_ready, payload.manager_loading,
     payload.opacity,
     payload.account, payload.account_name, payload.session_source, payload.page_ready,
-    payload.tracking, payload.interaction, payload.map_id, payload.floor,
+    payload.tracking, payload.map_id, payload.floor,
     payload.area_id, payload.area_name,
     // 중심 이동 시각은 초 단위로만 UI에 반영한다. 20Hz tick마다 설정 창을
     // 다시 렌더링하지 않도록 signature에서는 초로 내림한다.
@@ -57,7 +57,8 @@ function resolveMapStateBounds(savedBounds: WindowBounds | null): WindowBounds |
 
 export function hoyolabMapStatePayload(): Record<string, unknown> {
   const now = Date.now();
-  const targetFresh = S.hoyolabMapLastTargetAt > 0 && now - S.hoyolabMapLastTargetAt < S.HOYOLAB_TARGET_FRESH_MS;
+  const trackPlayer = hoyolabMapTrackPlayer();
+  const targetFresh = trackPlayer && S.hoyolabMapLastTargetAt > 0 && now - S.hoyolabMapLastTargetAt < S.HOYOLAB_TARGET_FRESH_MS;
   let savedBounds: WindowBounds | null = null;
   try { savedBounds = S.persist.getSettingValidated<WindowBounds | null>(HOYOLAB_MAP_BOUNDS_SETTING, null, (value): value is WindowBounds | null => value === null || isWindowBounds(value)); } catch (error) { warnHoyolabMapSettingFailure('지도 창 경계 읽기 실패', error); }
   const bounds = resolveMapStateBounds(savedBounds);
@@ -66,7 +67,7 @@ export function hoyolabMapStatePayload(): Record<string, unknown> {
     open: hoyolabMapOpen(),
     visible: hoyolabMapVisible(),
     collapsed: S.hoyolabMapCollapsed,
-    follow: hoyolabMapFollowGame(),
+    follow: trackPlayer,
     manager_open: hoyolabManagerOpen(),
     manager_visible: hoyolabManagerVisible(),
     manager_ready: S.hoyolabManagerReady,
@@ -78,7 +79,6 @@ export function hoyolabMapStatePayload(): Record<string, unknown> {
     session_source: S.hoyolabMapSessionSource,
     page_ready: S.hoyolabMapPageReady,
     tracking: targetFresh,
-    interaction: S.hoyolabMapInteraction,
     map_id: S.hoyolabMapLastMapId,
     floor: S.hoyolabMapLastFloor,
     area_id: S.hoyolabMapLastAreaId,
@@ -94,9 +94,9 @@ export function hoyolabMapOpen(): boolean {
   return Boolean(S.hoyolabMapWin && !S.hoyolabMapWin.isDestroyed());
 }
 
-export function hoyolabMapFollowGame(): boolean {
-  try { return S.persist.getSettingValidated<boolean>(HOYOLAB_MAP_FOLLOW_SETTING, true, isBooleanSetting); } catch (error) {
-    warnHoyolabMapSettingFailure('지도 창 추적 설정 읽기 실패', error);
+export function hoyolabMapTrackPlayer(): boolean {
+  try { return S.persist.getSettingValidated<boolean>(HOYOLAB_MAP_TRACK_PLAYER_SETTING, true, isBooleanSetting); } catch (error) {
+    warnHoyolabMapSettingFailure('지도 플레이어 위치 추적 설정 읽기 실패', error);
     return true;
   }
 }

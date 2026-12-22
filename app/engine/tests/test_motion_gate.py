@@ -42,6 +42,21 @@ def test_mask_change_and_slow_cumulative_drift_invalidate():
     assert not gate.observe(f,[{'x':200,'y':100,'width':100,'height':100}],now=1).stable
 
 
+def test_detail_panel_opening_and_mask_change_do_not_restart_motion_gate():
+    gate=MotionGate();f=scene();h,w=f.shape[:2]
+    gate.observe(f,now=0);assert gate.observe(f,now=.05).stable
+    # 오른쪽 상세 패널이 열리며 화면과 제외 마스크가 바뀌어도 지도 이동이 아니다.
+    panel=f.copy();panel[:,int(w*.70):]=(64,96,160)
+    rect={'x':int(w*.70),'y':0,'width':w-int(w*.70),'height':h}
+    state=gate.observe(panel,[rect],now=.06)
+    assert state.stable and not state.changed
+    assert gate.observe(panel,[],now=.07).stable
+    # 패널이 지도 왼쪽/중앙을 실제로 덮어 지형이 바뀌는 경우는 기존처럼 재기준한다.
+    covered=panel.copy();covered[int(h*.2):int(h*.8),int(w*.2):int(w*.5)]=(255,255,255)
+    covered_mask=[{'x':int(w*.2),'y':int(h*.2),'width':int(w*.3),'height':int(h*.6)}]
+    assert gate.observe(covered,covered_mask,now=.1).changed
+
+
 class CountingMatcher:
     def __init__(self):self.calls=0
     def reset(self):pass
@@ -62,15 +77,16 @@ def process_engine(monkeypatch,frames):
     return e,clock
 
 
-def test_engine_does_no_matching_while_moving_and_matches_once_when_settled(monkeypatch):
+def test_engine_matches_initial_map_frame_immediately_and_waits_while_moving(monkeypatch):
     f=scene();shifted=cv2.warpAffine(f,np.float32([[1,0,25],[0,1,0]]),(800,480))
-    frames=[f,f,f,shifted,shifted,shifted]
+    frames=[f,f,shifted,shifted,shifted]
     e,clock=process_engine(monkeypatch,frames)
     try:
-        assert e._process([],None,False)['pending']=='moving';assert e.matcher.calls==0
-        clock[0]=.041;assert e._process([],None,False)['location'];assert e.matcher.calls==1
-        clock[0]=.10;assert e._process([],None,False)['unchanged'];assert e.matcher.calls==1
-        clock[0]=.11;assert e._process([],None,False)['pending']=='moving';assert e.matcher.calls==1
+        # 지도 열림 첫 프레임(reset)에서도 한 폴링을 버리지 않고 바로 인식한다.
+        first=e._process([],None,False)
+        assert first['location'] and e.matcher.calls==1
+        clock[0]=.05;assert e._process([],None,False)['unchanged'];assert e.matcher.calls==1
+        clock[0]=.10;assert e._process([],None,False)['pending']=='moving';assert e.matcher.calls==1
         clock[0]=.151;assert e._process([],None,False)['location'];assert e.matcher.calls==2
         clock[0]=10;assert e._process([],None,False)['unchanged'];assert e.matcher.calls==2
     finally:e._worker.shutdown(wait=False,cancel_futures=True)
@@ -93,7 +109,7 @@ def test_movement_during_matching_discards_result_instead_of_publishing_old_pins
     finally:e._worker.shutdown(wait=False,cancel_futures=True)
 
 
-def test_movement_hides_pins_without_closing_map_and_static_frames_dont_republish(monkeypatch):
+def test_movement_keeps_pins_until_new_location_and_static_frames_dont_republish(monkeypatch):
     import asyncio
     from engine_main import Engine
     async def run():
@@ -104,13 +120,26 @@ def test_movement_hides_pins_without_closing_map_and_static_frames_dont_republis
         packet={'detection':{'map_open':True,'score':1},'location':None,'pending':'moving'}
         e._process=lambda *_:packet
         try:
-            await e.step();assert e.map_open and e.last_location is None
-            assert any(m.get('type')=='engine.location' and m.get('layer_known') is False for m in messages)
+            await e.step();assert e.map_open and e.last_location == {'old':True}
+            # 패널 열림/지도 이동 중에는 기존 마커를 지우지 않고, 페이드용
+            # provisional 신호를 한 번만 보낸다.
+            locations=[m for m in messages if m.get('type')=='engine.location']
+            assert len(locations)==1 and locations[0].get('provisional') is True
+            assert locations[0]['inliers']==0
+            assert e.status_detail=='지도 이동·확대축소 중 · 기존 마커 유지'
+            await e.step()
+            assert sum(m.get('type')=='engine.location' for m in messages)==1
             packet={'detection':{'map_open':True,'score':1},'location':e.matcher.match(None),'captured_at':123}
             await e.step();assert e.last_location
             count=sum(m.get('type')=='engine.location' for m in messages)
+            assert count==2
+            assert not any(m.get('provisional') for m in messages[-1:])
             packet={**packet,'unchanged':True}
             await e.step();assert sum(m.get('type')=='engine.location' for m in messages)==count
+            # 다음 이동에서는 다시 한 번 페이드 신호를 보낸다.
+            e._process=lambda *_:{'detection':{'map_open':True,'score':1},'location':None,'pending':'moving'}
+            await e.step()
+            assert sum(m.get('type')=='engine.location' for m in messages)==count+1
         finally:await e.close()
     asyncio.run(run())
 
@@ -159,9 +188,9 @@ def test_weather_does_not_cause_engine_to_rematch_cached_position(monkeypatch):
     f=scene();frames=[weather(f,i) for i in range(8)]
     e,clock=process_engine(monkeypatch,frames)
     try:
-        assert e._process([],None,False)['pending']=='moving'
-        clock[0]=.05;assert e._process([],None,False)['location'];assert e.matcher.calls==1
-        for i in range(2,8):
+        first=e._process([],None,False)
+        assert first['location'] and e.matcher.calls==1
+        for i in range(1,8):
             clock[0]=i*.05
             assert e._process([],None,False)['unchanged']
         assert e.matcher.calls==1
@@ -202,6 +231,37 @@ def test_engine_holds_last_location_when_motion_is_only_weather_uncertainty(monk
         moving=e._process([],None,False)
         assert moving['pending']=='moving' and e.matcher.calls==1
     finally:e._worker.shutdown(wait=False,cancel_futures=True)
+
+
+def test_engine_holds_false_geometry_under_fog_but_rejects_real_geometry(monkeypatch):
+    """안개로 LK가 가짜 geometry를 내도 같은 화면이면 재인식하지 않는다."""
+    class GeoMotion:
+        def __init__(self): self.calls = 0
+        def reset(self): pass
+        def observe(self, frame, *args, **kwargs):
+            state = MotionState(self.calls == 0, self.calls > 0, self.calls, 'geometry' if self.calls else '')
+            self.calls += 1
+            return state
+        def live_view(self): return make_map_view(self.frame)
+    f = scene()
+    e, clock = process_engine(monkeypatch, [f, f, f])
+    motion = GeoMotion(); motion.frame = f
+    e.motion = motion
+    try:
+        first = e._process([], None, False)
+        assert first['location'] and e.matcher.calls == 1
+        e.map_open = True
+        clock[0] = .05
+        held = e._process([], None, False)
+        assert held['unchanged'] and held['location'] and e.matcher.calls == 1
+        # 실제로 화면이 이동하면 같은 geometry라도 보류하지 않는다.
+        moved = cv2.warpAffine(f, np.float32([[1, 0, 25], [0, 1, 0]]), (800, 480))
+        motion.frame = moved
+        clock[0] = .10
+        packet = e._process([], None, False)
+        assert packet['pending'] == 'moving' and e.matcher.calls == 1
+    finally:
+        e._worker.shutdown(wait=False, cancel_futures=True)
 
 
 def test_switching_extracted_floor_layers_invalidates_stationary_cache():

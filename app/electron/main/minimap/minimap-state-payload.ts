@@ -34,6 +34,7 @@ export function minimapStatePayload(): Record<string, unknown> {
     auto: minimapSettings().auto,
     dynamicScale: minimapSettings().dynamicScale,
     placeCache: minimapSettings().placeCache,
+    fps: minimapSettings().fps,
     place_cache: S.minimapPlaceStats,
     calibration: S.minimapAutoStatus,
     active: minimapDataActive(),

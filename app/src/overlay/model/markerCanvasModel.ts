@@ -4,7 +4,9 @@ import type { MarkerDetail, MarkerDetailResult } from '../../../electron/map/mar
 import { markerMetrics, minimapMarkerMetrics } from '../../../electron/map/marker-sizing';
 import { markerHitBox, nearestMarkerIndexAtPoint } from '../../../electron/map/marker-geometry';
 import { nearestMarkerAtPoint, type MarkerHitTarget } from '../../../electron/map/marker-hit';
+import { markerAnchorDy } from '../../../electron/map/marker-anchor';
 import { insideMinimapCircle } from '../../../electron/map/minimap/pose';
+import { DETAIL_TOOLTIP_GAP } from './detailTooltip';
 
 export interface Shift { x: number; y: number }
 export interface HoverMarker { marker: MarkerItem; anchor: { x: number; y: number } }
@@ -168,14 +170,44 @@ export function detailErrorText(result: { error?: unknown }): string {
   return String(result.error ?? 'HoYoLAB 마커 상세를 읽지 못했습니다.').slice(0, 300);
 }
 
-export function hoverAnchor(m: MarkerItem, shift: Shift): { x: number; y: number } {
-  return { x: m.x + shift.x, y: m.y + shift.y };
+export interface MarkerHoverGeometry {
+  markerSize: number;
+  zoomScale: number;
+}
+
+const DEFAULT_HOVER_GEOMETRY: MarkerHoverGeometry = { markerSize: 1, zoomScale: 1 };
+
+/**
+ * 말풍선 기준점. 지도 마커는 핀형(label 2/3)의 배지 중심이 좌표에서
+ * 반지름만큼 위로 보정되므로 히트박스/표시 중심과 같은 좌표를 돌려준다.
+ */
+export function hoverAnchor(
+  m: MarkerItem,
+  shift: Shift,
+  geometry: MarkerHoverGeometry = DEFAULT_HOVER_GEOMETRY,
+): { x: number; y: number } {
+  const { radius } = markerMetrics(geometry.markerSize, geometry.zoomScale);
+  return {
+    x: m.x + shift.x,
+    y: m.y + shift.y + markerAnchorDy(m.label_id, false, radius),
+  };
+}
+
+/** 말풍선을 마커 히트박스 바깥에 띄우기 위한 간격(히트박스 반폭 + 여유). */
+export function hoverTooltipGap(geometry: MarkerHoverGeometry = DEFAULT_HOVER_GEOMETRY): number {
+  const { hitHalf } = markerMetrics(geometry.markerSize, geometry.zoomScale);
+  return Math.max(DETAIL_TOOLTIP_GAP, hitHalf + 4);
 }
 
 /** 새 마커 목록에서 현재 호버 마커를 찾아 앵커를 갱신한다. 사라졌으면 null. */
-export function shiftedHoverMarker(current: HoverMarker, markers: MarkerItem[], shift: Shift): HoverMarker | null {
+export function shiftedHoverMarker(
+  current: HoverMarker,
+  markers: MarkerItem[],
+  shift: Shift,
+  geometry: MarkerHoverGeometry = DEFAULT_HOVER_GEOMETRY,
+): HoverMarker | null {
   const next = markers.find((m) => m.map_id === current.marker.map_id && m.point_id === current.marker.point_id);
-  return next ? { marker: next, anchor: hoverAnchor(next, shift) } : null;
+  return next ? { marker: next, anchor: hoverAnchor(next, shift, geometry) } : null;
 }
 
 export function tooltipLabel(ready: Pick<MarkerDetail, 'label_name'> | null, labelNames: ReadonlyMap<number, string>, marker: MarkerItem): string {

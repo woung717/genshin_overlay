@@ -120,6 +120,7 @@ export function validateEngineMessage(msg: unknown): { ok: true; value: EngineMe
       if (m.mode !== undefined && !LOCATION_MODE_SET.has(String(m.mode))) return fail('location mode invalid');
       if (!optionalStringOrNull(m.flow_failure) || !optionalStringOrNull(m.anchor_failure)) return fail('location failure fields invalid');
       if (m.reason !== undefined && typeof m.reason !== 'string') return fail('location reason invalid');
+      if (!optionalBoolean(m.provisional)) return fail('location provisional invalid');
       if (m.player !== undefined) {
         if (!isRecord(m.player)) return fail('location.player invalid');
         const p = m.player;

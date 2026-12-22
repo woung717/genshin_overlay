@@ -24,7 +24,7 @@ function HoyolabMapStatusLines(props: {
       <div className="status-strip" style={{ marginTop: 12, color: failed ? colors.danger : undefined }}>
         <span className="status-item">
           <i className={`status-dot${failed ? ' is-danger' : ''}`} aria-hidden="true" />
-          {stateLabel}{status.interaction ? ' · 지도 만지는 중' : ''}
+          {stateLabel}
         </span>
         <span>{mapLabel}</span>
         <span>로그인 {mapAccount}</span>
@@ -37,7 +37,7 @@ function HoyolabMapStatusLines(props: {
   );
 }
 
-export default function HoyolabMapSection(): React.ReactElement {
+export default function HoyolabMapSection({ highlighted = false }: { highlighted?: boolean } = {}): React.ReactElement {
   const status = useApp((s) => s.hoyolabMap);
   const captureStarted = useApp((s) => s.capture.requested);
   const controls = useHoyolabMapControls(status);
@@ -48,7 +48,7 @@ export default function HoyolabMapSection(): React.ReactElement {
   const opacity = controls.opacity;
 
   return (
-    <section className="card">
+    <section className={`card${highlighted ? ' is-highlighted' : ''}`}>
       <div className="card-head">
         <div className="card-heading">
           <h2 className="card-title">HoYoLAB 지도 창<HelpTip text="게임 옆에 HoYoLAB 지도를 띄워요. 켜면 미니맵 마커 대신 표시돼요." /></h2>
@@ -58,7 +58,7 @@ export default function HoyolabMapSection(): React.ReactElement {
       <div className="option-group">
         <label className="check">
           <input type="checkbox" checked={status.follow} disabled={busy} onChange={(e) => void controls.toggleFollow(e.target.checked)} />
-          지도 창이 게임을 따라다니기
+          HoYoLAB 지도에서 플레이어 위치 추적
         </label>
 
         <label className="slider-block">
@@ -96,15 +96,6 @@ export default function HoyolabMapSection(): React.ReactElement {
 
       <div className="action-bar">
         <button type="button" className="btn btn-primary btn-sm" disabled={busy || status.visible} onClick={() => void controls.toggle(true)}>지도창 열기</button>
-        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void controls.openManager()}>HoYoLAB 로그인/관리 창 열기</button>
-        <button
-          type="button"
-          className={`btn btn-sm ${status.interaction ? 'btn-primary' : 'btn-secondary'}`}
-          disabled={busy || !status.open || !status.visible}
-          onClick={() => void controls.interaction()}
-        >
-          {status.interaction ? '지도 만지기 끄기' : '지도 만지기 (직접 조작)'}
-        </button>
         <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !status.open || !status.visible} onClick={() => void controls.focusNow()}>내 위치로 지도 옮기기</button>
       </div>
 

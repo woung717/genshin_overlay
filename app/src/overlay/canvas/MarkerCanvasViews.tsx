@@ -11,7 +11,7 @@ import { placeDetailTooltip } from '../model/detailTooltip';
 import { overlayColors } from '../model/overlayTheme';
 import { invokeFailureMessage } from '../../control/model/controlActions';
 import {
-  tooltipImageUrl, tooltipLabel,
+  hoverTooltipGap, tooltipImageUrl, tooltipLabel,
   type DetailState, type HoverMarker, type LargeImage,
 } from '../model/markerCanvasModel';
 
@@ -30,10 +30,10 @@ export function MarkerHitLayer(props: {
   layerRef: React.MutableRefObject<HTMLDivElement | null>;
   resolveMarker: (point: { x: number; y: number }) => MarkerItem | null;
   enterMarker: (m: MarkerItem) => void;
-  clearHover: () => void;
+  leaveHover: () => void;
   chordHeld: boolean;
 }): React.ReactElement {
-  const { layerRef, resolveMarker, enterMarker, clearHover, chordHeld } = props;
+  const { layerRef, resolveMarker, enterMarker, leaveHover, chordHeld } = props;
   const updateHover = (e: React.MouseEvent<HTMLDivElement>): void => {
     const marker = resolveMarker({ x: e.clientX, y: e.clientY });
     if (marker) {
@@ -41,7 +41,7 @@ export function MarkerHitLayer(props: {
       return;
     }
     // 조합키를 누른 동안에는 마커를 벗어나도 말풍선을 유지해 이미지를 클릭할 수 있다.
-    if (!chordHeld) clearHover();
+    if (!chordHeld) leaveHover();
   };
   const send = (kind: 'click' | 'contextmenu') => (e: React.MouseEvent<HTMLDivElement>): void => {
     e.preventDefault();
@@ -64,7 +64,7 @@ export function MarkerHitLayer(props: {
       onMouseEnter={updateHover}
       // 창이 클릭 통과에서 수신으로 바뀐 직후 mouseenter가 생략되는 경우의 폴백.
       onMouseMove={updateHover}
-      onMouseLeave={() => { if (!chordHeld) clearHover(); }}
+      onMouseLeave={() => { if (!chordHeld) leaveHover(); }}
       onMouseDown={(e) => {
         // press 시작 기록(DOM down→up/제스처 ID 상관). 여기서 preventDefault하지 않는다.
         recordPress(e.currentTarget, e);
@@ -80,12 +80,20 @@ export function MarkerTooltip(props: {
   detail: DetailState | null;
   labelNames: ReadonlyMap<number, string>;
   brokenImages: Record<string, boolean>;
+  markerSize: number;
+  zoomScale: number;
   chordHeld: boolean;
   onOpenLarge: (image: LargeImage) => void;
   onImageError: (url: string) => void;
 }): React.ReactElement {
-  const { hover, detail, labelNames, brokenImages, chordHeld, onOpenLarge, onImageError } = props;
-  const placement = placeDetailTooltip(hover.anchor, { width: window.innerWidth, height: window.innerHeight });
+  const { hover, detail, labelNames, brokenImages, markerSize, zoomScale, chordHeld, onOpenLarge, onImageError } = props;
+  // 말풍선이 마커 히트박스와 겹쳐 포인터를 가로채면 말풍선이 사라졌다 나타나기를
+  // 반복한다. 히트박스 반폭보다 넉넉한 간격을 둬서 커서가 말풍선 위로 올라가지 않게 한다.
+  const placement = placeDetailTooltip(
+    hover.anchor,
+    { width: window.innerWidth, height: window.innerHeight },
+    { gap: hoverTooltipGap({ markerSize, zoomScale }) },
+  );
   const current = detail && detail.point_id === hover.marker.point_id ? detail : null;
   const ready = current?.state === 'ready' ? current.detail : null;
   const label = tooltipLabel(ready, labelNames, hover.marker);

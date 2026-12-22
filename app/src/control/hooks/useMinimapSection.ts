@@ -4,6 +4,7 @@ import { bridge } from '../../bridge';
 import { useApp, type MinimapState } from '../../store';
 import { responseEnvelopeFailure, responseFailure } from '../model/controlActions';
 import { clampMinimapScale } from '../model/controlLabels';
+import { clampMinimapFps } from '../../../electron/map/minimap/fps';
 import {
   initialMinimapUi, minimapReducer,
   type MinimapAction, type MinimapPatch, type MinimapSaveResult, type MinimapUiState,
@@ -26,19 +27,14 @@ async function saveMinimapSetting(dispatch: Dispatch<MinimapAction>, patch: Mini
   dispatch({ type: 'result', message: result.failed ? result.message : label, failed: result.failed });
 }
 
-function toggleMinimapSetting(field: 'enabled' | 'auto' | 'placeCache', value: boolean, dispatch: Dispatch<MinimapAction>): void {
+function toggleMinimapSetting(field: 'enabled' | 'placeCache', value: boolean, dispatch: Dispatch<MinimapAction>): void {
   if (field === 'enabled') {
     dispatch({ type: 'setEnabled', enabled: value });
     void saveMinimapSetting(dispatch, { enabled: value }, value ? '미니맵 마커를 켰어요.' : '미니맵 마커를 껐어요.');
     return;
   }
-  if (field === 'auto') {
-    dispatch({ type: 'setAuto', auto: value });
-    void saveMinimapSetting(dispatch, { auto: value }, value ? '자동 맞춤을 켰어요. (권장)' : '자동 맞춤을 껐어요.');
-    return;
-  }
   dispatch({ type: 'setPlaceCache', placeCache: value });
-  void saveMinimapSetting(dispatch, { placeCache: value }, value ? '장소 기억으로 다시 찾기를 켰어요.' : '장소 기억으로 다시 찾기를 껐어요.');
+  void saveMinimapSetting(dispatch, { placeCache: value }, value ? '미니맵 마커 캐싱을 켰어요.' : '미니맵 마커 캐싱을 껐어요.');
 }
 
 function changeMinimapScale(
@@ -55,6 +51,20 @@ function changeMinimapScale(
   }, 180);
 }
 
+function changeMinimapFps(
+  value: number,
+  timer: MutableRefObject<ReturnType<typeof setTimeout> | undefined>,
+  dispatch: Dispatch<MinimapAction>,
+): void {
+  if (!Number.isFinite(value)) return;
+  const next = clampMinimapFps(value);
+  dispatch({ type: 'setFps', fps: next });
+  if (timer.current) clearTimeout(timer.current);
+  timer.current = setTimeout(() => {
+    void saveMinimapSetting(dispatch, { fps: next }, '미니맵 추적 속도를 저장했어요.');
+  }, 180);
+}
+
 async function anchorMinimapNow(dispatch: Dispatch<MinimapAction>): Promise<void> {
   dispatch({ type: 'setFailed', failed: false });
   try {
@@ -68,13 +78,13 @@ async function anchorMinimapNow(dispatch: Dispatch<MinimapAction>): Promise<void
 }
 
 async function clearMinimapPlaceCache(dispatch: Dispatch<MinimapAction>): Promise<void> {
-  if (!window.confirm('저장해 둔 미니맵 장소를 모두 지울까요?\n지운 뒤에는 큰 지도를 다시 열어야 그 장소를 기억해요.')) return;
+  if (!window.confirm('미니맵 마커 캐싱을 초기화할까요?\n지운 뒤에는 큰 지도를 다시 열어야 그 장소를 기억해요.')) return;
   dispatch({ type: 'setFailed', failed: false });
   try {
     const r = await bridge.invoke<{ ok?: boolean; error?: string; reason?: string }>('minimap:place_cache_clear');
     const failure = responseEnvelopeFailure(r, '장소를 지우지 못했어요.');
     if (failure) dispatch({ type: 'result', message: failure, failed: true });
-    else dispatch({ type: 'result', message: '저장해 둔 장소를 지웠어요.', failed: false });
+    else dispatch({ type: 'result', message: '캐시를 초기화했어요.', failed: false });
   } catch (e) {
     dispatch({ type: 'result', message: '삭제 실패: ' + String(e), failed: true });
   }
@@ -84,8 +94,9 @@ export interface MinimapSectionApi {
   minimap: MinimapState;
   mapOpen: boolean;
   ui: MinimapUiState;
-  toggle: (field: 'enabled' | 'auto' | 'placeCache', value: boolean) => void;
+  toggle: (field: 'enabled' | 'placeCache', value: boolean) => void;
   changeScale: (value: number) => void;
+  changeFps: (value: number) => void;
   anchorNow: () => Promise<void>;
   clearPlaceCache: () => Promise<void>;
 }
@@ -95,13 +106,15 @@ export function useMinimapSection(): MinimapSectionApi {
   const map = useApp((s) => s.map);
   const [ui, dispatch] = useReducer(minimapReducer, minimap, initialMinimapUi);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const fpsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     dispatch({ type: 'sync', minimap });
-  }, [minimap.enabled, minimap.auto, minimap.placeCache, minimap.scale, minimap.anchor_map_id, minimap.anchor_floor]);
+  }, [minimap.enabled, minimap.placeCache, minimap.fps, minimap.scale, minimap.anchor_map_id, minimap.anchor_floor]);
 
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
+    if (fpsTimer.current) clearTimeout(fpsTimer.current);
   }, []);
 
   return {
@@ -110,6 +123,7 @@ export function useMinimapSection(): MinimapSectionApi {
     ui,
     toggle: (field, value) => toggleMinimapSetting(field, value, dispatch),
     changeScale: (value) => changeMinimapScale(value, timer, dispatch),
+    changeFps: (value) => changeMinimapFps(value, fpsTimer, dispatch),
     anchorNow: () => anchorMinimapNow(dispatch),
     clearPlaceCache: () => clearMinimapPlaceCache(dispatch),
   };

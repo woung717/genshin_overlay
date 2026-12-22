@@ -4,14 +4,14 @@ import { log } from '../../../data/db';
 import { HOYOLAB_MAP_BOUNDS_SETTING, HOYOLAB_MAP_PARTITION, HOYOLAB_MAP_URL, isAllowedHoyolabUrl, isAllowedHoyolabAuthUrl, type WindowBounds } from '../../../hoyolab/hoyolab-map';
 import path from 'node:path';
 import fs from 'node:fs';
-import { clearHoyolabMapInteractionAndArea, syncHoyolabMapVisibility, syncHoyolabViewBounds } from './hoyolab-map-tracking';
+import { syncHoyolabMapVisibility, syncHoyolabViewBounds } from './hoyolab-map-tracking';
 import { broadcastHoyolabMapState } from './hoyolab-map-state';
 import { warnHoyolabMapSettingFailure } from './hoyolab-map-flags';
 import { ensureHoyolabPageBridge, sendHoyolabCollapseState } from '../hoyolab-page-bridge';
-import { failHoyolabManagerReady, isHoyolabManagerMapUrl, refreshHoyolabMapAccount, resetHoyolabMapAreas, resetHoyolabPageLifecycle, resolveHoyolabManagerWaiters } from '../hoyolab-manager-state';
+import { failHoyolabManagerReady, isHoyolabManagerMapUrl, refreshHoyolabMapAccount, resetHoyolabMapAreas, resetHoyolabPageLifecycle, resolveHoyolabManagerWaiters, startHoyolabAccountPolling } from '../hoyolab-manager-state';
 import { snapshotHoyolabManagerLabelFiltersOnce } from '../hoyolab-filter-events';
-import { maybeFocusBrowserMap } from './hoyolab-browser-focus';
 import { logFailure } from '../../../support/errorhandler';
+import { appIconPath } from '../../runtime/app-icon';
 import { S } from '../../../main-state';
 import { DIST_MAIN_DIR } from '../../../main-state';
 
@@ -70,6 +70,7 @@ export function ensureHoyolabManagerShell(): BaseWindow | null {
     show: false,
     frame: true,
     title: 'HoYoLAB 관리',
+    icon: appIconPath(),
     backgroundColor: S.HOYOLAB_VIEW_BACKGROUND,
     autoHideMenuBar: true,
   });
@@ -82,7 +83,6 @@ export function ensureHoyolabManagerShell(): BaseWindow | null {
 export function exitHoyolabManagerMode(logChange = false): void {
   if (!S.hoyolabManagerMode) return;
   S.hoyolabManagerMode = false;
-  clearHoyolabMapInteractionAndArea();
   const shell = S.hoyolabManagerShell;
   if (shell && !shell.isDestroyed() && shell.isVisible()) shell.hide();
   // 같은 페이지를 오버레이 셸로 되돌린다. 오버레이 표시 규칙에 따라 보이거나 숨는다.
@@ -368,6 +368,7 @@ function markManagerAdapterReady(): void {
   S.sync.setTransport(S.hoyolabManagerTransport);
   S.hoyolabFilterSyncState.resetSource('mapWindow');
   resolveHoyolabManagerWaiters(true);
+  startHoyolabAccountPolling();
   broadcastHoyolabMapState(true);
   log(S.db, 'info', 'hoyolab-manager', 'HoYoLAB 지도 페이지 준비됨(어댑터 주입)');
 }
@@ -389,7 +390,6 @@ async function refreshManagerStateAfterReady(view: WebContentsView): Promise<voi
   const result = await refreshHoyolabMapAccount('manager').catch(logManagerAccountRefreshFailure);
   if (S.hoyolabView !== view || !S.hoyolabManagerReady) return;
   if (result?.ok) S.sync.scheduleFlush();
-  maybeFocusBrowserMap({ force: true, requireSetting: true });
   void snapshotHoyolabManagerLabelFiltersOnce(view).catch((error) => {
     logFailure(S.db, 'warn', 'hoyolab-manager', '마커 표시 선택 초기 읽기 실패', error);
   });

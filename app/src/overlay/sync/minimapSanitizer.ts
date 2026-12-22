@@ -1,6 +1,7 @@
 // main에서 오는 미니맵 상태 payload를 렌더러 store용으로 안전하게 정규화한다.
 import { MINIMAP_AUTO_STATES, type MinimapAutoState } from '../../../electron/main-types';
 import { MINIMAP_ANCHOR_SOURCES } from '../../../electron/map/minimap/types';
+import { clampMinimapFps } from '../../../electron/map/minimap/fps';
 import type { MinimapAnchorSource, MinimapState } from '../../store';
 import {
   finiteOr, finiteOrNull, isFiniteNumberValue, nonNegativeRoundedOr,
@@ -88,6 +89,7 @@ export function sanitizeMinimap(v: unknown): MinimapState {
     auto: m.auto !== false,
     dynamicScale: m.dynamicScale !== false,
     placeCache: m.placeCache === true,
+    fps: clampMinimapFps(m.fps),
     scaleByMap: sanitizeScaleByMap(m.scaleByMap),
     place_cache: sanitizeMinimapPlaceCache(m.place_cache),
     calibration: sanitizeMinimapCalibration(m.calibration),

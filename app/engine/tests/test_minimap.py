@@ -255,6 +255,38 @@ def test_world_confirmed_pedestal_miss_never_triggers_hud_absence(monkeypatch):
     assert state["visible"] is False and state["hud"] is False and state["lost"] is False
 
 
+def test_map_close_wait_holds_anchor_through_long_loading_screens(monkeypatch):
+    """지도 닫힘 뒤 텔레포트 로딩이 길어도 앵커를 버리지 않고 월드 복귀를 기다린다."""
+    clock = [100.0]
+    monkeypatch.setattr('minimap_tracker.time.monotonic', lambda: clock[0])
+    tracker = MinimapTracker()
+    texture = _texture()
+    for _ in range(3):
+        tracker.step(_frame_with_texture(texture, 0, 0))
+    tracker.reset(force_session=True)
+    tracker.grace(POST_CLOSE_GRACE_SECONDS)
+    blank = np.zeros((1080, 1920, 3), np.uint8)
+    art = np.full((1080, 1920, 3), 210, np.uint8)
+    art[:400, :600] = (30, 120, 200)
+    art[:, ::40] = (60, 60, 60)
+    assert detect_player_center(art) is None
+    # 기존 2초 유예를 넘겨도 로딩 화면 프레임은 lost/blank로 누적하지 않는다.
+    for i in range(40):
+        clock[0] += .25
+        state = tracker.step(blank if i % 2 == 0 else art, map_close_wait=True)
+        assert state["visible"] is False and state["lost"] is False
+        assert state["reason"] == "미니맵 준비 중"
+        assert state["dx"] == 0 and state["dy"] == 0
+    assert clock[0] - 100.0 >= 9.0
+    # 실제 월드 미니맵이 돌아오면 같은 추적기 세션으로 바로 재개한다.
+    state = tracker.step(_frame_with_texture(texture, 0, 0), map_close_wait=True)
+    assert state["visible"] is True and state["lost"] is False
+    for _ in range(3):
+        state = tracker.step(_frame_with_texture(texture, 0, 0), map_close_wait=True)
+    assert state["visible"] is True and state["lost"] is False
+    assert state["warmup"] == 0
+
+
 def test_post_close_grace_tolerates_transition_blackout(monkeypatch):
     """지도 닫힘 직후 검은 전환 프레임이 이어져도 마커를 곧바로 지우지 않는다."""
     clock = [100.0]

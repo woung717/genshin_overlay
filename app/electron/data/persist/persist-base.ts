@@ -1,5 +1,6 @@
 // 프로필·설정·필터·수집/즐겨찾기 상태의 SQLite 영속화 핵심 레이어.
 import { log, type Db } from '../db';
+import { defaultHiddenLabelIds, type DefaultFilterLabelRow } from '../../map/default-label-filters';
 import type { ProgressDocument } from './profile-types';
 
 export interface Profile { id: string; name: string; kind: 'local' | 'sync'; account_id: string | null; created_at: number }
@@ -90,10 +91,27 @@ export class PersistBase {
     const rows = this.db.prepare("SELECT * FROM profiles WHERE id != 'legacy-quarantine' ORDER BY created_at,id").all();
     return rows.map((row) => this.profileFromRow(row)).filter((profile): profile is Profile => profile !== null);
   }
-  renameProfile(name: string): void {
+  renameProfile(name: string, profileId = this.profileId): void {
     const clean = name?.trim();
     if (!clean || clean.length > 80) throw new Error('프로필 이름은 1~80자');
-    this.db.prepare('UPDATE profiles SET name=:name WHERE id=:id').run({ name: clean, id: this.profileId });
+    if (profileId === 'legacy-quarantine') throw new Error('이름을 바꿀 수 없는 프로필입니다.');
+    const row = this.db.prepare('SELECT id FROM profiles WHERE id=:id').get({ id: profileId }) as { id: string } | undefined;
+    if (!row) throw new Error('프로필을 찾을 수 없습니다.');
+    this.db.prepare('UPDATE profiles SET name=:name WHERE id=:id').run({ name: clean, id: profileId });
+  }
+  /** 현재 사용 중이지 않은 프로필과 그 프로필에 속한 기록·설정을 삭제한다. */
+  deleteProfile(id: string): void {
+    if (!id) throw new Error('프로필 ID 형식 오류');
+    if (id === 'legacy-quarantine') throw new Error('삭제할 수 없는 프로필입니다.');
+    if (id === this.readActiveProfileId(this.db)) throw new Error('사용 중인 프로필은 삭제할 수 없습니다.');
+    const row = this.db.prepare('SELECT id FROM profiles WHERE id=:id').get({ id }) as { id: string } | undefined;
+    if (!row) throw new Error('프로필을 찾을 수 없습니다.');
+    this.atomic(() => {
+      for (const table of ['label_filters', 'collected_states', 'favorite_states', 'undo_log', 'sync_queue', 'remote_snapshot', 'profile_settings']) {
+        this.db.prepare(`DELETE FROM ${table} WHERE profile_id=:id`).run({ id });
+      }
+      this.db.prepare('DELETE FROM profiles WHERE id=:id').run({ id });
+    });
   }
   /** 현재 로컬 프로필을 확인된 HoYoLAB 계정에 연결한다. 기록 자체는 덮어쓰지 않는다. */
   linkProfile(accountId: string): Profile {
@@ -107,7 +125,7 @@ export class PersistBase {
     this.db.prepare("UPDATE profiles SET kind='sync',account_id=:account WHERE id=:id").run({ account, id: this.profileId });
     return this.profile();
   }
-  /** Nested operations use SAVEPOINT so state, undo and queue either all commit or all roll back. */
+  /** Nested operations use SAVEPOINT so state and queue either all commit or all roll back. */
   atomic<T>(fn: () => T): T {
     this.db.exec('SAVEPOINT profile_mutation');
     try { const result = fn(); this.db.exec('RELEASE profile_mutation'); return result; }
@@ -212,6 +230,26 @@ export class PersistBase {
   }
 
   // ---- label filters ----
+  /**
+   * 저장된 종류 필터가 하나도 없는 프로필(처음 실행/새 프로필)에만
+   * 기본 숨김 마커 유형그룹을 꺼진 상태로 저장한다.
+   * 이미 필터를 저장한 프로필은 사용자 설정을 보존하기 위해 건드리지 않는다.
+   */
+  ensureInitialLabelFilters(): boolean {
+    const count = this.db
+      .prepare('SELECT COUNT(*) AS n FROM label_filters WHERE profile_id=:profile_id')
+      .get({ profile_id: this.profileId }) as { n: number } | undefined;
+    if ((count?.n ?? 0) > 0) return false;
+    const rows = this.db.prepare('SELECT label_id, name, parent_id FROM label_meta').all() as unknown as DefaultFilterLabelRow[];
+    const disabledIds = defaultHiddenLabelIds(rows);
+    if (disabledIds.length === 0) return false;
+    const now = Date.now();
+    this.atomic(() => {
+      for (const labelId of disabledIds) this.setLabelFilter(labelId, false);
+    });
+    return true;
+  }
+
   getLabelFilters(): Map<number, boolean> {
     const rows = this.db
       .prepare('SELECT label_id, enabled FROM label_filters WHERE profile_id=:profile_id')
@@ -260,7 +298,7 @@ export class PersistBase {
       .all({ profile_id: this.profileId, map_id: mapId }) as Array<{ point_id: number }>;
     return new Set(rows.map((r) => r.point_id));
   }
-  /** 변경된 포인트들의 이전 값을 반환하는 트랜잭션. undo 보관용. 상태+undo+큐의 원자성을 위해 트랜잭션으로 감싼다. */
+  /** 변경된 포인트들의 이전 값을 반환하는 트랜잭션. 상태+큐의 원자성을 위해 트랜잭션으로 감싼다. */
   applyCollected(mapId: number, updates: Array<{ point_id: number; collected: boolean; source?: string; accountId?: string }>): {
     previous: Array<{ point_id: number; collected: boolean; favorite: boolean; note?: string | null }>;
   } {

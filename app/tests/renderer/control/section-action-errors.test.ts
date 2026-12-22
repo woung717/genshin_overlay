@@ -1,4 +1,4 @@
-// ProfilesSection/ImportExportSection 액션 실패(예외/오류 봉투)가 상태 메시지와 alert로 surfaced되는지 검증.
+// ProfilesSection 프로필 목록 액션 실패(예외/오류 봉투)와 생성/저장/불러오기 동작 검증.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
@@ -32,7 +32,6 @@ vi.mock('../../../src/store', () => ({
 }));
 
 import ProfilesSection from '../../../src/control/ProfilesSection';
-import ImportExportSection from '../../../src/control/ImportExportSection';
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 8; i += 1) await Promise.resolve();
@@ -57,6 +56,20 @@ function findButton(node: unknown, label: string): { props: { onClick?: () => vo
   return findButton(element.props?.children, label);
 }
 
+function findControl(node: unknown, prop: string, value: string): { props: Record<string, (...args: any[]) => void> & Record<string, unknown> } | null {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findControl(child, prop, value);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!node || typeof node !== 'object') return null;
+  const element = node as { type?: unknown; props?: Record<string, unknown> };
+  if (element.type && element.props && element.props[prop] === value) return element as never;
+  return findControl(element.props?.children, prop, value);
+}
+
 beforeEach(() => {
   h.slots = [];
   h.cursor = 0;
@@ -66,44 +79,123 @@ beforeEach(() => {
 
 describe('section action error handling', () => {
   it('ProfilesSection catches rejected invoke and exposes failed status', async () => {
+    h.slots[0] = '새 프로필';
     const tree = renderElement(() => ProfilesSection());
-    const undo = findButton(tree, '마지막 변경 되돌리기');
-    expect(undo?.props.onClick).toBeTypeOf('function');
+    const create = findButton(tree, '프로필 생성');
+    expect(create?.props.onClick).toBeTypeOf('function');
     h.invoke.mockRejectedValueOnce(new Error('boom'));
-    undo?.props.onClick?.();
+    create?.props.onClick?.();
     await flush();
-    expect(h.invoke).toHaveBeenCalledWith('undo', undefined);
+    expect(h.invoke).toHaveBeenCalledWith('profiles:create', { name: '새 프로필' });
     expect(h.slots[1]).toBe('실패: Error: boom');
     expect(h.slots[2]).toBe(true);
 
     h.invoke.mockResolvedValueOnce({ ok: false, reason: 'denied' });
-    undo?.props.onClick?.();
+    create?.props.onClick?.();
     await flush();
     expect(h.slots[1]).toBe('denied');
     expect(h.slots[2]).toBe(true);
 
     h.invoke.mockResolvedValueOnce({ ok: true });
-    undo?.props.onClick?.();
+    create?.props.onClick?.();
     await flush();
-    expect(h.slots[1]).toBe('완료');
+    expect(h.slots[1]).toBe('새 프로필을 만들었어요.');
     expect(h.slots[2]).toBe(false);
+    expect(findButton(renderElement(() => ProfilesSection()), '마지막 변경 되돌리기')).toBeNull();
   });
 
-  it('ImportExportSection catches rejected invoke and exposes failed status', async () => {
-    const tree = renderElement(() => ImportExportSection());
-    const backup = findButton(tree, '전체 기록 백업하기');
-    expect(backup?.props.onClick).toBeTypeOf('function');
-    h.invoke.mockRejectedValueOnce(new Error('disk full'));
-    backup?.props.onClick?.();
-    await flush();
-    expect(h.invoke).toHaveBeenCalledWith('profiles:backup');
-    expect(h.slots[0]).toBe('실패: Error: disk full');
-    expect(h.slots[1]).toBe(true);
+  it('lists profiles with save/load actions and exposes backup/import failures', async () => {
+    h.profile = { id: 'p1', name: '기본', kind: 'local', account_id: null };
+    h.profiles = [
+      { id: 'p1', name: '기본', kind: 'local', account_id: null },
+      { id: 'p2', name: '다른 프로필', kind: 'local', account_id: null },
+    ];
+    try {
+      const tree = renderElement(() => ProfilesSection());
+      const load = findButton(tree, '선택');
+      expect(load?.props.onClick).toBeTypeOf('function');
+      load?.props.onClick?.();
+      await flush();
+      expect(h.invoke).toHaveBeenCalledWith('profiles:switch', { id: 'p2' });
+      expect(h.slots[1]).toBe('프로필을 불러왔어요.');
 
-    h.invoke.mockResolvedValueOnce({ ok: true });
-    backup?.props.onClick?.();
-    await flush();
-    expect(h.slots[0]).toBe('저장했어요.');
-    expect(h.slots[1]).toBe(false);
+      const save = findButton(tree, '내보내기');
+      save?.props.onClick?.();
+      await flush();
+      expect(h.invoke).toHaveBeenCalledWith('profiles:export_file', { id: 'p1' });
+      expect(h.slots[1]).toBe('프로필을 파일로 저장했어요.');
+
+      const confirm = vi.fn(() => true);
+      vi.stubGlobal('window', { confirm });
+      const remove = findButton(tree, '삭제');
+      expect(remove?.props.onClick).toBeTypeOf('function');
+      remove?.props.onClick?.();
+      await flush();
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(h.invoke).toHaveBeenCalledWith('profiles:delete', { id: 'p2' });
+      expect(h.slots[1]).toBe('프로필을 삭제했어요.');
+      confirm.mockReturnValueOnce(false);
+      h.invoke.mockClear();
+      remove?.props.onClick?.();
+      await flush();
+      expect(h.invoke).not.toHaveBeenCalledWith('profiles:delete', expect.anything());
+      vi.unstubAllGlobals();
+
+      const backup = findButton(tree, '전체 백업');
+      expect(backup?.props.onClick).toBeTypeOf('function');
+      h.invoke.mockRejectedValueOnce(new Error('disk full'));
+      backup?.props.onClick?.();
+      await flush();
+      expect(h.invoke).toHaveBeenCalledWith('profiles:backup', undefined);
+      expect(h.slots[1]).toBe('실패: Error: disk full');
+      expect(h.slots[2]).toBe(true);
+
+      h.invoke.mockResolvedValueOnce({ ok: true });
+      backup?.props.onClick?.();
+      await flush();
+      expect(h.slots[1]).toBe('전체 기록을 백업했어요.');
+      expect(h.slots[2]).toBe(false);
+
+      const importFile = findButton(tree, '파일에서 불러오기');
+      h.invoke.mockResolvedValueOnce({ ok: true, profile_id: 'p3' });
+      importFile?.props.onClick?.();
+      await flush();
+      expect(h.invoke).toHaveBeenCalledWith('profiles:import_file', undefined);
+      expect(h.slots[1]).toContain('새 프로필로 불러왔어요');
+    } finally {
+      h.profiles = [];
+    }
+  });
+
+  it('renames a profile from the pencil modal', async () => {
+    h.profile = { id: 'p1', name: '기본', kind: 'local', account_id: null };
+    h.profiles = [
+      { id: 'p1', name: '기본', kind: 'local', account_id: null },
+      { id: 'p2', name: '다른 프로필', kind: 'local', account_id: null },
+    ];
+    try {
+      const tree = renderElement(() => ProfilesSection());
+      expect(findButton(tree, '이름 바꾸기')).toBeNull();
+      const pencil = findControl(tree, 'aria-label', '다른 프로필 이름 바꾸기');
+      expect(pencil?.props.onClick).toBeTypeOf('function');
+      pencil?.props.onClick?.({});
+      expect(h.slots[3]).toEqual({ id: 'p2', name: '다른 프로필' });
+
+      const modalTree = renderElement(() => ProfilesSection());
+      const input = findControl(modalTree, 'aria-label', '새 프로필 이름');
+      expect(input?.props.onChange).toBeTypeOf('function');
+      input?.props.onChange?.({ target: { value: '바뀐 이름' } });
+      const updatedTree = renderElement(() => ProfilesSection());
+      const save = findButton(updatedTree, '저장');
+      h.invoke.mockResolvedValueOnce({ ok: true });
+      save?.props.onClick?.();
+      await flush();
+      expect(h.invoke).toHaveBeenCalledWith('profiles:rename', { id: 'p2', name: '바뀐 이름' });
+      expect(h.slots[3]).toBeNull();
+      expect(h.slots[1]).toBe('프로필 이름을 바꿨어요.');
+      expect(h.slots[2]).toBe(false);
+    } finally {
+      h.profiles = [];
+    }
   });
 });

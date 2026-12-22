@@ -3,7 +3,7 @@ import { bridge } from '../bridge';
 import WindowPreview from './WindowPreview';
 import { useWindowThumbnails, thumbnailKey } from './hooks/useWindowThumbnails';
 import { useApp } from '../store';
-import { captureFeedback, type CaptureDiagnostics } from '../../electron/capture/capture-status';
+import { captureFeedback, type CaptureDiagnostics, type CaptureStatusKind } from '../../electron/capture/capture-status';
 import { colors } from './model/theme';
 import { CAPTURE_REFRESH_MS, MS_PER_SECOND } from '../time';
 import { responseEnvelopeFailure } from './model/controlActions';
@@ -13,6 +13,19 @@ import HelpTip from './HelpTip';
 export function acceptCapture(d: CaptureDiagnostics): void {
   if (d && typeof d.engineReady === 'boolean' && (d.revision ?? 0) >= (useApp.getState().capture.revision ?? 0)) {
     useApp.setState({ capture: d });
+  }
+}
+
+export function captureStatusColor(kind: CaptureStatusKind): string {
+  switch (kind) {
+    case 'running': return colors.brandDark;
+    case 'stopped': return colors.textMuted;
+    case 'preparing': return colors.info;
+    case 'test': return colors.brand;
+    case 'selecting': return colors.warning;
+    case 'needs_selection': return colors.warningDark;
+    case 'selection_failed':
+    case 'error': return colors.danger;
   }
 }
 
@@ -62,8 +75,9 @@ export default function CaptureControls({ release = true }: { release?: boolean 
   }, []);
 
   const act = async (channel: string, label: string, payload?: unknown): Promise<void> => {
+    const silent = channel === 'game:window_list';
     setPending(label);
-    setMessage(label + ' 요청 중…');
+    setMessage(silent ? '' : label + ' 요청 중…');
     setError(false);
     try {
       const r = await bridge.invoke<{ ok?: boolean; error?: string; reason?: string; capture?: CaptureDiagnostics } | boolean | unknown[]>(channel, payload);
@@ -71,13 +85,13 @@ export default function CaptureControls({ release = true }: { release?: boolean 
       if (failure) throw new Error(failure);
       if (r && typeof r === 'object' && 'capture' in r && r.capture) acceptCapture(r.capture);
       setMessage(
-        channel === 'game:window_select'
-          ? '창 선택 요청 접수 · 엔진 확인을 기다리는 중입니다.'
-          : channel === 'capture:start'
-            ? '캡처 시작 요청 접수 · 게임으로 돌아가세요.'
-            : channel === 'game:window_list'
-              ? '창 목록 새로 고침 요청을 보냈습니다.'
-              : label + ' 완료',
+        silent
+          ? ''
+          : channel === 'game:window_select'
+            ? '창 선택 요청 접수 · 엔진 확인을 기다리는 중입니다.'
+            : channel === 'capture:start'
+              ? '캡처 시작 · 게임으로 돌아가세요.'
+              : label,
       );
     } catch (e) {
       setError(true);
@@ -89,7 +103,7 @@ export default function CaptureControls({ release = true }: { release?: boolean 
 
   useEffect(() => {
     if (d.selection === 'confirmed') {
-      setMessage('창 선택 완료 · 캡처 시작을 누른 뒤 게임으로 돌아가세요.');
+      setMessage('창 선택됨 · 캡처 시작을 누른 뒤 게임으로 돌아가세요.');
       setError(false);
     }
     if (d.selection === 'failed') {
@@ -99,7 +113,7 @@ export default function CaptureControls({ release = true }: { release?: boolean 
   }, [d.selection]);
 
   const feedback = captureFeedback(d, now);
-  const color = feedback.tone === 'ok' ? colors.brandDark : feedback.tone === 'error' ? colors.danger : colors.warning;
+  const color = captureStatusColor(feedback.kind);
   const primaryBtn: React.CSSProperties = {
     background: colors.brand,
     color: colors.textOnBrand,
@@ -113,7 +127,6 @@ export default function CaptureControls({ release = true }: { release?: boolean 
         <div>
           <h2 className="card-title">캡처 상태</h2>
           <strong data-capture-summary="1" className="capture-summary" style={{ color }}>{feedback.title}</strong>
-          <p data-capture-hint="1" className="capture-hint">{feedback.hint}</p>
         </div>
       </div>
 
@@ -155,8 +168,7 @@ export default function CaptureControls({ release = true }: { release?: boolean 
 
       <div className="row-between window-list-head">
         <div>
-          <h3 className="subheading">캡처할 게임 창 선택</h3>
-          <div data-thumbnail-notice="1" className="micro" style={{ marginTop: 2 }}>{previews.notice}</div>
+          <h3 className="subheading">원신 게임창 선택</h3>
         </div>
         <label className="check">
           <input type="checkbox" checked={previewsEnabled} onChange={(e) => setPreviewsEnabled(e.target.checked)} />
@@ -198,19 +210,6 @@ export default function CaptureControls({ release = true }: { release?: boolean 
         })}
       </div>
 
-      {Object.values(previews.images).some((p) => p.reason && p.detail) && (
-        <details className="details">
-          <summary>미리보기 오류 상세</summary>
-          <div className="details-body">
-            {Object.values(previews.images).filter((p) => p.reason && p.detail).map((p) => (
-              <pre key={thumbnailKey(p.pid, p.window_id)} className="code-block">
-                창 {p.window_id} (PID {p.pid}){'\n'}{p.detail}
-              </pre>
-            ))}
-          </div>
-        </details>
-      )}
-
       <details className="details">
         <summary>상태 자세히 보기</summary>
         <div className="details-body">
@@ -220,7 +219,7 @@ export default function CaptureControls({ release = true }: { release?: boolean 
               <dd data-selected-window="1">
                 {d.selected ? (
                   <>
-                    {d.selected.title || '(제목 없음)'} · PID {d.selected.pid} · 창 ID {d.selected.window_id ?? '없음'} — {d.selection === 'confirmed' ? '선택 완료' : d.selection === 'pending' ? '확인 중' : d.selection === 'failed' ? '선택 실패' : '미선택'}
+                    {d.selected.title || '(제목 없음)'} · PID {d.selected.pid} · 창 ID {d.selected.window_id ?? '없음'} — {d.selection === 'confirmed' ? '선택됨' : d.selection === 'pending' ? '확인 중' : d.selection === 'failed' ? '선택 실패' : '미선택'}
                   </>
                 ) : '아직 선택하지 않았습니다'}
               </dd>
@@ -249,11 +248,6 @@ export default function CaptureControls({ release = true }: { release?: boolean 
               <dd>{d.score.toFixed(3)} · 창 상태: {d.window?.reason ?? '정상 또는 대기'}</dd>
             </div>
           </dl>
-          <ol className="event-list">
-            {d.events.map((e, i) => (
-              <li key={e.at + ':' + i}>{new Date(e.at).toLocaleTimeString()} · {e.text}</li>
-            ))}
-          </ol>
         </div>
       </details>
     </section>

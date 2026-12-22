@@ -39,6 +39,47 @@ from fixture_source import FixtureSource
 
 PROTOCOL_V = 2
 
+# 미니맵 이동 추적 캡처 주기. 정지 UI/날씨로 LK가 흔들리지 않도록 이동 중에는
+# 설정된 fps(기본 20, 최대 60)로 프레임을 받는다. 설정값은 이 범위로 제한한다.
+MINIMAP_FPS_MIN = 20.0
+MINIMAP_FPS_MAX = 60.0
+DEFAULT_MINIMAP_FPS = 20.0
+# 지도 열림/닫힘 전환은 빠른 반응을 위해 20fps 폴링을 유지한다.
+TRANSITION_POLL_INTERVAL = .05
+
+
+def minimap_capture_fps(config) -> float:
+    """엔진 설정에서 미니맵 추적 캡처 fps를 읽어 20~60 범위로 제한한다."""
+    raw = (config or {}).get("minimap_fps", DEFAULT_MINIMAP_FPS)
+    if isinstance(raw, bool):
+        return DEFAULT_MINIMAP_FPS
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_MINIMAP_FPS
+    if not math.isfinite(value):
+        return DEFAULT_MINIMAP_FPS
+    return max(MINIMAP_FPS_MIN, min(MINIMAP_FPS_MAX, value))
+
+
+def capture_interval_ms(config) -> float:
+    """여러 인식 경로 중 가장 빠른 캡처 주기(ms).
+
+    macOS ScreenCaptureKit 스트림은 고정 fps로 돌지 않고, 지도 열림/닫힘
+    전환(20fps), 큰 지도 fps, 미니맵 추적 fps 중 가장 짧은 주기를 따른다.
+    """
+    cfg = config or {}
+    raw_fps = cfg.get("fps", 10)
+    try:
+        map_fps = float(raw_fps)
+    except (TypeError, ValueError):
+        map_fps = 10.0
+    if isinstance(raw_fps, bool) or not math.isfinite(map_fps) or map_fps <= 0:
+        map_fps = 10.0
+    map_interval = 1.0 / max(1.0, map_fps)
+    minimap_interval = 1.0 / minimap_capture_fps(cfg)
+    return max(1.0, min(TRANSITION_POLL_INTERVAL, map_interval, minimap_interval) * 1000.0)
+
 # 지도 닫힘 직후 열림 오탐 유예. 닫힘 애니메이션이 화면에 남아 있는 동안
 # full detect가 지도 UI를 다시 '열림'으로 읽으면 앱이 방금 표시한 미니맵
 # 마커를 지운다. 실측 로그에서 닫힘 0.6~1.7초 뒤 재열림이 반복됐다.
@@ -160,6 +201,9 @@ class Engine:
         self.game_rect = None
         self.map_open = False
         self.last_location = None
+        # 지도 이동 중 마커 페이드를 위해 provisional 위치 무효 메시지를
+        # 한 번만 보내기 위한 플래그. 실제 위치 확정/지도 닫힘에서 해제한다.
+        self._location_provisional = False
         self.engine_hello_sent = False
         self.engine_version = "0.2.3"
         self.clients = set()
@@ -384,8 +428,14 @@ class Engine:
             self._load_minimap_places()
         if self.capture is None:
             self.capture = self._capture_factory(cfg.get("window_hint", ""))
+        self._sync_capture_interval()
         if self.source == "fixture":
             self._make_fixture()
+
+    def _sync_capture_interval(self):
+        setter = getattr(self.capture, "set_capture_interval_ms", None)
+        if callable(setter):
+            setter(capture_interval_ms(self.config))
 
     def _make_fixture(self):
         if self.fixture is None:
@@ -394,6 +444,7 @@ class Engine:
 
     def _reset(self):
         self.motion.reset()
+        self._location_provisional=False
         self._settled_location=None
         self._map_icon_last_at=-1e9
         self._location_view=None
@@ -526,6 +577,7 @@ class Engine:
         self.generation += 1
         self.map_open = False
         self.last_location = None
+        self._location_provisional = False
         self._panel_sig = None
         self._suspended = False
         self._suspended_reason = ""
@@ -548,10 +600,15 @@ class Engine:
                                   "scale_x": 1., "scale_y": 1., "coordinate_space": "dip",
                                   "visible": False, "minimized": False, "active": False, "ok": False, "reason": reason})
 
-    def lost_location(self, reason):
-        return {"type": "engine.location", "affine": [1., 0., 0., 0., 1., 0.], "zoom": 1.,
-                "inliers": 0, "score": 0., "floor_id": None, "map_id": None,
-                "layer_known": False, "seeded": False, "reason": reason}
+    def lost_location(self, reason, *, provisional=False):
+        msg = {"type": "engine.location", "affine": [1., 0., 0., 0., 1., 0.], "zoom": 1.,
+               "inliers": 0, "score": 0., "floor_id": None, "map_id": None,
+               "layer_known": False, "seeded": False, "reason": reason}
+        if provisional:
+            # 앱은 이 메시지로 기존 마커 목록은 유지한 채 렌더러만 부드럽게
+            # 투명하게 만들고, 새 위치가 확정되면 다시 원래 투명도로 돌린다.
+            msg["provisional"] = True
+        return msg
 
     def _reset_minimap_place_schedule(self):
         """장소 캐시 조회 예약만 초기화한다. 저장된 키프레임은 유지한다."""
@@ -1357,6 +1414,7 @@ class Engine:
             # Fence an old worker result immediately, before waiting for it.
             self.generation+=1
             self.last_location=None
+            self._location_provisional=False
             await self.broadcast(self.lost_location("지도 조작 시작 · 마커 숨김"))
             await self.work(self._invalidate_view)
             return
@@ -1406,6 +1464,16 @@ class Engine:
                 f"minimap self check {'enabled' if enabled else 'disabled'} "
                 f"interval={self._minimap_self_check_interval:.1f}s"
             )
+            return
+        if kind == "app.set_minimap_fps":
+            fps = cmd.get("fps")
+            if (not isinstance(fps, (int, float)) or isinstance(fps, bool)
+                    or not math.isfinite(float(fps)) or float(fps) <= 0):
+                raise ValueError("invalid minimap fps")
+            clamped = minimap_capture_fps({"minimap_fps": float(fps)})
+            self.config = {**self.config, "minimap_fps": clamped}
+            self._sync_capture_interval()
+            log(f"minimap capture fps={clamped:.0f}")
             return
         if kind == "app.minimap_anchor":
             anchored = cmd.get("anchored")
@@ -1649,11 +1717,11 @@ class Engine:
             self._last_detection = detection
         elif deep:
             self._idle_polls += 1
-            # 미니맵 이동 중에는 20fps 폴링이므로 안전망 전체 detect를 2초에 한 번만
+            # 미니맵 이동 중에는 30~60fps 폴링이므로 안전망 전체 detect를 2초에 한 번만
             # 돌린다. 저가 precheck는 화면이 실제로 바뀐 프레임에서만 호출한다.
             safety = 2.0 if self._minimap_live else 4.0
-            # 추적은 20fps를 유지하되, 지도 열림을 찾는 precheck는 별도 간격으로
-            # 낮춘다. 20fps마다 전체 템플릿 스윕을 돌리면 이동 중 CPU의 큰 부분을
+            # 추적 캡처는 30~60fps를 유지하되, 지도 열림을 찾는 precheck는 별도 간격으로
+            # 낮춘다. 매 캡처마다 전체 템플릿 스윕을 돌리면 이동 중 CPU의 큰 부분을
             # 차지한다. 100ms(10fps)면 지도 열림 감지 지연에 미치는 영향이 작다.
             precheck_interval = .10 if self._minimap_live else .25
             if now_mono - self._last_full_at >= safety:
@@ -1836,7 +1904,11 @@ class Engine:
                     reason="메뉴 복귀 확인 중", captured_at=packet.get("captured_at"),
                 )
                 return packet
-            mm = self.minimap.step(frame, hud_confirmed=self._hud_world_confirmed)
+            mm = self.minimap.step(
+                frame,
+                hud_confirmed=self._hud_world_confirmed,
+                map_close_wait=self._minimap_close_pending,
+            )
             mm_circle = mm.get("circle") or minimap_circle(w, h)
             # 깨끗한 프레임: 받침 검출 + 광류 성공 + (기준 프레임이거나 적용
             # 이동량이 작음). 메뉴 애니메이션 구간은 이 조건을 통과하지 못한다.
@@ -2098,12 +2170,17 @@ class Engine:
             packet.update(location=self._settled_location, unchanged=True)
             return packet
         motion=self.motion.observe(frame,exclusions)
-        if not motion.stable:
-            # 눈·안개가 지도 위를 지나가면 모션 게이트가 지형 이동으로
-            # 오판할 수 있다. 마지막 인식 화면과 그레이스케일 지형이
-            # 사실상 같으면 재인식하지 않고 기존 위치·마커를 유지한다.
-            # 실제 팬/줌(geometry)은 이 경로로 오지 않는다.
-            if (self._settled_location is not None and motion.reason in ('structure','uncertain')
+        # 지도 열림 직후 첫 관측(reset)은 이동 증거가 아니라 모션 기준을 새로
+        # 잡는 과정이다. 여기서 한 폴링을 통째로 버리면 지도 화면이 정지해
+        # 있어도 첫 인식이 한 프레임(수백 ms) 늦어지므로 바로 인식을 시도한다.
+        initial_map_frame = (motion.reason == 'reset' and self._settled_location is None)
+        if not motion.stable and not initial_map_frame:
+            # 눈·안개가 지도 위를 지나가면 모션 게이트가 지형 이동/구조 변화로
+            # 오판할 수 있다. 특히 스네즈나야처럼 안개가 강한 지도에서는 LK가
+            # 가짜 geometry 변환을 만들기도 한다. 마지막 인식 화면과 지형이
+            # 사실상 같으면(실제 팬/줌·층 전환은 same_map_view가 거부한다)
+            # 원인과 무관하게 재인식하지 않고 기존 위치·마커를 유지한다.
+            if (self._settled_location is not None and motion.reason in ('structure','uncertain','geometry')
                     and same_map_view(self._location_view, self.motion.live_view())):
                 now=time.monotonic()
                 if now-self._weather_hold_at>=5:
@@ -2254,7 +2331,7 @@ class Engine:
             key = json.dumps(window, sort_keys=True)
             # 복귀 첫 창 메시지는 키가 최소화 전과 같아도 반드시 보낸다.
             # 앱이 '최소화됨' 상태에 머물다 오버레이를 늦게 다시 켜지 않게 한다.
-            # 좌표가 바뀌면 key가 달라져 다음 프레임(월드 추적 중 20fps)에 바로
+            # 좌표가 바뀌면 key가 달라져 다음 프레임(월드 추적 중 30~60fps)에 바로
             # 보내고, 변하지 않으면 4Hz keepalive만 보낸다.
             if resume or key != self._last_window or time.monotonic() - self._last_window_at >= .25:
                 self._last_window, self._last_window_at = key, time.monotonic()
@@ -2340,6 +2417,7 @@ class Engine:
             await self.broadcast(place)
         if not self.map_open:
             self.last_location = None
+            self._location_provisional = False
             if mm and mm["visible"]:
                 if mm["lost"]:
                     await self.set_status("idle", mm.get("reason") or "미니맵 추적 끊김")
@@ -2348,11 +2426,16 @@ class Engine:
             else:
                 await self.set_status("idle", "지도 닫힘")
             return
-        if packet.get("pending") in ("moving","map_uncertain"):
-            reason="지도 화면 전환 중 · 마커 숨김" if packet["pending"]=="map_uncertain" else "지도 이동·확대축소 중 · 마커 숨김"
-            if self.last_location is not None or self.status_detail!=reason:
-                await self.broadcast(self.lost_location(reason))
-            self.last_location=None
+        if packet.get("pending") in ("moving","map_uncertain","retry"):
+            reason="지도 화면 전환 중 · 기존 마커 유지" if packet["pending"]=="map_uncertain" else "지도 이동·확대축소 중 · 기존 마커 유지"
+            # 패널 열림/닫힘·지도 이동 중에는 새 위치가 확정되기 전까지
+            # 마지막으로 표시한 마커를 그대로 유지한다. 이동이 시작될 때
+            # provisional 신호를 한 번만 보내 앱이 마커 목록은 유지한 채
+            # 부드럽게 투명해지도록 한다. 새 위치가 확정되면 located=true로
+            # 다시 원래 투명도로 돌아온다.
+            if not self._location_provisional:
+                self._location_provisional = True
+                await self.broadcast(self.lost_location(reason, provisional=True))
             await self.set_status("map_open_no_position",reason)
             return
         if packet.get("unchanged") and self.last_location is not None:
@@ -2361,6 +2444,7 @@ class Engine:
         result = packet["location"]
         if result is None or result.get("layer_known") is False:
             self.last_location = None
+            self._location_provisional = False
             await self.broadcast(self.lost_location("위치 또는 층 판별 실패"))
             await self.set_status("map_open_no_position", "위치 또는 층 판별 실패"); return
         mid = result.get("map_id")
@@ -2370,6 +2454,7 @@ class Engine:
             mid = self.map_hint
         if mid is None or result is None:
             self.last_location = None
+            self._location_provisional = False
             await self.broadcast(self.lost_location("지도 ID 미확정; 지도 수동 선택 필요"))
             await self.set_status("map_open_no_position", "지도 ID 미확정; 지도 수동 선택 필요"); return
         msg = {"type": "engine.location", "affine": result["affine"], "zoom": result["zoom"],
@@ -2380,6 +2465,7 @@ class Engine:
         if "icons" in result:
             msg["icons"] = result["icons"]
         self.last_location = msg
+        self._location_provisional = False
         await self.broadcast(msg)
         if generation != self.generation or not self.capture_enabled:
             return
@@ -2389,7 +2475,7 @@ class Engine:
         """run_loop 폴링 간격. 화면 상태별로 간격을 정한다."""
         if time.monotonic() < self._fast_until:
             # 지도 열림/닫힘 전환 직후: 숨김과 첫 마커가 빨리 나오도록 20fps.
-            return .05
+            return TRANSITION_POLL_INTERVAL
         if time.monotonic() < self._map_close_hold_until:
             # 닫힘 애니메이션 동안 열림 오탐을 빨리 지나가고, 실제 재개방도
             # 유예가 끝나는 즉시 잡을 수 있게 10fps를 유지한다.
@@ -2402,10 +2488,13 @@ class Engine:
             # 큰 지도는 마커가 고정되는 정지 화면이라 기본 10fps로 충분하다.
             # 정지 프레임 게이트가 실제 detect/motion 비용을 생략한다.
             return 1 / max(1, float(self.config.get("fps", 10)))
+        if self._minimap_close_pending:
+            # 지도 닫힘 검증/텔레포트 로딩 중에는 월드 복귀를 10fps로 기다린다.
+            # 로딩 화면에서 미니맵 고FPS 추적·캡처를 돌리지 않는다.
+            return .1
         if self._minimap_live:
-            # 미니맵 이동 추적은 20fps로 유지한다. 5초 주기 atlas 위치 보정이
-            # 누적 오차를 다시 잡아 주므로 30fps까지 올릴 필요가 없다.
-            return .05
+            # 미니맵 이동 추적은 설정된 20~60fps로 캡처한다.
+            return 1.0 / minimap_capture_fps(self.config)
         if (self.source == "window" and getattr(self.detector, "has_lock", False)
                 and time.monotonic() - self._active_at >= 2.0):
             return 1.0

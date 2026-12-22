@@ -20,13 +20,15 @@ export default function MarkerCanvas(): React.ReactElement {
   const minimap = useApp((s) => s.minimap.active);
   const labels = useApp((s) => s.labels);
   const mapOpen = useApp((s) => s.map.open);
+  const mapLocated = useApp((s) => s.map.located);
   const inputState = useApp((s) => s.inputState);
   const chordMask = useApp((s) => s.chordMask);
   const clickChord = useApp((s) => s.clickChord);
   const chordHeld = matchesClickChord(inputState, chordMask);
   const shiftRef = useRef<Shift>({ x: 0, y: 0 });
-  const hover = useMarkerHover({ markers, labels, minimap, mapOpen, chordHeld, shiftRef });
-  const engine = useMarkerEngine({ markers, panel, zoomScale, minimap, shiftRef, onShiftChanged: hover.clearHover });
+  const markerSize = panel.markerSize;
+  const hover = useMarkerHover({ markers, labels, markerSize, zoomScale, minimap, mapOpen, chordHeld, shiftRef });
+  const engine = useMarkerEngine({ markers, panel, zoomScale, minimap, located: mapLocated, shiftRef, onShiftChanged: hover.clearHover });
 
   return (
     <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
@@ -36,7 +38,7 @@ export default function MarkerCanvas(): React.ReactElement {
         layerRef={engine.hitLayerRef}
         resolveMarker={engine.resolveMarkerAtPoint}
         enterMarker={hover.enterMarker}
-        clearHover={hover.clearHover}
+        leaveHover={hover.leaveHover}
         chordHeld={chordHeld}
       />
       {!minimap && hover.hover && (
@@ -45,6 +47,8 @@ export default function MarkerCanvas(): React.ReactElement {
           detail={hover.detail}
           labelNames={hover.labelNames}
           brokenImages={hover.brokenImages}
+          markerSize={markerSize}
+          zoomScale={zoomScale}
           chordHeld={chordHeld}
           onOpenLarge={hover.openLargeImage}
           onImageError={hover.markBrokenImage}

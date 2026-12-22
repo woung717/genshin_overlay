@@ -1,13 +1,11 @@
 // 설정 창 섹션들의 상태 문구·값 계산(순수 함수).
-import type { HoyolabMapState, MinimapAutoStatus, MinimapState } from '../../store';
+import type { HoyolabMapState, MinimapState } from '../../store';
 
 export const clampMinimapScale = (value: number): number => Math.min(8, Math.max(.1, value));
 
-export function minimapAutoStatus(calibration: MinimapAutoStatus | null | undefined, auto: boolean): string {
-  if (calibration?.state === 'applied') return '자동 맞춤됨';
-  if (calibration?.state === 'failed') return `자동 맞춤이 잘 안 됐어요 (${calibration.reason ?? '미니맵 모양이 잘 안 맞아요'})`;
-  if (calibration?.state === 'manual') return `직접 맞춘 값을 쓰고 있어요${auto ? ' · 다음 지도부터 자동 맞춤' : ''}`;
-  return auto ? '자동 맞춤 대기 중 · 큰 지도를 닫으면 자동으로 맞춰요' : '자동 맞춤 꺼짐';
+/** 마커 표시 스위치에서 실제로 선택된 표시 방식(HoYoLAB 지도 창이 우선). */
+export function activeMarkerDisplayMode(minimapEnabled: boolean, hoyolabEnabled: boolean): 'minimap' | 'hoyolab' | null {
+  return hoyolabEnabled ? 'hoyolab' : minimapEnabled ? 'minimap' : null;
 }
 
 export function minimapTrackingStatus(minimap: MinimapState): string {
@@ -18,15 +16,11 @@ export function minimapTrackingStatus(minimap: MinimapState): string {
   return '아직 기준이 없어요 · 큰 지도를 한 번 열어 주세요';
 }
 
-export function minimapCacheStatus(placeCache: boolean, stats: MinimapState['place_cache']): string {
-  if (!placeCache) return '장소 기억 꺼짐';
-  return stats ? `기억해 둔 장소 ${stats.entries}곳` : '장소 기억 준비 중';
-}
-
 export function hoyolabMapStateLabel(status: HoyolabMapState, captureStarted: boolean): string {
   if (!status.enabled) return '꺼짐';
   if (!status.open) return '아직 안 열림';
   if (!status.visible) return captureStarted ? '큰 지도 보는 중이라 숨김' : '지도창 열기를 누르거나 캡처를 시작하면 보여요';
+  if (!status.follow) return '플레이어 위치/중심 추적 꺼짐';
   if (status.tracking) return status.page_ready ? '내 위치를 따라가는 중' : '지도 준비 중';
   return '내 위치 찾는 중';
 }

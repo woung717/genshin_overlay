@@ -13,20 +13,48 @@ const fresh = () => { const dir=mkdtempSync(path.join(os.tmpdir(),'genshin-overl
 const marker = {map_id:2,point_id:1,label_id:13,area_id:1,x:1,y:1,floor_id:null,group_id:null};
 
 describe('profiles and portable backups',()=>{
-  it('isolates state, filters, undo, baseline and queue while sharing marker cache and shortcuts',()=>{
+  it('isolates state, filters, baseline and queue while sharing marker cache and shortcuts',()=>{
     const {db,p}=fresh(); const b=p.createProfile('B');
     p.upsertMarkers([marker]); p.applyCollected(2,[{point_id:1,collected:true}]);
     p.applyFavorites(2,[{point_id:1,favorite:true,note:'메모'}]);p.setLabelFilter(13,false);
     p.setSetting('panel',{opacity:0.7,markerSize:1.4,hideCollected:true}); p.setSetting('shortcuts.global',{toggle:'X'});
-    p.pushUndo({kind:'collected',map_id:2,entries:[{point_id:1,collected:false,favorite:false}]});
     db.prepare("UPDATE profiles SET kind='sync',account_id='a' WHERE id=?").run(p.profileId);
     p.enqueue('a',2,[{point_id:1,action:'mark'}]);p.putRemoteSnapshot(2,'a',[1],true);
     expect(b.getCollected(2).size).toBe(0);expect(b.getFavorites(2).size).toBe(0);expect(b.getLabelFilters().size).toBe(0);
-    expect(b.popUndo()).toBeNull();expect(b.pendingOps('a')).toHaveLength(0);expect(b.remoteSnapshotPoints(2,'a').size).toBe(0);
+    expect(b.pendingOps('a')).toHaveLength(0);expect(b.remoteSnapshotPoints(2,'a').size).toBe(0);
     expect(b.getSettingValidated('panel', null, (value): value is null => value === null)).toBeNull();expect(b.markerById(2,1)).not.toBeNull();expect(b.getSettingValidated('shortcuts.global', null, (value): value is { toggle?: string; quit?: string } | null => value === null || isShortcutSettings(value))).toEqual({toggle:'X'});
     expect(p.getCollectedCounts(2,13)).toEqual({total:1,collected:1});expect(b.getCollectedCounts(2)).toEqual({total:1,collected:0});
     p.activateProfile(b.profileId); const capturedA=p;capturedA.applyCollected(2,[{point_id:2,collected:true}]);
     expect(b.getCollected(2).has(2)).toBe(false); // immutable context survives async active-profile changes
+    db.close();
+  });
+  it('renames a profile by id without changing the active profile',()=>{
+    const {db,p}=fresh(); const b=p.createProfile('B');
+    p.renameProfile('A 이름', p.profileId);
+    p.renameProfile('B 이름', b.profileId);
+    expect(p.profile().name).toBe('A 이름');
+    expect(b.profile().name).toBe('B 이름');
+    expect(()=>p.renameProfile('X','missing-profile')).toThrow('프로필을 찾을 수 없습니다');
+    expect(()=>p.renameProfile('X','legacy-quarantine')).toThrow('이름을 바꿀 수 없는 프로필');
+    db.close();
+  });
+  it('deletes an inactive profile with its scoped state and refuses active or protected profiles',()=>{
+    const {db,p}=fresh(); const b=p.createProfile('B');
+    db.prepare("UPDATE profiles SET kind='sync',account_id='b-account' WHERE id=?").run(b.profileId);
+    p.applyCollected(2,[{point_id:1,collected:true}]);
+    b.applyCollected(2,[{point_id:2,collected:true}]);b.applyFavorites(2,[{point_id:2,favorite:true,note:'메모'}]);
+    b.setLabelFilter(13,false);b.setSetting('panel',{opacity:0.7,markerSize:1.4,hideCollected:true});
+    b.enqueue('b-account',2,[{point_id:2,action:'mark'}]);b.putRemoteSnapshot(2,'b-account',[2],true);
+    expect(()=>p.deleteProfile(p.profileId)).toThrow('사용 중인 프로필');
+    expect(()=>p.deleteProfile('legacy-quarantine')).toThrow('삭제할 수 없는 프로필');
+    expect(()=>p.deleteProfile('missing-profile')).toThrow('프로필을 찾을 수 없습니다');
+    p.deleteProfile(b.profileId);
+    expect(p.profiles().map((row)=>row.id)).toEqual([p.profileId]);
+    for (const table of ['label_filters','collected_states','favorite_states','undo_log','sync_queue','remote_snapshot','profile_settings']) {
+      const row=db.prepare(`SELECT COUNT(*) c FROM ${table} WHERE profile_id=?`).get(b.profileId) as {c:number};
+      expect(row.c).toBe(0);
+    }
+    expect(p.getCollected(2).has(1)).toBe(true);
     db.close();
   });
   it('does not enqueue writes or baselines for a local or different-account profile',()=>{
@@ -52,11 +80,11 @@ describe('profiles and portable backups',()=>{
     expect(()=>importProfile(p,doc)).toThrow();expect(p.profiles()).toHaveLength(1);expect(p.getCollected(2).size).toBe(0);
     expect(()=>importProfile(p,{...p.exportProfile(),version:99})).toThrow();db.close();
   });
-  it('rolls state and undo back when queue insert fails',()=>{
+  it('rolls state back when queue insert fails',()=>{
     const {db,p}=fresh();db.exec("CREATE TRIGGER fail_queue BEFORE INSERT ON sync_queue BEGIN SELECT RAISE(ABORT,'injected'); END");
     db.prepare("UPDATE profiles SET kind='sync',account_id='a' WHERE id=?").run(p.profileId);
-    expect(()=>p.atomic(()=>{const old=p.applyCollected(2,[{point_id:1,collected:true}]);p.pushUndo({kind:'collected',map_id:2,entries:old.previous});p.enqueue('a',2,[{point_id:1,action:'mark'}]);})).toThrow('injected');
-    expect(p.getCollected(2).size).toBe(0);expect(p.popUndo()).toBeNull();db.close();
+    expect(()=>p.atomic(()=>{p.applyCollected(2,[{point_id:1,collected:true}]);p.enqueue('a',2,[{point_id:1,action:'mark'}]);})).toThrow('injected');
+    expect(p.getCollected(2).size).toBe(0);db.close();
   });
   it('imports legacy records into a local profile and requires explicit map for bare lists',()=>{
     const {db,p}=fresh();expect(()=>importProfile(p,[{point_id:1,collected:true}])).toThrow();

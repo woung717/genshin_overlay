@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ko } from '../i18n.ko';
 import DiagnosticsSection from './DiagnosticsSection';
 import { useSyncSection } from './hooks/useSyncSection';
@@ -29,12 +29,6 @@ function SyncPendingBox({ pending, onConfirm, onCancel }: {
   );
 }
 
-function managerStateLabel(status: ReturnType<typeof useSyncSection>['managerStatus']): string {
-  if (status.manager_ready) return status.manager_visible ? '열림 · 사용 가능' : '숨김 · 사용 가능';
-  if (!status.manager_open) return '닫힘';
-  return status.manager_loading ? '여는 중…' : '준비 중';
-}
-
 function accountLabelOf(sync: ReturnType<typeof useSyncSection>['sync']): string {
   if (sync.account_name) return sync.account_name;
   return sync.account ?? '아직 확인 안 됨';
@@ -54,7 +48,6 @@ function SyncErrors({ sync, managerStatus }: {
     managerStatus.manager_error,
     sync.last_error,
     sync.interval_missing,
-    !sync.account_known ? ko.status.accountUnknown : null,
   ].filter((text): text is string => Boolean(text));
   if (warnings.length === 0) return <></>;
   return (
@@ -67,11 +60,15 @@ function SyncErrors({ sync, managerStatus }: {
 export default function SyncSection(): React.ReactElement {
   const actions = useSyncSection();
   const { ui, sync, managerStatus, linked } = actions;
-  const { busy, busySeconds, message, failed, follow, pending } = ui;
-  const managerState = managerStateLabel(managerStatus);
+  const { busy, busySeconds, message, failed, pending } = ui;
   const accountLabel = accountLabelOf(sync);
   const pendingDisabled = busy || !linked || pending !== null;
-  const managerColor = managerStatus.manager_ready ? 'var(--c-brand-dark)' : 'var(--c-warning-text)';
+  const [openedBeforeLogin, setOpenedBeforeLogin] = useState(false);
+  const mapWindowShown = managerStatus.manager_visible || managerStatus.visible;
+
+  useEffect(() => {
+    if (mapWindowShown && !sync.account_known) setOpenedBeforeLogin(true);
+  }, [mapWindowShown, sync.account_known]);
 
   return (
     <>
@@ -85,16 +82,8 @@ export default function SyncSection(): React.ReactElement {
 
         <div className="fact-grid">
           <div className="fact">
-            <span className="fact-label">HoYoLAB 관리 창</span>
-            <b style={{ color: managerColor }}>{managerState}</b>
-          </div>
-          <div className="fact">
             <span className="fact-label">HoYoLAB 계정</span>
             <b>{accountLabel}</b>
-          </div>
-          <div className="fact">
-            <span className="fact-label">지금 쓰는 기록</span>
-            <b className={linked ? 'status-ok' : 'status-warn'}>{linked ? '계정에 연결됨' : '아직 연결되지 않음'}</b>
           </div>
           <div className="fact">
             <span className="fact-label">보낼 변경</span>
@@ -104,43 +93,28 @@ export default function SyncSection(): React.ReactElement {
 
         <SyncErrors sync={sync} managerStatus={managerStatus} />
 
+        {openedBeforeLogin && (
+          <div className="notice notice-warn" style={{ marginTop: 12 }}>
+            로그인 후에 마커 내역이 새로 반영되지 않았을 수 있어요. 로그인 후 HoYoLAB 지도창 새로고침을 한 번 눌러 주세요.
+          </div>
+        )}
+
         <div className="action-bar">
-          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void actions.openManager()}>HoYoLAB 로그인/관리 창 열기</button>
-          <button type="button" className="btn btn-primary btn-sm" disabled={busy || linked} onClick={() => void actions.connect()}>HoYoLAB 계정 연결</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void actions.openManager()}>HoYoLAB 지도창 열기</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => { setOpenedBeforeLogin(false); void actions.reload(); }}>HoYoLAB 지도창 새로고침</button>
         </div>
       </section>
 
       <section className="card">
         <div className="card-head">
           <div className="card-heading">
-            <h2 className="card-title">기록 동기화<HelpTip text="HoYoLAB과 게임 수집 기록을 주고받아요." /></h2>
+            <h2 className="card-title">마커 표시(핀/언핀) 동기화<HelpTip text="HoYoLAB 지도 핀/언핀 상태를 앱의 데이터와 동기화해요." /></h2>
           </div>
         </div>
 
-        <label className="check">
-          <input type="checkbox" checked={follow} disabled={busy} onChange={(e) => void actions.toggleFollow(e.target.checked)} />
-          게임 위치를 HoYoLAB 지도에 자동으로 따라가기
-        </label>
-
         <div className="action-bar">
-          <button type="button" className="btn btn-secondary btn-sm" disabled={pendingDisabled} onClick={() => void actions.pull()}>HoYoLAB 기록 가져오기</button>
-          <button type="button" className="btn btn-secondary btn-sm" disabled={pendingDisabled} onClick={() => void actions.push()}>내 기록을 HoYoLAB에 보내기</button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            disabled={busy || !linked || sync.pending_writes === 0}
-            title={sync.pending_writes === 0 ? '지금 보낼 변경이 없어요.' : '남은 변경을 HoYoLAB에 보내요.'}
-            onClick={() => void actions.flush()}
-          >
-            {ko.settings.syncFlush}{sync.pending_writes > 0 ? ` (${sync.pending_writes})` : ''}
-          </button>
-        </div>
-
-        <div className="divider" style={{ margin: '12px 0' }} />
-
-        <div className="action-bar" style={{ marginTop: 0 }}>
-          <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void actions.refresh()}>{ko.settings.syncRefresh}</button>
-          <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void actions.focusNow()}>지금 위치로 HoYoLAB 지도 옮기기</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={pendingDisabled} onClick={() => void actions.pull()}>HoYoLAB 지도에서 핀/언핀 데이터 가져오기</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={pendingDisabled} onClick={() => void actions.push()}>HoYoLAB 지도에 핀/언핀 데이터 적용하기</button>
         </div>
 
         {pending && <SyncPendingBox pending={pending} onConfirm={() => void actions.confirmPending()} onCancel={actions.cancelPending} />}
@@ -153,12 +127,12 @@ export default function SyncSection(): React.ReactElement {
       <section className="card">
         <div className="card-head">
           <div className="card-heading">
-            <h2 className="card-title">지도 표시 필터<HelpTip text="HoYoLAB 지도 표시와 앱 마커 종류를 맞춰요." /></h2>
+            <h2 className="card-title">마커 표시 선택 동기화<HelpTip text="HoYoLAB 지도 마커 표시 필터를 앱의 데이터와 동기화해요." /></h2>
           </div>
         </div>
         <div className="action-bar" style={{ marginTop: 0 }}>
-          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void actions.pullFilters()} title="자동 반영이 안 될 때 HoYoLAB의 표시 항목을 앱 필터로 한 번 더 맞춥니다.">지도 표시 → 앱 필터</button>
-          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void actions.pushFilters()} title="자동 반영이 안 될 때 앱의 필터를 HoYoLAB 표시 항목에 한 번 더 적용합니다.">앱 필터 → 지도 표시</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void actions.pullFilters()} title="자동 반영이 안 될 때 HoYoLAB의 표시 항목을 앱 필터로 한 번 더 맞춥니다.">HoYoLAB 지도에서 마커 표시 필터 가져오기</button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void actions.pushFilters()} title="자동 반영이 안 될 때 앱의 필터를 HoYoLAB 표시 항목에 한 번 더 적용합니다.">HoYoLAB 지도에 마커 표시 필터 적용하기</button>
         </div>
       </section>
 

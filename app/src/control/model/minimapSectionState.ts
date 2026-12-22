@@ -1,10 +1,11 @@
 // 미니맵 섹션 UI 상태와 상태 전이.
 import type { MinimapState } from '../../store';
+import { clampMinimapFps } from '../../../electron/map/minimap/fps';
 
 export interface MinimapUiState {
   scale: number;
+  fps: number;
   enabled: boolean;
-  auto: boolean;
   placeCache: boolean;
   message: string;
   failed: boolean;
@@ -12,9 +13,9 @@ export interface MinimapUiState {
 
 export interface MinimapPatch {
   enabled?: boolean;
-  auto?: boolean;
   placeCache?: boolean;
   scale?: number;
+  fps?: number;
 }
 
 export interface MinimapSaveResult {
@@ -25,8 +26,8 @@ export interface MinimapSaveResult {
 export type MinimapAction =
   | { type: 'sync'; minimap: MinimapState }
   | { type: 'setScale'; scale: number }
+  | { type: 'setFps'; fps: number }
   | { type: 'setEnabled'; enabled: boolean }
-  | { type: 'setAuto'; auto: boolean }
   | { type: 'setPlaceCache'; placeCache: boolean }
   | { type: 'setFailed'; failed: boolean }
   | { type: 'result'; message: string; failed: boolean };
@@ -38,18 +39,18 @@ export function minimapReducer(state: MinimapUiState, action: MinimapAction): Mi
       return {
         ...state,
         enabled: minimap.enabled,
-        auto: minimap.auto !== false,
         placeCache: minimap.placeCache === true,
+        fps: Number.isFinite(minimap.fps) ? clampMinimapFps(minimap.fps) : state.fps,
         // 서버가 확정한 값으로 맞춘다. 드래그 중에는 같은 값이 돌아오므로 튀지 않는다.
         scale: Number.isFinite(minimap.scale) && minimap.scale > 0 ? minimap.scale : state.scale,
       };
     }
     case 'setScale':
       return { ...state, scale: action.scale };
+    case 'setFps':
+      return { ...state, fps: action.fps };
     case 'setEnabled':
       return { ...state, enabled: action.enabled };
-    case 'setAuto':
-      return { ...state, auto: action.auto };
     case 'setPlaceCache':
       return { ...state, placeCache: action.placeCache };
     case 'setFailed':
@@ -64,8 +65,8 @@ export function minimapReducer(state: MinimapUiState, action: MinimapAction): Mi
 export function initialMinimapUi(minimap: MinimapState): MinimapUiState {
   return {
     scale: minimap.scale || 1,
+    fps: clampMinimapFps(minimap.fps),
     enabled: minimap.enabled,
-    auto: minimap.auto !== false,
     placeCache: minimap.placeCache === true,
     message: '',
     failed: false,

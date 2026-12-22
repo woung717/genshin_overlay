@@ -51,7 +51,7 @@ def test_invalidation_fences_inflight_pose_and_preserves_capture_and_map_state()
     asyncio.run(run())
 
 
-def test_ui_uncertainty_publishes_marker_loss_while_map_remains_open():
+def test_ui_uncertainty_keeps_previous_markers_while_map_remains_open():
     async def run():
         e=Engine();e.capture_enabled=True;e.map_open=True;e.matcher=object();e.last_location={'old':True};messages=[]
         e._process=lambda *args:{'detection':{'map_open':True,'score':.2},'pending':'map_uncertain','location':None}
@@ -59,8 +59,12 @@ def test_ui_uncertainty_publishes_marker_loss_while_map_remains_open():
         e.broadcast=broadcast
         try:
             await e.step()
-            assert e.map_open and e.last_location is None
-            assert any(m['type']=='engine.location' and m['inliers']==0 for m in messages)
-            assert e.status_detail=='지도 화면 전환 중 · 마커 숨김'
+            assert e.map_open and e.last_location == {'old':True}
+            locations=[m for m in messages if m['type']=='engine.location']
+            assert len(locations)==1 and locations[0].get('provisional') is True
+            assert e.status_detail=='지도 화면 전환 중 · 기존 마커 유지'
+            # 같은 전환 동안 중복 provisional 메시지를 보내지 않는다.
+            await e.step()
+            assert sum(m['type']=='engine.location' for m in messages)==1
         finally:e._worker.shutdown(wait=False,cancel_futures=True)
     asyncio.run(run())
