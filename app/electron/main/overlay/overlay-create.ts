@@ -52,6 +52,11 @@ export function createOverlay(): void {
   S.overlay.webContents.on('ipc-message', (_e, channel, ...args) => handleOverlayIpcMessage(channel, args));
   S.overlay.webContents.on('render-process-gone', logOverlayProcessGone);
   S.overlay.webContents.on('did-fail-load', logOverlayDidFailLoad);
+  // 렌더러 리로드 시 press 카운터가 새 세션으로 초기화되므로 이전 세션의 press 판정 기록을 정리한다.
+  S.overlay.webContents.on('did-finish-load', () => {
+    S.gestureTracker.resetPressHistory();
+    S.directPressConsumed.clear();
+  });
   void S.overlay.loadURL(new URL(`${asRendererUrl()}?window=overlay`).href).catch(logOverlayLoadFailure);
   S.overlay.hide();
 }

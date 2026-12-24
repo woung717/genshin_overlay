@@ -99,6 +99,13 @@ export class GestureTracker {
   private pendings: PendingEntry[] = [];
   /** press.id → 최초 확정 결정(pending 접수는 저장하지 않는다). */
   private pressDecisions = new Map<number, ClaimDecision>();
+  private rememberPressDecision(pressId: number, decision: ClaimDecision): void {
+    this.pressDecisions.set(pressId, decision);
+    if (this.pressDecisions.size > 512) {
+      const oldest = this.pressDecisions.keys().next().value;
+      if (oldest !== undefined) this.pressDecisions.delete(oldest);
+    }
+  }
   /** pending 해석으로 소비된 edge(다른 pending이 재사용 금지) */
   private coupledEdgeIds = new Set<string>();
   public readonly invalidations: Array<{ at: number; reason: string; invalidated: number }> = [];
@@ -128,6 +135,12 @@ export class GestureTracker {
   }
 
   nextPressId(): number { return ++this.pressSeq; }
+
+  /** 오버레이 렌더러가 새로 로드되면 이전 renderer 세션의 press 결정 기록을 비운다. */
+  resetPressHistory(): void {
+    this.pressDecisions.clear();
+    this.pendings = [];
+  }
 
   /** [무효화] 살아 있는 제스처뿐 아니라 대기 중 pending도 폐기한다(기존 요청 거부). */
   invalidate(reason: string): void {
@@ -170,7 +183,7 @@ export class GestureTracker {
         action: p.action,
         payload: p.payload,
       });
-      this.pressDecisions.set(p.id, claim);
+      this.rememberPressDecision(p.id, claim);
       if (claim.ok) {
         this.pendingEvents.push({ at, pressId: p.id, type: 'resolved', reason: claim.reason });
       } else {
@@ -182,7 +195,7 @@ export class GestureTracker {
 
   private discardPending(p: PendingEntry, reason: string): void {
     this.pendings = this.pendings.filter((q) => q !== p);
-    this.pressDecisions.set(p.id, { ok: false, gestureId: null, kind: null, reason: `press 폐기(${reason})` });
+    this.rememberPressDecision(p.id, { ok: false, gestureId: null, kind: null, reason: `press 폐기(${reason})` });
     this.pendingEvents.push({ at: Date.now(), pressId: p.id, type: 'discarded', reason });
   }
 
@@ -338,7 +351,7 @@ export class GestureTracker {
     if (ambiguity !== null) {
       if (pended) this.discardPending(pended, ambiguity);
       const d = reject(ambiguity);
-      this.pressDecisions.set(press.id, d);
+      this.rememberPressDecision(press.id, d);
       return d;
     }
     if (g !== null) {
@@ -355,20 +368,20 @@ export class GestureTracker {
         payload: opts.payload,
       });
       if (!accepted) {
-        this.pressDecisions.set(press.id, decision);
+        this.rememberPressDecision(press.id, decision);
         return decision;
       }
       if (pended) {
         this.pendings = this.pendings.filter((p) => p.id !== press.id);
         this.pendingEvents.push({ at, pressId: press.id, type: 'resolved', reason: `직접 결정: ${decision.reason}` });
       }
-      this.pressDecisions.set(press.id, decision);
+      this.rememberPressDecision(press.id, decision);
       return decision;
     }
     if (pended) return { ok: false, gestureId: null, kind: null, reason: `물리 down sample 대기 중(id=${press.id})`, pending: true };
     if (this.pendings.length >= MAX_PENDING) {
       const d = reject('press 대기 한도 초과');
-      this.pressDecisions.set(press.id, d);
+      this.rememberPressDecision(press.id, d);
       return d;
     }
     const entry: PendingEntry = {

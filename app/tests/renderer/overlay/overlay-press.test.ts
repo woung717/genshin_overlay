@@ -45,6 +45,24 @@ describe('press correlation', () => {
     expect(pressDragged(el, { clientX: 999, clientY: 999 })).toBe(false);
   });
 
+  it('uses a session-scoped epoch so a reloaded renderer does not reuse old press ids', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1234);
+    vi.spyOn(Math, 'random').mockReturnValueOnce(0.1).mockReturnValueOnce(0.9);
+    vi.resetModules();
+    const first = await import('../../../src/overlay/model/press');
+    const firstEl = fakeEl();
+    first.recordPress(firstEl);
+    const firstId = first.pressOf(firstEl)?.id;
+    vi.resetModules();
+    const second = await import('../../../src/overlay/model/press');
+    const secondEl = fakeEl();
+    second.recordPress(secondEl);
+    const secondId = second.pressOf(secondEl)?.id;
+    expect(firstId).toBeGreaterThan(1_000_000);
+    expect(secondId).toBeGreaterThan(1_000_000);
+    expect(secondId).not.toBe(firstId);
+  });
+
   it('evicts the oldest press record after the map exceeds 64 entries', () => {
     const elements: HTMLElement[] = [];
     for (let i = 0; i < 70; i += 1) {
