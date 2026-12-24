@@ -32,7 +32,7 @@ export function maybeFocusBrowserMap(opts: { force?: boolean; wait?: boolean } =
     stale = point !== null;
   }
   if (!point) {
-    return { ok: false, reason: '게임 지도 위치가 아직 확인되지 않았습니다. 게임 지도를 연 뒤 다시 시도해 주세요.' };
+    return { ok: false, reason: '게임 지도 위치가 아직 확인되지 않았습니다. 게임 지도를 연 뒤 다시 시도해야 합니다.' };
   }
   const focus = S.sync.focusRemote(point.mapId, point.x, point.y);
   if (!focus) {

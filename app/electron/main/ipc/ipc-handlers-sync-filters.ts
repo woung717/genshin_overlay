@@ -20,7 +20,7 @@ function requireFilterResponse<T extends { ok: boolean; error?: string }>(
   response: T | null,
   fallback: string,
 ): { ok: true; value: T } | { ok: false; error: string } {
-  if (!response) return { ok: false, error: 'HoYoLAB 관리 창 응답이 없습니다. 관리 창 상태를 확인한 뒤 다시 시도해 주세요.' };
+  if (!response) return { ok: false, error: 'HoYoLAB 관리 창 응답이 없습니다. 관리 창 상태를 확인한 뒤 다시 시도해야 합니다.' };
   if (!response.ok) return { ok: false, error: response.error ?? fallback };
   return { ok: true, value: response };
 }
@@ -56,7 +56,7 @@ async function pullLabelFiltersFromManager(): Promise<unknown> {
   // 자식이 전부 켜져 있을 때만 true로 온다. 관리 창에 없는 종류(다른 지역)는 건드리지 않는다.
   const labels = (response.labels ?? []).filter(isVisibleFilterRow);
   const groups = (response.groups ?? []).filter(isVisibleFilterRow);
-  if (!labels.length) return { error: '지도 페이지에서 표시 항목을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.' };
+  if (!labels.length) return { error: '지도 페이지에서 표시 항목을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해야 합니다.' };
   const result = applyPulledFilterRows(labels, groups);
   // 종류 필터를 직접 바꿨으니 그 라벨의 지역별 무시 설정도 함께 지운다(filters:set과 같은 규칙).
   clearRegionOverrides(result.touched);
@@ -75,8 +75,8 @@ async function pushLabelFiltersToManager(): Promise<unknown> {
   const startedAt = Date.now();
   log(S.db, 'info', 'sync', '지도 표시 항목 적용 요청 (HoYoLAB 관리 창 경유)');
   const { filters, response } = await pushAllAppLabelFiltersToHoyolab();
-  if (!filters.length) return { error: '앱에 마커 종류 정보가 없습니다. 게임 지도를 한 번 열었다가 다시 시도해 주세요.' };
-  if (!response) return { error: 'HoYoLAB 관리 창 응답이 없습니다. 관리 창 상태를 확인한 뒤 다시 시도해 주세요.' };
+  if (!filters.length) return { error: '앱에 마커 종류 정보가 없습니다. 게임 지도를 한 번 열었다가 다시 시도해야 합니다.' };
+  if (!response) return { error: 'HoYoLAB 관리 창 응답이 없습니다. 관리 창 상태를 확인한 뒤 다시 시도해야 합니다.' };
   if (!response.ok) return { error: response.error ?? '지도 표시 항목 적용 실패' };
   logPushedLabels(response, startedAt);
   return { ok: true, mapId: response.page_map_id ?? null, considered: response.considered ?? 0, changed: response.changed ?? 0 };

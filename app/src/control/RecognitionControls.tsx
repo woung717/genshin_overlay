@@ -82,7 +82,7 @@ export default function RecognitionControls(): React.ReactElement {
     <section className="card">
       <div className="card-head">
         <div className="card-heading">
-          <h2 className="card-title">지도가 잘못 인식될 때<HelpTip text="마커가 엉뚱한 층에 보이거나 안 보일 때 지도·층을 직접 골라요." /></h2>
+          <h2 className="card-title">지도가 잘못 인식될 때<HelpTip text="마커가 엉뚱한 층에 보이거나 보이지 않을 때 지도·층을 직접 선택합니다." /></h2>
         </div>
       </div>
       <div className="recognition-grid">

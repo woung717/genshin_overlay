@@ -57,7 +57,7 @@ export class WindowThumbnails {
       }
       let sources:Source[];
       try{sources=await this.deps.sources();}
-      catch{return unavailable('창 미리보기를 가져오지 못했습니다. 권한과 창 상태를 확인하세요');}
+      catch{return unavailable('창 미리보기를 가져오지 못했습니다. 권한과 창 상태를 확인해야 합니다');}
       if(generation!==this.generation || !this.deps.allowed())return [];
       const byId=new Map<string,Source>();
       for(const source of sources){const match=/^window:([^:]+):[01]$/.exec(source.id);if(match)byId.set(normalize(match[1]),source);}
@@ -65,10 +65,10 @@ export class WindowThumbnails {
         const base={pid:w.pid,window_id:w.window_id!,image:null,capturedAt:0};
         if(w.minimized)return {...base,reason:'최소화된 창'};
         const source=byId.get(normalize(w.window_id!));
-        if(!source)return {...base,reason:'캡처 목록에 이 창 ID가 없습니다 · 다른 데스크톱/전체 화면 공간 또는 Wine 보조 창인지 확인하세요'};
+        if(!source)return {...base,reason:'캡처 목록에 이 창 ID가 없습니다 · 다른 데스크톱/전체 화면 공간 또는 Wine 보조 창인지 확인해야 합니다'};
         const image=source.thumbnail;
         try{
-          if(!image || image.isEmpty())return {...base,reason:'창은 찾았지만 이미지가 비어 있습니다 · 화면 기록 권한 또는 렌더링 호환성을 확인하세요'};
+          if(!image || image.isEmpty())return {...base,reason:'창은 찾았지만 이미지가 비어 있습니다 · 화면 기록 권한 또는 렌더링 호환성을 확인해야 합니다'};
           const size=image.getSize();const scale=Math.min(1,320/size.width,180/size.height);
           if(!(scale>0) || !Number.isFinite(scale))return {...base,reason:'미리보기 크기 오류'};
           const jpeg=image.resize({width:Math.max(1,Math.round(size.width*scale)),height:Math.max(1,Math.round(size.height*scale)),quality:'good'}).toJPEG(65);

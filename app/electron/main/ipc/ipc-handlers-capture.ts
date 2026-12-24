@@ -51,8 +51,8 @@ function stopCaptureHandler(): { ok: true; capture: ReturnType<typeof captureSna
 }
 
 function handleCaptureStart(): unknown {
-  if (!S.fixtureMode && S.selectedPid === null) return { ok: false, error: '게임 창을 먼저 선택해 주세요.' };
-  if (!S.fixtureMode && S.selectionState !== 'confirmed') return { ok: false, error: '창 선택 확인이 완료된 뒤 다시 시도해 주세요.' };
+  if (!S.fixtureMode && S.selectedPid === null) return { ok: false, error: '게임 창을 먼저 선택해야 합니다.' };
+  if (!S.fixtureMode && S.selectionState !== 'confirmed') return { ok: false, error: '창 선택 확인이 완료된 뒤 다시 시도해야 합니다.' };
   S.startRequested = true;
   S.captureTelemetry.lastFrameAt = 0;
   startCapture(S.fixtureMode ? 'fixture' : S.currentSource);
@@ -80,7 +80,7 @@ function handleRecognitionLayer(payload: unknown): unknown {
   if (!isOptionalNullablePositiveInt(payload.map_id) || !isOptionalNullablePositiveInt(payload.floor_id)) return { error: '층/지도 값 오류' };
   const nextMapId = (payload.map_id as number | null | undefined) ?? null;
   const nextFloor = mode === 'floor' ? ((payload.floor_id as number | null | undefined) ?? null) : null;
-  if (mode === 'floor' && !nextFloor) return { error: '층을 선택하세요' };
+  if (mode === 'floor' && !nextFloor) return { error: '층을 선택해야 합니다' };
   S.manualMapId = nextMapId;
   S.manualFloor = nextFloor;
   clearLocation('인식 범위 변경');

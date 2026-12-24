@@ -13,3 +13,14 @@ export function parseCaptureOverlayPayload(payload: unknown): boolean | null {
   const enabled = (payload as { enabled?: unknown }).enabled;
   return typeof enabled === 'boolean' ? enabled : null;
 }
+
+
+/** 오류 외 진단 로그(info/warn)를 저장할지 결정하는 설정 키. */
+export const SAVE_LOGS_SETTING = 'debug.saveLogs';
+
+/** `debug:save_logs` IPC payload 해석. boolean일 때만 설정 변경으로 본다. */
+export function parseSaveLogsPayload(payload: unknown): boolean | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const enabled = (payload as { enabled?: unknown }).enabled;
+  return typeof enabled === 'boolean' ? enabled : null;
+}

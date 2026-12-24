@@ -91,10 +91,10 @@ for (const [ch, fn] of Object.entries(S.ipcHandlerMap)) {
       // sender 검증: markers:input 등 일부 핸들러는 overlay 창의 IPC만 수용한다.
       if (payload && typeof payload === 'object' && '__genshinOverlayProfile' in payload) {
         const envelope = payload as {__genshinOverlayProfile:number;payload:unknown};
-        if (envelope.__genshinOverlayProfile !== S.profileEpoch) return {ok:false,error:'프로필이 변경되었습니다. 다시 시도해 주세요.'};
+        if (envelope.__genshinOverlayProfile !== S.profileEpoch) return {ok:false,error:'프로필이 변경되었습니다. 다시 시도해야 합니다.'};
         payload = envelope.payload;
       } else if (isProfileScopedChannel(ch)) {
-        return { ok: false, error: '프로필 범위 요청에 프로필 epoch가 없습니다. 다시 시도해 주세요.' };
+        return { ok: false, error: '프로필 범위 요청에 프로필 epoch가 없습니다. 다시 시도해야 합니다.' };
       }
       return await fn(payload, e.sender);
     } catch (err) {

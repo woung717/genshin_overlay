@@ -48,7 +48,7 @@ export async function startUpdateDownload(dispatch: Dispatch<UpdateAction>, poll
   dispatch({ type: 'downloadBegin' });
   try {
     const r = await bridge.invoke<{ ok?: boolean; error?: string; reason?: string }>('update:download');
-    const failure = responseEnvelopeFailure(r, '다운로드를 시작하지 못했어요.');
+    const failure = responseEnvelopeFailure(r, '다운로드를 시작하지 못했습니다.');
     if (failure) {
       dispatch({ type: 'message', failed: true, message: failure });
       return;
@@ -66,16 +66,16 @@ export async function cancelUpdateDownload(dispatch: Dispatch<UpdateAction>, pol
 }
 
 export async function applyUpdateDownload(dispatch: Dispatch<UpdateAction>): Promise<void> {
-  if (!window.confirm('앱을 종료하고 새 버전을 적용한 뒤 다시 실행할게요.\n계속할까요?')) return;
+  if (!window.confirm('앱을 종료하고 새 버전을 적용한 뒤 다시 실행합니다.\n계속하시겠습니까?')) return;
   dispatch({ type: 'setFailed', failed: false });
   try {
     const r = await bridge.invoke<{ ok?: boolean; error?: string; reason?: string }>('update:apply');
-    const failure = responseEnvelopeFailure(r, '적용을 시작하지 못했어요.');
+    const failure = responseEnvelopeFailure(r, '적용을 시작하지 못했습니다.');
     if (failure) {
       dispatch({ type: 'message', failed: true, message: failure });
       return;
     }
-    dispatch({ type: 'message', failed: false, message: '앱을 종료하고 업데이트를 적용한 뒤 다시 실행할게요. 잠시 기다려 주세요.' });
+    dispatch({ type: 'message', failed: false, message: '앱을 종료하고 업데이트를 적용한 뒤 다시 실행합니다. 잠시 기다려야 합니다.' });
   } catch (e) {
     dispatch({ type: 'message', failed: true, message: '적용 실패: ' + String(e) });
   }
@@ -83,7 +83,7 @@ export async function applyUpdateDownload(dispatch: Dispatch<UpdateAction>): Pro
 
 export async function openUpdateRelease(dispatch: Dispatch<UpdateAction>): Promise<void> {
   try { await bridge.invoke('update:open_release'); }
-  catch (e) { dispatch({ type: 'message', failed: true, message: '릴리즈 페이지를 열지 못했어요: ' + String(e) }); }
+  catch (e) { dispatch({ type: 'message', failed: true, message: '릴리즈 페이지를 열지 못했습니다: ' + String(e) }); }
 }
 
 export interface UpdateSectionApi {

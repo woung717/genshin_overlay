@@ -132,14 +132,14 @@ describe('HoYoLAB 관리 창 페이지 어댑터(분리 모듈)', () => {
     expect(typeof labelsPromise.then).toBe('function');
     await expect(labelsPromise).resolves.toEqual({
       ok: false,
-      error: 'Error: 마커 종류 패널을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.',
+      error: 'Error: 마커 종류 패널을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해야 합니다.',
       labels: [],
       groups: [],
       page_map_id: null,
     });
     await expect(api.labelsWrite([{ label_id: 31, visible: false }])).resolves.toEqual({
       ok: false,
-      error: 'Error: 마커 종류 패널을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.',
+      error: 'Error: 마커 종류 패널을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해야 합니다.',
       considered: 0,
       changed: 0,
       page_map_id: null,
@@ -179,7 +179,7 @@ describe('HoYoLAB 관리 창 페이지 어댑터(분리 모듈)', () => {
       ok: false,
       verified: false,
       account: null,
-      unverified_reason: 'HoYoLAB 계정을 확인하지 못했습니다. 관리 창에서 로그인한 뒤 다시 시도해 주세요.',
+      unverified_reason: 'HoYoLAB 계정을 확인하지 못했습니다. 관리 창에서 로그인한 뒤 다시 시도해야 합니다.',
     });
     const noAccountUrls = noAccount.fetch.mock.calls.map((call) => String(call[0]));
     expect(noAccountUrls.some((url) => url.includes('add_mark_map_point') || url.includes('new_del_mark_map_point'))).toBe(false);

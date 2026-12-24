@@ -99,7 +99,7 @@ describe('useUpdateSection', () => {
 
     await api.cancelDownload();
     expect(h.invoke).toHaveBeenCalledWith('update:cancel');
-    expect(h.state).toMatchObject({ dl: null, message: '다운로드를 취소했어요.' });
+    expect(h.state).toMatchObject({ dl: null, message: '다운로드를 취소했습니다.' });
   });
 
   it('applies update only after confirmation and surfaces error or thrown failures', async () => {
@@ -122,7 +122,7 @@ describe('useUpdateSection', () => {
     await api.applyDownload();
     expect(h.state).toMatchObject({
       failed: false,
-      message: '앱을 종료하고 업데이트를 적용한 뒤 다시 실행할게요. 잠시 기다려 주세요.',
+      message: '앱을 종료하고 업데이트를 적용한 뒤 다시 실행합니다. 잠시 기다려야 합니다.',
     });
   });
 
@@ -137,7 +137,7 @@ describe('useUpdateSection', () => {
     await api.openRelease();
     expect(h.state).toMatchObject({
       failed: true,
-      message: '릴리즈 페이지를 열지 못했어요: closed',
+      message: '릴리즈 페이지를 열지 못했습니다: closed',
     });
   });
 

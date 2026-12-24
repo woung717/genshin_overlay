@@ -84,9 +84,9 @@ export function acceleratorFromKeyInput(input: ShortcutKeyInput, platform: NodeJ
   if (MODIFIER_KEYS.has(input.key)) return { ok: false, reason: null };
   const modifiers = shortcutModifierLabel(input, platform);
   if (!modifiers) {
-    return { ok: false, reason: 'Ctrl/Alt/Shift/Command 중 하나를 함께 눌러 주세요.' };
+    return { ok: false, reason: 'Ctrl/Alt/Shift/Command 중 하나를 함께 눌러야 합니다.' };
   }
   const key = normalizeShortcutKey(input.key, input.code);
-  if (!key) return { ok: false, reason: '이 키는 단축키로 사용할 수 없어요.' };
+  if (!key) return { ok: false, reason: '이 키는 단축키로 사용할 수 없습니다.' };
   return { ok: true, accelerator: `${modifiers}+${key}` };
 }

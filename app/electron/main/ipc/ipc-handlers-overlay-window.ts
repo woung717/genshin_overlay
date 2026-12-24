@@ -56,7 +56,7 @@ function thumbnailFailureRows(rows: Array<{ window_id: string; pid: number; reas
 function handleWindowSelectTimeout(): void {
   if (S.selectionState !== 'pending') return;
   S.selectionState = 'failed';
-  S.engineDetail = '창 선택 응답이 10초 안에 도착하지 않았습니다. 엔진 상태를 확인해 주세요.';
+  S.engineDetail = '창 선택 응답이 10초 안에 도착하지 않았습니다. 엔진 상태를 확인해야 합니다.';
   publishCaptureDiagnostics();
 }
 
@@ -95,7 +95,7 @@ function selectGameWindow(p: { pid: number; title: string; window_id?: string })
 function handleGameWindowSelect(payload: unknown): unknown {
   if (!S.feedbackSelftest && S.fixtureGuard.denyCapture('game:window_select')) return { error: 'fixture 모드에서 게임 창 선택 금지' };
   const p = parseWindowSelection(payload);
-  if (!p || !isValidWindowSelection(p)) return { ok: false, error: '게임 창 목록을 새로 고친 뒤 다시 선택해 주세요.' };
+  if (!p || !isValidWindowSelection(p)) return { ok: false, error: '게임 창 목록을 새로 고친 뒤 다시 선택해야 합니다.' };
   if (S.feedbackSelftest && p.window_id !== 'diagnostic-fixture') return { ok: false, error: '합성 창만 선택할 수 있습니다.' };
   return selectGameWindow(p);
 }

@@ -15,7 +15,7 @@ async function requestMinimapSettings(patch: MinimapPatch): Promise<MinimapSaveR
     const r = await bridge.invoke<{ ok?: boolean; error?: string; reason?: string }>('minimap:settings', patch);
     const failure = responseEnvelopeFailure(r, '설정 실패');
     if (failure) return { message: failure, failed: true };
-    return { message: '설정을 저장했어요.', failed: false };
+    return { message: '설정을 저장했습니다.', failed: false };
   } catch (e) {
     return { message: '설정 실패: ' + String(e), failed: true };
   }
@@ -30,11 +30,11 @@ async function saveMinimapSetting(dispatch: Dispatch<MinimapAction>, patch: Mini
 function toggleMinimapSetting(field: 'enabled' | 'placeCache', value: boolean, dispatch: Dispatch<MinimapAction>): void {
   if (field === 'enabled') {
     dispatch({ type: 'setEnabled', enabled: value });
-    void saveMinimapSetting(dispatch, { enabled: value }, value ? '미니맵 마커를 켰어요.' : '미니맵 마커를 껐어요.');
+    void saveMinimapSetting(dispatch, { enabled: value }, value ? '미니맵 마커를 켰습니다.' : '미니맵 마커를 껐습니다.');
     return;
   }
   dispatch({ type: 'setPlaceCache', placeCache: value });
-  void saveMinimapSetting(dispatch, { placeCache: value }, value ? '미니맵 마커 캐싱을 켰어요.' : '미니맵 마커 캐싱을 껐어요.');
+  void saveMinimapSetting(dispatch, { placeCache: value }, value ? '미니맵 마커 캐싱을 켰습니다.' : '미니맵 마커 캐싱을 껐습니다.');
 }
 
 function changeMinimapScale(
@@ -47,7 +47,7 @@ function changeMinimapScale(
   dispatch({ type: 'setScale', scale: next });
   if (timer.current) clearTimeout(timer.current);
   timer.current = setTimeout(() => {
-    void saveMinimapSetting(dispatch, { scale: Number(next.toFixed(3)) }, '미니맵 맞춤을 저장했어요.');
+    void saveMinimapSetting(dispatch, { scale: Number(next.toFixed(3)) }, '미니맵 맞춤을 저장했습니다.');
   }, 180);
 }
 
@@ -61,7 +61,7 @@ function changeMinimapFps(
   dispatch({ type: 'setFps', fps: next });
   if (timer.current) clearTimeout(timer.current);
   timer.current = setTimeout(() => {
-    void saveMinimapSetting(dispatch, { fps: next }, '미니맵 추적 속도를 저장했어요.');
+    void saveMinimapSetting(dispatch, { fps: next }, '미니맵 추적 속도를 저장했습니다.');
   }, 180);
 }
 
@@ -69,22 +69,22 @@ async function anchorMinimapNow(dispatch: Dispatch<MinimapAction>): Promise<void
   dispatch({ type: 'setFailed', failed: false });
   try {
     const r = await bridge.invoke<{ ok?: boolean; error?: string; reason?: string }>('minimap:anchor_now');
-    const failure = responseFailure(r, '기준을 잡지 못했어요. 큰 지도를 연 뒤 다시 해보세요.', true);
+    const failure = responseFailure(r, '기준을 잡지 못했습니다. 큰 지도를 연 뒤 다시 시도해야 합니다.', true);
     if (failure) dispatch({ type: 'result', message: failure, failed: true });
-    else dispatch({ type: 'result', message: '큰 지도 중심을 미니맵 기준으로 저장했어요.', failed: false });
+    else dispatch({ type: 'result', message: '큰 지도 중심을 미니맵 기준으로 저장했습니다.', failed: false });
   } catch (e) {
     dispatch({ type: 'result', message: '기준 설정 실패: ' + String(e), failed: true });
   }
 }
 
 async function clearMinimapPlaceCache(dispatch: Dispatch<MinimapAction>): Promise<void> {
-  if (!window.confirm('미니맵 마커 캐싱을 초기화할까요?\n지운 뒤에는 큰 지도를 다시 열어야 그 장소를 기억해요.')) return;
+  if (!window.confirm('미니맵 마커 캐싱을 초기화합니다.\n지운 뒤에는 큰 지도를 다시 열어야 그 장소를 기억합니다.')) return;
   dispatch({ type: 'setFailed', failed: false });
   try {
     const r = await bridge.invoke<{ ok?: boolean; error?: string; reason?: string }>('minimap:place_cache_clear');
-    const failure = responseEnvelopeFailure(r, '장소를 지우지 못했어요.');
+    const failure = responseEnvelopeFailure(r, '장소를 지우지 못했습니다.');
     if (failure) dispatch({ type: 'result', message: failure, failed: true });
-    else dispatch({ type: 'result', message: '캐시를 초기화했어요.', failed: false });
+    else dispatch({ type: 'result', message: '캐시를 초기화했습니다.', failed: false });
   } catch (e) {
     dispatch({ type: 'result', message: '삭제 실패: ' + String(e), failed: true });
   }

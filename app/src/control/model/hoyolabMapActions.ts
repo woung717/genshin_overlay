@@ -12,14 +12,14 @@ export function interpretHoyolabFollow(response: unknown): HoyolabActionResult {
   const rec = responseRecord(response);
   const follow = rec ? rec.follow === true : false;
   return successOutcome(follow
-    ? '지도 안의 플레이어 위치와 중심을 자동으로 추적해요.'
-    : '지도 안의 플레이어 위치/중심 추적을 껐어요.');
+    ? '지도 안의 플레이어 위치와 중심을 자동으로 추적합니다.'
+    : '지도 안의 플레이어 위치/중심 추적을 껐습니다.');
 }
 
 export function interpretHoyolabOpenManager(response: unknown): HoyolabActionResult {
   const failure = responseFailure(response, 'HoYoLAB 관리 창을 열지 못했습니다.', true);
   if (failure) return failureOutcome(failure);
-  return successOutcome('HoYoLAB 지도 페이지를 일반 관리 창으로 열었어요. 같은 페이지라 로그인 상태와 지도가 그대로 이어져요.');
+  return successOutcome('HoYoLAB 지도 페이지를 일반 관리 창으로 열었습니다. 같은 페이지라 로그인 상태와 지도가 그대로 이어집니다.');
 }
 
 export function interpretHoyolabToggle(response: unknown): HoyolabActionResult {
@@ -27,14 +27,14 @@ export function interpretHoyolabToggle(response: unknown): HoyolabActionResult {
   if (failure) return failureOutcome(failure);
   const rec = responseRecord(response);
   return successOutcome(rec && rec.enabled === true
-    ? '지도 창을 열었어요. 켜져 있는 동안에는 미니맵 마커 대신 이 지도 창이 보여요.'
-    : 'HoYoLAB 지도 창을 껐어요. 미니맵 마커가 다시 보여요.');
+    ? '지도 창을 열었습니다. 켜져 있는 동안에는 미니맵 마커 대신 이 지도 창이 표시됩니다.'
+    : 'HoYoLAB 지도 창을 껐습니다. 미니맵 마커가 다시 표시됩니다.');
 }
 
 export function interpretHoyolabFocus(response: unknown): HoyolabActionResult {
-  const failure = responseFailure(response, '아직 내 위치를 찾지 못했어요. 게임에서 큰 지도를 한 번 열어 보세요.', true);
+  const failure = responseFailure(response, '아직 내 위치를 찾지 못했습니다. 게임에서 큰 지도를 한 번 열어야 합니다.', true);
   if (failure) return failureOutcome(failure);
-  return successOutcome('지도를 내 위치로 옮겼어요.');
+  return successOutcome('지도를 내 위치로 옮겼습니다.');
 }
 
 export function interpretHoyolabAccount(response: unknown): HoyolabActionResult {
@@ -51,13 +51,13 @@ export function interpretHoyolabAccount(response: unknown): HoyolabActionResult 
 export function interpretHoyolabResetBounds(response: unknown): HoyolabActionResult {
   const failure = responseFailure(response, '창 위치 초기화 실패', true);
   if (failure) return failureOutcome(failure);
-  return successOutcome('지도 창 위치와 크기를 기본값으로 돌렸어요.');
+  return successOutcome('지도 창 위치와 크기를 기본값으로 초기화했습니다.');
 }
 
 export function interpretHoyolabReload(response: unknown): HoyolabActionResult {
   const failure = responseFailure(response, '새로고침 실패', true);
   if (failure) return failureOutcome(failure);
-  return successOutcome('지도를 새로고침했어요.');
+  return successOutcome('지도를 새로고침했습니다.');
 }
 
 export async function requestHoyolabAction(

@@ -11,7 +11,7 @@ export function protectOverlayActivation(window:Pick<BrowserWindow,'getNativeWin
     if(native.protect(window.getNativeWindowHandle()))return Promise.resolve({ok:true});
     return Promise.resolve({ok:false,error:'macOS 오버레이 활성화 방지 기능을 적용할 수 없습니다. 클릭 수신을 중지했습니다.'});
   } catch {
-    return Promise.resolve({ok:false,error:'macOS 오버레이 입력 도구를 불러오지 못했습니다. npm start로 다시 실행해 주세요. 클릭 수신을 중지했습니다.'});
+    return Promise.resolve({ok:false,error:'macOS 오버레이 입력 도구를 불러오지 못했습니다. npm start로 다시 실행해야 합니다. 클릭 수신을 중지했습니다.'});
   }
 }
 

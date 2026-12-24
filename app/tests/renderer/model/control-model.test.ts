@@ -95,8 +95,11 @@ describe('controlSnapshot parsers', () => {
   it('validates debug snapshot values', () => {
     expect(parseDebugSnapshot({ captureOverlay: true })).toEqual({ captureOverlay: true });
     expect(parseDebugSnapshot({ captureOverlay: false })).toEqual({ captureOverlay: false });
+    expect(parseDebugSnapshot({ saveLogs: true })).toEqual({ saveLogs: true });
+    expect(parseDebugSnapshot({ captureOverlay: true, saveLogs: false })).toEqual({ captureOverlay: true, saveLogs: false });
     expect(parseDebugSnapshot({})).toEqual({});
     expect(parseDebugSnapshot({ captureOverlay: 'yes' })).toBeNull();
+    expect(parseDebugSnapshot({ saveLogs: 'yes' })).toBeNull();
     expect(parseDebugSnapshot(null)).toBeNull();
     expect(parseDebugSnapshot([])).toBeNull();
   });
@@ -135,7 +138,7 @@ describe('recognitionActions', () => {
     expect(interpretRecognitionLayerResponse(true).failed).toBe(false);
     expect(interpretRecognitionLayerResponse({ ok: true }).failed).toBe(false);
     expect(interpretRecognitionLayerResponse({ error: '층 모드 오류' })).toEqual({ failed: true, message: '층 모드 오류' });
-    expect(interpretRecognitionLayerResponse({ ok: false, reason: '층을 선택하세요' })).toEqual({ failed: true, message: '층을 선택하세요' });
+    expect(interpretRecognitionLayerResponse({ ok: false, reason: '층을 선택해야 합니다' })).toEqual({ failed: true, message: '층을 선택해야 합니다' });
     expect(interpretRecognitionLayerResponse({ ok: false })).toEqual({ failed: true, message: '적용 실패' });
   });
 });
@@ -146,7 +149,7 @@ describe('hoyolabMapActions', () => {
 
   it('interprets success and error envelopes for every action', () => {
     expect(HoyolabActions.interpretHoyolabFollow({ ok: true, follow: true }).failed).toBe(false);
-    expect(HoyolabActions.interpretHoyolabFollow({ ok: true, follow: false }).message).toContain('추적을 껐어요');
+    expect(HoyolabActions.interpretHoyolabFollow({ ok: true, follow: false }).message).toContain('추적을 껐습니다');
     expect(HoyolabActions.interpretHoyolabFollow({ ok: false, error: 'follow error' })).toEqual({ failed: true, message: 'follow error' });
     expect(HoyolabActions.interpretHoyolabFollow({ error: 'missing ok' }).failed).toBe(true);
     expect(HoyolabActions.interpretHoyolabFollow(null).failed).toBe(true);
@@ -155,7 +158,7 @@ describe('hoyolabMapActions', () => {
     expect(HoyolabActions.interpretHoyolabOpenManager({ ok: true }).failed).toBe(false);
     expect(HoyolabActions.interpretHoyolabOpenManager({ ok: false, error: 'open error' }).message).toBe('open error');
     expect(HoyolabActions.interpretHoyolabToggle({ ok: true, enabled: true }).failed).toBe(false);
-    expect(HoyolabActions.interpretHoyolabToggle({ ok: true, enabled: false }).message).toContain('껐어요');
+    expect(HoyolabActions.interpretHoyolabToggle({ ok: true, enabled: false }).message).toContain('껐습니다');
     expect(HoyolabActions.interpretHoyolabToggle({ ok: false, error: 'toggle error' }).message).toBe('toggle error');
     expect(HoyolabActions.interpretHoyolabFocus({ ok: true }).failed).toBe(false);
     expect(HoyolabActions.interpretHoyolabFocus({ ok: false, reason: 'no position' }).message).toBe('no position');

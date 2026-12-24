@@ -63,7 +63,7 @@ describe('useSyncSection post-action refresh', () => {
     expect(h.invoke).toHaveBeenCalledWith('state:get');
     expect(h.actions).toContainEqual({
       type: 'success',
-      message: 'HoYoLAB 수집 기록을 불러왔어요 (3개).',
+      message: 'HoYoLAB 수집 기록을 불러왔습니다 (3개).',
     });
     expect(h.actions).toContainEqual({
       type: 'fail',
@@ -94,7 +94,7 @@ describe('useSyncSection post-action refresh', () => {
       state: 'ready', account: null, account_name: null, account_known: false,
       last_error: null, pending_writes: 0, interval_missing: null, page_map_id: null,
     });
-    expect(h.state).toMatchObject({ failed: false, message: 'HoYoLAB 수집 기록을 불러왔어요 (1개).' });
+    expect(h.state).toMatchObject({ failed: false, message: 'HoYoLAB 수집 기록을 불러왔습니다 (1개).' });
   });
 
   it('treats resolved state:get failure envelopes as refresh failures', async () => {
@@ -107,7 +107,7 @@ describe('useSyncSection post-action refresh', () => {
     await api.refresh();
     expect(h.actions).toContainEqual({
       type: 'success',
-      message: 'HoYoLAB 수집 기록을 불러왔어요 (2개).',
+      message: 'HoYoLAB 수집 기록을 불러왔습니다 (2개).',
     });
     expect(h.actions).toContainEqual({
       type: 'fail',

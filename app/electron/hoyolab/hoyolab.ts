@@ -201,7 +201,7 @@ export class HoYoSync {
         this._accountName = null;
         this._accountKnown = false;
         this._status = 'account_unknown';
-        this.safeLog('warn', 'sync', `원격 조회 응답에 계정이 없습니다. ${msg.account_diagnostic ?? 'HoYoLAB 로그인 상태를 확인해 주세요.'}`);
+        this.safeLog('warn', 'sync', `원격 조회 응답에 계정이 없습니다. ${msg.account_diagnostic ?? 'HoYoLAB 로그인 상태를 확인해야 합니다.'}`);
       }
       if (msg.account) this._accountName = msg.account_name ?? null;
       // 완전 스냅샷(complete=true)일 때만 원격 기준 상태를 교체한다.
@@ -282,7 +282,7 @@ export class HoYoSync {
       this._accountKnown = Boolean(msg.account);
       this._status = msg.account ? 'ready' : 'account_unknown';
       if (!msg.account) {
-        this._lastError = 'HoYoLAB 로그인 계정을 확인하지 못했습니다. HoYoLAB 지도창에서 로그인해주세요.';
+        this._lastError = 'HoYoLAB 로그인 계정을 확인하지 못했습니다. HoYoLAB 지도창에서 로그인해야 합니다.';
         const now = Date.now();
         if (now - this.lastAccountMissingLogAt >= 60_000) {
           this.lastAccountMissingLogAt = now;

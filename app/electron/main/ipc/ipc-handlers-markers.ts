@@ -160,8 +160,8 @@ function handleMapSelect(payload: unknown): unknown {
 
 function currentMinimapAnchorPoint(): { ok: false; reason: string } | { ok: true; point: { x: number; y: number }; player: NonNullable<typeof S.latestLocation>['player']; mapId: number } {
   const mapId = S.currentMapId;
-  if (!S.mapOpen || !S.mapLocated || !S.latestLocation) return { ok: false, reason: '큰 지도에서 위치를 인식한 뒤 눌러 주세요.' };
-  if (mapId === null) return { ok: false, reason: '현재 지도를 확인한 뒤 눌러 주세요.' };
+  if (!S.mapOpen || !S.mapLocated || !S.latestLocation) return { ok: false, reason: '큰 지도에서 위치를 인식한 뒤 눌러야 합니다.' };
+  if (mapId === null) return { ok: false, reason: '현재 지도를 확인한 뒤 눌러야 합니다.' };
   const player = S.latestLocation.player;
   const point = (player ? capturePointAtlas(S.latestLocation.affine, player.x, player.y) : null) ?? captureCenterAtlas(S.latestLocation.affine);
   if (!point) return { ok: false, reason: '지도 기준 위치를 계산하지 못했습니다.' };

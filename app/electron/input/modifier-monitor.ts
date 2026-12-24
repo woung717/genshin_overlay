@@ -86,7 +86,7 @@ class ModifierMonitor {
   startMonitoring(): boolean {
     if (this.backends.length === 0) {
       this.onError(process.platform === 'win32'
-        ? '수식 키 도구(modifiers-windows.exe 또는 modifiers.ps1)가 없습니다. 앱을 다시 설치해 주세요.'
+        ? '수식 키 도구(modifiers-windows.exe 또는 modifiers.ps1)가 없습니다. 앱을 다시 설치해야 합니다.'
         : `수식 키 모니터는 macOS/Windows 전용입니다. (현재: ${process.platform})`);
       return false;
     }
@@ -157,7 +157,7 @@ class ModifierMonitor {
   private scheduleRetry(): void {
     if (this.stopped) return;
     if (this.attempts >= MAX_ATTEMPTS) {
-      this.onError(`${this.lastError} — 재시도 ${MAX_ATTEMPTS}회 초과. 조합키 클릭이 동작하지 않으면 클릭 모드를 사용하세요.`);
+      this.onError(`${this.lastError} — 재시도 ${MAX_ATTEMPTS}회 초과. 조합키 클릭이 동작하지 않으면 클릭 모드를 사용해야 합니다.`);
       return;
     }
     this.backendFailures += 1;

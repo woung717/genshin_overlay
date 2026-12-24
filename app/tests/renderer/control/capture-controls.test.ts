@@ -55,7 +55,7 @@ describe('CaptureControls', () => {
     expect(html).toContain('data-capture-status="1"');
     expect(html).toContain('캡처 상태');
     expect(html).not.toContain('data-capture-hint');
-    expect(html).not.toContain('아래 목록에서 실제 게임 화면이 있는 창을 선택해 주세요.');
+    expect(html).not.toContain('아래 목록에서 실제 게임 화면이 있는 창을 선택해야 합니다.');
     expect(html).toContain('아직 선택하지 않았습니다');
     expect(html).toContain('data-capture-action="start"');
     expect(html).toContain('data-capture-action="stop"');
@@ -65,11 +65,11 @@ describe('CaptureControls', () => {
     expect(html).not.toContain('5초마다 자동 갱신');
     expect(html).not.toContain('이미지는 파일로 저장하지 않습니다');
     // 상태 자세히 보기에는 이벤트 기록 목록을 표시하지 않는다.
-    useApp.setState({ capture: { ...readyCapture(), events: [{ at: 1, text: '게임으로 돌아가세요' }] } });
+    useApp.setState({ capture: { ...readyCapture(), events: [{ at: 1, text: '게임으로 돌아가야 합니다' }] } });
     const withEvents = renderToStaticMarkup(React.createElement(CaptureControls, { release: false }));
     expect(withEvents).toContain('상태 자세히 보기');
     expect(withEvents).not.toContain('event-list');
-    expect(withEvents).not.toContain('게임으로 돌아가세요');
+    expect(withEvents).not.toContain('게임으로 돌아가야 합니다');
     expect(html).toContain('엔진: starting');
     expect(html).toContain(colors.info);
     expect(html).toContain(colors.brand);

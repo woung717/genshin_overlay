@@ -1,6 +1,6 @@
 // 앱 메인 엔트리 초기화/서비스 기동/셀프테스트 실행.
 import { app } from 'electron';
-import { openDb, log } from '../../data/db';
+import { openDb, log, setDiagnosticLoggingEnabled } from '../../data/db';
 import { Persist } from '../../data/persist/persist';
 import { clickChordFromSetting, DEFAULT_CLICK_CHORD_TEXT, clickChordLabel } from '../../input/click-chord';
 import { HoYoSync } from '../../hoyolab/hoyolab';
@@ -27,6 +27,7 @@ import { startSelftest } from '../selftest/hoyolab-selftest';
 import { startInputSelftest } from '../selftest/start-input-selftest';
 import { allocateEnginePort, launchEngineProcess } from './engine/engine-process';
 import { isBooleanSetting } from '../../data/persist/persist-base';
+import { SAVE_LOGS_SETTING } from '../../support/debug-settings';
 import { applyDockIcon } from './app-icon';
 import { logFailure } from '../../support/errorhandler';
 import { S } from '../../main-state';
@@ -37,6 +38,8 @@ function initializePersistedState(): void {
   S.gameWindowReady = S.fixtureMode;
   S.db = openDb(S.userDataDir, S.APP_ROOT);
   S.persist = new Persist(S.db);
+  // 릴리즈에서는 오류 로그만 저장한다. 고급·문제 해결의 '로그 남기기'를 켜면 info/warn도 저장.
+  setDiagnosticLoggingEnabled(S.persist.getSettingValidated<boolean>(SAVE_LOGS_SETTING, !app.isPackaged, isBooleanSetting));
   S.hoyolabFilterSyncState.resetValues(S.persist.getLabelFilters());
   const savedChord = clickChordFromSetting(S.persist.getSettingValidated<string>('input.click_chord', DEFAULT_CLICK_CHORD_TEXT, (value): value is string => typeof value === 'string'));
   S.overlayChordMask = savedChord.mask;

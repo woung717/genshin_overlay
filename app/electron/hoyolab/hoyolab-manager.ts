@@ -16,7 +16,7 @@ import type {
 import { isFiniteNumber, isRecord, positiveInt } from '../data/number-guards';
 
 export const HOYOLAB_MANAGER_NOT_READY_MESSAGE =
-  'HoYoLAB 관리 창이 준비되지 않았습니다. 설정 창에서 HoYoLAB 관리 창을 열고 로그인해 주세요.';
+  'HoYoLAB 관리 창이 준비되지 않았습니다. 설정 창에서 HoYoLAB 관리 창을 열고 로그인해야 합니다.';
 
 const INVALID_RESPONSE_MESSAGE = 'HoYoLAB 관리 창 응답 형식 오류';
 const MAX_MANAGER_MARKERS = 20_000;

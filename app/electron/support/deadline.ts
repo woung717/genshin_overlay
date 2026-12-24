@@ -23,8 +23,8 @@ export function withDeadline<T>(
       onDeadline?.(ms);
       resolve({
         error: `${label}이(가) ${Math.round(ms / 1000)}초 안에 끝나지 않아 중단했습니다. `
-          + 'HoYoLAB 관리 창 상태를 확인한 뒤 다시 시도해 주세요. '
-          + '반복되면 설정 창 아래의 진단 로그를 복사해 알려 주세요.',
+          + 'HoYoLAB 관리 창 상태를 확인한 뒤 다시 시도해야 합니다. '
+          + '반복되면 설정 창 아래의 진단 로그를 복사해 알려 주시기 바랍니다.',
       });
     }, ms);
     const finish = (result: T | { error: string }): void => {

@@ -120,7 +120,7 @@ export class PersistBase {
     const owner = this.db.prepare('SELECT id FROM profiles WHERE account_id=:account').get({ account }) as { id: string } | undefined;
     if (owner && owner.id !== this.profileId) throw new Error('이 HoYoLAB 계정은 다른 프로필에 이미 연결되어 있습니다.');
     if (this.profile().kind === 'sync' && this.profile().account_id !== account) {
-      throw new Error('이미 다른 계정에 연결된 프로필입니다. 새 로컬 프로필을 만든 뒤 연결해 주세요.');
+      throw new Error('이미 다른 계정에 연결된 프로필입니다. 새 로컬 프로필을 만든 뒤 연결해야 합니다.');
     }
     this.db.prepare("UPDATE profiles SET kind='sync',account_id=:account WHERE id=:id").run({ account, id: this.profileId });
     return this.profile();

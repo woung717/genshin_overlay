@@ -40,7 +40,7 @@ vi.mock('electron', () => {
     screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }), getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 800, height: 600 } }), getAllDisplays: () => [], getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 800, height: 600 } }), screenToDipRect: (_w: unknown, r: unknown) => r },
     ipcMain: { handle: vi.fn(), on: vi.fn(), removeHandler: vi.fn() },
     globalShortcut: { register: vi.fn(() => true), unregister: vi.fn(), unregisterAll: vi.fn() },
-    shell: { openExternal: vi.fn() },
+    shell: { openExternal: vi.fn(), openPath: vi.fn(async () => '') },
     dialog: { showMessageBox: vi.fn(), showOpenDialog: vi.fn(), showSaveDialog: vi.fn() },
     nativeImage: { createFromBitmap: vi.fn(() => ({ toJPEG: () => Buffer.from([]) })) },
     desktopCapturer: { getSources: vi.fn(async () => []) },
@@ -51,7 +51,9 @@ vi.mock('electron', () => {
 
 });
 
+import { shell } from 'electron';
 import { S } from '../../electron/main-state';
+import { diagnosticLoggingEnabled, setDiagnosticLoggingEnabled } from '../../electron/data/db';
 import { buildCaptureInputHandlers } from '../../electron/main/ipc/ipc-handlers-capture';
 import { buildMarkerCalibrationHandlers } from '../../electron/main/ipc/ipc-handlers-markers';
 import { buildMinimapSettingsHandlers } from '../../electron/main/ipc/ipc-handlers-minimap-settings';
@@ -88,6 +90,7 @@ beforeEach(() => {
     profileId: 'default-local',
   } as never;
   S.markerTotals = new Map();
+  setDiagnosticLoggingEnabled(true);
 });
 
 describe('manual layer IPC validation', () => {
@@ -116,7 +119,7 @@ describe('manual layer IPC validation', () => {
 describe('recognition layer validation', () => {
   it('does not mutate manual selection when floor validation fails', () => {
     const result = invoke(captureHandlers, 'recognition:layer', { mode: 'floor', map_id: 9, floor_id: null }) as { error?: string };
-    expect(result.error).toBe('층을 선택하세요');
+    expect(result.error).toBe('층을 선택해야 합니다');
     expect(S.manualMapId).toBe(2);
     expect(S.manualFloor).toBe(3);
   });
@@ -229,6 +232,30 @@ describe('minimap settings validation', () => {
     expect(invoke(captureHandlers, 'shortcuts:capture_mode', null)).toEqual({ ok: false, error: '단축키 캡처 모드 값 오류' });
     expect(invoke(captureHandlers, 'shortcuts:capture_mode', { active: 'yes' })).toEqual({ ok: false, error: '단축키 캡처 모드 값 오류' });
     expect(invoke(captureHandlers, 'input:set_click_mode', { enabled: 'yes' })).toEqual({ ok: false, error: '클릭 모드 값 오류' });
+  });
+});
+
+describe('logging preference and log folder IPC', () => {
+  it('reads, persists, and applies the diagnostic logging toggle', () => {
+    const setSetting = vi.fn();
+    S.persist = { ...S.persist, setSetting } as never;
+    S.db = { prepare: vi.fn(() => ({ run: vi.fn() })) } as never;
+    expect(invoke(stateProfileHandlers, 'debug:save_logs', undefined)).toEqual({ ok: true, enabled: true });
+    expect(invoke(stateProfileHandlers, 'debug:save_logs', { enabled: false })).toEqual({ ok: true, enabled: false });
+    expect(setSetting).toHaveBeenCalledWith('debug.saveLogs', false);
+    expect(diagnosticLoggingEnabled()).toBe(false);
+    expect(invoke(stateProfileHandlers, 'debug:save_logs', { enabled: 'yes' })).toEqual({ ok: true, enabled: false });
+    expect(invoke(stateProfileHandlers, 'debug:save_logs', { enabled: true })).toEqual({ ok: true, enabled: true });
+    expect(diagnosticLoggingEnabled()).toBe(true);
+  });
+
+  it('opens the user data folder for logs from the control window only', async () => {
+    S.userDataDir = '/tmp/genshin-log-test';
+    await expect(labelsLogsHandlers['logs:open_folder'](undefined)).resolves.toEqual({ ok: true });
+    expect(shell.openPath).toHaveBeenCalledWith('/tmp/genshin-log-test');
+    S.mainWin = { isDestroyed: () => false, webContents: {} } as never;
+    const other = {} as Electron.WebContents;
+    await expect(labelsLogsHandlers['logs:open_folder'](undefined, other)).resolves.toEqual({ ok: false, error: '설정 창에서만 열 수 있습니다.' });
   });
 });
 

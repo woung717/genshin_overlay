@@ -99,7 +99,7 @@ describe('section action error handling', () => {
     h.invoke.mockResolvedValueOnce({ ok: true });
     create?.props.onClick?.();
     await flush();
-    expect(h.slots[1]).toBe('새 프로필을 만들었어요.');
+    expect(h.slots[1]).toBe('새 프로필을 만들었습니다.');
     expect(h.slots[2]).toBe(false);
     expect(findButton(renderElement(() => ProfilesSection()), '마지막 변경 되돌리기')).toBeNull();
   });
@@ -117,13 +117,13 @@ describe('section action error handling', () => {
       load?.props.onClick?.();
       await flush();
       expect(h.invoke).toHaveBeenCalledWith('profiles:switch', { id: 'p2' });
-      expect(h.slots[1]).toBe('프로필을 불러왔어요.');
+      expect(h.slots[1]).toBe('프로필을 불러왔습니다.');
 
       const save = findButton(tree, '내보내기');
       save?.props.onClick?.();
       await flush();
       expect(h.invoke).toHaveBeenCalledWith('profiles:export_file', { id: 'p1' });
-      expect(h.slots[1]).toBe('프로필을 파일로 저장했어요.');
+      expect(h.slots[1]).toBe('프로필을 파일로 저장했습니다.');
 
       const confirm = vi.fn(() => true);
       vi.stubGlobal('window', { confirm });
@@ -133,7 +133,7 @@ describe('section action error handling', () => {
       await flush();
       expect(confirm).toHaveBeenCalledTimes(1);
       expect(h.invoke).toHaveBeenCalledWith('profiles:delete', { id: 'p2' });
-      expect(h.slots[1]).toBe('프로필을 삭제했어요.');
+      expect(h.slots[1]).toBe('프로필을 삭제했습니다.');
       confirm.mockReturnValueOnce(false);
       h.invoke.mockClear();
       remove?.props.onClick?.();
@@ -153,7 +153,7 @@ describe('section action error handling', () => {
       h.invoke.mockResolvedValueOnce({ ok: true });
       backup?.props.onClick?.();
       await flush();
-      expect(h.slots[1]).toBe('전체 기록을 백업했어요.');
+      expect(h.slots[1]).toBe('전체 기록을 백업했습니다.');
       expect(h.slots[2]).toBe(false);
 
       const importFile = findButton(tree, '파일에서 불러오기');
@@ -161,7 +161,7 @@ describe('section action error handling', () => {
       importFile?.props.onClick?.();
       await flush();
       expect(h.invoke).toHaveBeenCalledWith('profiles:import_file', undefined);
-      expect(h.slots[1]).toContain('새 프로필로 불러왔어요');
+      expect(h.slots[1]).toContain('새 프로필로 불러왔습니다');
     } finally {
       h.profiles = [];
     }
@@ -192,7 +192,7 @@ describe('section action error handling', () => {
       await flush();
       expect(h.invoke).toHaveBeenCalledWith('profiles:rename', { id: 'p2', name: '바뀐 이름' });
       expect(h.slots[3]).toBeNull();
-      expect(h.slots[1]).toBe('프로필 이름을 바꿨어요.');
+      expect(h.slots[1]).toBe('프로필 이름을 바꿨습니다.');
       expect(h.slots[2]).toBe(false);
     } finally {
       h.profiles = [];

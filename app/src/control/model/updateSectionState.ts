@@ -43,7 +43,7 @@ export type UpdateAction =
 
 function applyCheckResult(state: UpdateUiState, result: UpdateCheckView, checkedAt: string): UpdateUiState {
   const current = typeof result.current === 'string' ? result.current : state.current;
-  const checkError = result.ok ? '' : (result.error ?? '확인에 실패했어요.');
+  const checkError = result.ok ? '' : (result.error ?? '확인에 실패했습니다.');
   return {
     ...state,
     current,
@@ -57,10 +57,10 @@ function applyCheckResult(state: UpdateUiState, result: UpdateCheckView, checked
 
 function applyDownloadStatus(state: UpdateUiState, s: UpdateStatusView): UpdateUiState {
   if (s.phase === 'downloaded') {
-    return { ...state, dl: s, failed: false, message: '다운로드와 검증을 마쳤어요. 아래에서 지금 적용할 수 있어요.' };
+    return { ...state, dl: s, failed: false, message: '다운로드와 검증을 마쳤습니다. 아래에서 지금 적용할 수 있습니다.' };
   }
   if (s.phase === 'error') {
-    return { ...state, dl: s, failed: true, message: s.error || '다운로드에 실패했어요. 다시 시도해 주세요.' };
+    return { ...state, dl: s, failed: true, message: s.error || '다운로드에 실패했습니다. 다시 시도해야 합니다.' };
   }
   return { ...state, dl: s };
 }
@@ -76,13 +76,13 @@ export function updateReducer(state: UpdateUiState, action: UpdateAction): Updat
     case 'status':
       return applyDownloadStatus(state, action.status);
     case 'downloadBegin':
-      return { ...state, failed: false, message: '다운로드를 시작했어요…' };
+      return { ...state, failed: false, message: '다운로드를 시작했습니다…' };
     case 'message':
       return { ...state, failed: action.failed, message: action.message };
     case 'setFailed':
       return { ...state, failed: action.failed };
     case 'cancel':
-      return { ...state, dl: null, message: '다운로드를 취소했어요.' };
+      return { ...state, dl: null, message: '다운로드를 취소했습니다.' };
     default:
       return state;
   }

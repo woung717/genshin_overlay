@@ -6,5 +6,5 @@ import {
 export function interpretRecognitionLayerResponse(response: unknown): ActionOutcome {
   const failure = responseEnvelopeFailure(response, '적용 실패');
   if (failure) return failureOutcome(failure);
-  return successOutcome('적용했어요. 다음 화면부터 새 설정으로 확인할게요.');
+  return successOutcome('적용했습니다. 다음 화면부터 새 설정으로 확인합니다.');
 }

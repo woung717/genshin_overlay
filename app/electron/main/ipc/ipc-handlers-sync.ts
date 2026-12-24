@@ -67,11 +67,11 @@ interface RemoteSnapshotFailure { error: string }
 
 async function requireWritableSnapshot(payload: unknown): Promise<WritableRemoteSnapshot | RemoteSnapshotFailure> {
   const account = await ensureWritableAccount();
-  if (!account) return { error: '현재 프로필이 HoYoLAB 계정에 연결되어 있지 않습니다. 먼저 계정을 연결해 주세요.' };
+  if (!account) return { error: '현재 프로필이 HoYoLAB 계정에 연결되어 있지 않습니다. 먼저 계정을 연결해야 합니다.' };
   const reuse = parseReusableSnapshot(isRecord(payload) ? payload.diff : undefined, account, Date.now());
   const snapshot = await remoteCollectedSnapshot(reuse);
   if (!snapshot.ok) return { error: snapshot.error };
-  if (snapshot.account !== account) return { error: 'HoYoLAB 관리 창 계정이 현재 프로필과 다릅니다. 계정을 다시 확인해 주세요.' };
+  if (snapshot.account !== account) return { error: 'HoYoLAB 관리 창 계정이 현재 프로필과 다릅니다. 계정을 다시 확인해야 합니다.' };
   return { account, snapshot };
 }
 

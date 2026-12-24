@@ -40,11 +40,11 @@ describe('control labels and reducers', () => {
     expect(activeMarkerDisplayMode(false, false)).toBeNull();
 
     const base = useApp.getInitialState().minimap;
-    expect(minimapTrackingStatus({ ...base, lost: true, tracking: true })).toContain('위치를 잃었어요');
+    expect(minimapTrackingStatus({ ...base, lost: true, tracking: true })).toContain('위치를 잃었습니다');
     expect(minimapTrackingStatus({ ...base, calibrating: true })).toContain('맞추는 중');
     expect(minimapTrackingStatus({ ...base, tracking: true })).toContain('정상적으로');
-    expect(minimapTrackingStatus({ ...base, anchored: true })).toContain('기준은 잡혔어요');
-    expect(minimapTrackingStatus(base)).toContain('아직 기준이 없어요');
+    expect(minimapTrackingStatus({ ...base, anchored: true })).toContain('기준을 잡았습니다');
+    expect(minimapTrackingStatus(base)).toContain('아직 기준이 없습니다');
   });
 
   it('derives HoYoLAB map, account and manager labels', () => {
@@ -117,6 +117,8 @@ describe('ControlApp render', () => {
     expect(html).toContain('HoYoLAB 지도 창');
     expect(html).toContain('마커 위치 자동 보정');
     expect(html).toContain('캡처한 화면에 마커 표시');
+    expect(html).toContain('로그 남기기');
+    expect(html).toContain('로그 저장 위치 열기');
     expect(html).toContain('aria-label="설정 메뉴"');
     expect(html.match(/class="card is-highlighted"/g)).toHaveLength(1);
   });

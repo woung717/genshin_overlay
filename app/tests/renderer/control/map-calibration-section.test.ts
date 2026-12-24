@@ -124,9 +124,9 @@ describe('MapCalibrationSection snapshot validation', () => {
     const rendered = nodeText(tree);
     expect(rendered).toContain('캐시 초기화 (0개)');
     expect(rendered).not.toContain('캐싱된 데이터');
-    expect(rendered).not.toContain('지도에서 배웠어요');
-    expect(rendered).not.toContain('아직 이 지도에 적용된 맞춤이 없어요');
-    expect(rendered).not.toContain('아직 찾은 지도 아이콘이 없어요');
+    expect(rendered).not.toContain('지도에서 학습했습니다');
+    expect(rendered).not.toContain('아직 이 지도에 적용된 맞춤이 없습니다');
+    expect(rendered).not.toContain('아직 찾은 지도 아이콘이 없습니다');
     expect(rendered).not.toContain('마지막으로 안 쓴 이유');
   });
 

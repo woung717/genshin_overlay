@@ -75,7 +75,7 @@ function UpdateCheckSummary(props: {
   if (checkError) {
     return (
       <p role="alert" className={`update-message${failed ? ' status-error' : ' status-warn'}`}>
-        버전 정보를 가져오지 못했어요{checkError ? ` (${checkError})` : ''}. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.
+        버전 정보를 가져오지 못했습니다{checkError ? ` (${checkError})` : ''}. 인터넷 연결을 확인한 뒤 다시 시도해야 합니다.
       </p>
     );
   }
@@ -86,7 +86,7 @@ function UpdateCheckSummary(props: {
   return (
     <div className="update-available">
       <div className="update-available-title">
-        새 버전 v{latest.version}이 있어요
+        새 버전 v{latest.version}이 있습니다
         <span className="update-available-meta">
           {published ? ` · ${published} 게시` : ''}{latest.asset ? ` · ${formatBytes(latest.asset.size)}` : ''}
         </span>
@@ -94,7 +94,7 @@ function UpdateCheckSummary(props: {
       {latest.notes && <pre className="code-block">{latest.notes}</pre>}
       {!latest.asset && (
         <p className="micro" style={{ margin: '6px 0 0' }}>
-          이 플랫폼용 다운로드 파일이 없어요. 릴리즈 페이지에서 받아 주세요.
+          이 플랫폼용 다운로드 파일이 없습니다. 릴리즈 페이지에서 받아야 합니다.
         </p>
       )}
     </div>
@@ -117,7 +117,7 @@ function UpdateDownloadStatus({ dl, progress }: { dl: UpdateStatusView | null; p
   if (downloaded && dl) {
     return (
       <p className="update-message status-ok">
-        다운로드 완료{dl.path ? ` · ${dl.path}` : ''}. 지금 적용하면 앱이 다시 실행돼요.
+        다운로드 완료{dl.path ? ` · ${dl.path}` : ''}. 지금 적용하면 앱이 다시 실행됩니다.
       </p>
     );
   }
@@ -138,7 +138,7 @@ export function UpdateSectionView({ api }: { api: UpdateSectionApi }): React.Rea
     <section className="card update-card">
       <div className="card-head">
         <div className="card-heading">
-          <h2 className="card-title">앱 업데이트<HelpTip text="GitHub 릴리즈에서 최신 버전을 확인하고 설치해요." /></h2>
+          <h2 className="card-title">앱 업데이트<HelpTip text="GitHub 릴리즈에서 최신 버전을 확인하고 설치합니다." /></h2>
           {meta && <span className="update-meta">{meta}</span>}
         </div>
         <UpdateActionButtons checking={checking} updateAvailable={updateAvailable} latest={latest} downloading={downloading} downloaded={downloaded} checkNow={checkNow} startDownload={startDownload} cancelDownload={cancelDownload} applyDownload={applyDownload} openRelease={openRelease} />

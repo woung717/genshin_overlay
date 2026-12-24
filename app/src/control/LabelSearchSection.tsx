@@ -237,7 +237,7 @@ export default function LabelSearchSection(): React.ReactElement {
         </div>
       )}
       {q !== '' && labels.length > 0 && visible.length === 0 && (
-        <div className="empty">찾는 이름이 없어요. 다른 이름으로 검색해 보세요.</div>
+        <div className="empty">찾는 이름이 없습니다. 다른 이름으로 검색해야 합니다.</div>
       )}
     </section>
   );

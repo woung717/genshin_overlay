@@ -50,7 +50,7 @@ export function startUpdateDownload(): { ok: boolean; error?: string } {
   if (S.updateDownload.phase === 'downloading') return { ok: true };
   const info = S.updateCache?.info;
   const asset = info?.asset;
-  if (!info || !asset) return { ok: false, error: '다운로드할 업데이트 자산이 없습니다. 먼저 최신 버전을 확인해 주세요.' };
+  if (!info || !asset) return { ok: false, error: '다운로드할 업데이트 자산이 없습니다. 먼저 최신 버전을 확인해야 합니다.' };
   const dest = path.join(app.getPath('downloads'), path.basename(asset.name));
   const attempt = ++updateDownloadAttempt;
   S.updateAbort = new AbortController();

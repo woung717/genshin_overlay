@@ -5,7 +5,7 @@ import { hoyolabManagerVisible } from './window/hoyolab-map-state';
 import { hoyolabPageAlive } from './hoyolab-detail-fetch';
 import { S } from '../../main-state';
 
-const DETAIL_WAIT_MESSAGE = 'HoYoLAB 지도 페이지를 준비하는 중입니다. 잠시 후 다시 시도해 주세요.';
+const DETAIL_WAIT_MESSAGE = 'HoYoLAB 지도 페이지를 준비하는 중입니다. 잠시 후 다시 시도해야 합니다.';
 
 function mapWindowUrlAllowed(wc: Electron.WebContents): boolean {
   try {
@@ -36,7 +36,7 @@ function managerDetailUnavailableMessage(): string | null {
     return `HoYoLAB 지도 페이지를 준비하지 못했습니다: ${S.hoyolabManagerLastError.slice(0, 200)}`;
   }
   if (hoyolabManagerVisible() && !S.hoyolabManagerReady) {
-    return 'HoYoLAB 창이 인터랙티브 지도 페이지를 보고 있지 않습니다. 지도 페이지를 연 뒤 다시 시도해 주세요.';
+    return 'HoYoLAB 창이 인터랙티브 지도 페이지를 보고 있지 않습니다. 지도 페이지를 연 뒤 다시 시도해야 합니다.';
   }
   if (!S.hoyolabManagerReady) return DETAIL_WAIT_MESSAGE;
   return null;
@@ -58,5 +58,5 @@ export function hoyolabManagerDetailUnavailableMessage(): string {
   const mapPreparing = mapOpen && Boolean(wc && (wc.isLoading() || !S.hoyolabMapBridgeReady));
   return managerDetailUnavailableMessage()
     ?? mapWindowDetailUnavailableMessage(mapOpen, mapPreparing)
-    ?? 'HoYoLAB 지도 페이지가 준비되지 않았습니다. 잠시 후 다시 시도해 주세요.';
+    ?? 'HoYoLAB 지도 페이지가 준비되지 않았습니다. 잠시 후 다시 시도해야 합니다.';
 }

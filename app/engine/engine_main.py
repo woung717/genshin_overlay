@@ -420,7 +420,7 @@ class Engine:
         self._settled_location = None
         self._last_match_attempt = -1e9
         if catalog.get("surface_index_stamp") is not None and matcher.stamp.tolist() != catalog["surface_index_stamp"]:
-            raise ValueError("atlas map catalog/index version mismatch; 인덱스와 지도 영역 데이터를 함께 갱신하세요")
+            raise ValueError("atlas map catalog/index version mismatch; 인덱스와 지도 영역 데이터를 함께 갱신해야 합니다")
         self.matcher = matcher
         self._minimap_place_stamp = hashlib.sha1(matcher.stamp.tobytes()).hexdigest()
         self.minimap_places_store = MinimapPlaceStore(self._minimap_place_dir, self._minimap_place_stamp)
@@ -1373,7 +1373,7 @@ class Engine:
             self._last_preview_at = 0.0
             self.frame_size = [0, 0]
             self.game_pid, self.game_id, self.game_hint = (None, None, "") if error else (pid, self.capture.window_id, cmd.get("title", ""))
-            await self.set_status("failed" if error else "primary_ok", error or "게임 창 선택됨; 캡처 시작을 누르세요")
+            await self.set_status("failed" if error else "primary_ok", error or "게임 창 선택됨; 캡처 시작을 눌러야 합니다")
             return
         if kind in ("app.set_source", "app.start_capture"):
             source = cmd.get("source", self.source)
@@ -1388,7 +1388,7 @@ class Engine:
             if kind == "app.start_capture":
                 if not self.config or self.matcher is None: raise ValueError("engine not configured")
                 if source == "window" and (not self.capture or self.capture.window_id is None):
-                    await self.set_status("failed", "먼저 게임 창을 선택하세요"); return
+                    await self.set_status("failed", "먼저 게임 창을 선택해야 합니다"); return
                 if source == "fixture" and self._fixture_iter is None: await self.work(self._make_fixture)
                 self.last_frame_at = 0
                 self.capture_enabled = True

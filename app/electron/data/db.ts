@@ -32,6 +32,7 @@ export function openDb(userDataDir: string, appRoot: string, overrides?: { dbFil
     if (existed && version === '1') backupDatabaseTo(db, file + '.pre-v2-' + Date.now() + '.sqlite3');
     if (existed && version === '2') backupDatabaseTo(db, file + '.pre-v3-' + Date.now() + '.sqlite3');
     migrate(db, appRoot);
+    try { trimAppLog(db); } catch { /* 최소 스키마/마이그레이션 테스트 DB에는 app_log가 없을 수 있다 */ }
   } catch (error) { db.close(); throw error; }
   return db;
 }
@@ -109,11 +110,38 @@ function migrateV1(db: Db): void {
   }
 }
 
+// 릴리즈 기본값은 오류만 저장하고, 사용자가 '로그 남기기'를 켜면 info/warn도 저장한다.
+// 개발 실행에서는 app-entry 초기화 시 기본 true로 설정된다.
+let diagnosticLogsEnabled = true;
+export const APP_LOG_MAX_ROWS = 20_000;
+const APP_LOG_TRIM_EVERY = 500;
+let logInsertsSinceTrim = 0;
+
+export function setDiagnosticLoggingEnabled(enabled: boolean): void {
+  diagnosticLogsEnabled = enabled;
+}
+
+export function diagnosticLoggingEnabled(): boolean {
+  return diagnosticLogsEnabled;
+}
+
+/** app_log가 상한을 넘으면 오래된 행부터 정리한다(진단용 최근 로그는 유지). */
+export function trimAppLog(db: Db, maxRows = APP_LOG_MAX_ROWS): void {
+  const cutoff = db.prepare('SELECT id FROM app_log ORDER BY id DESC LIMIT 1 OFFSET ?').get(Math.max(0, Math.trunc(maxRows))) as { id: number } | undefined;
+  if (cutoff) db.prepare('DELETE FROM app_log WHERE id <= ?').run(cutoff.id);
+}
+
 export function log(db: Db, level: 'info' | 'warn' | 'error', scope: string, message: string, detail?: unknown): void {
+  if (level !== 'error' && !diagnosticLogsEnabled) return;
   try {
     db.prepare(`INSERT INTO app_log (t, level, scope, message, detail)
                 VALUES (?, ?, ?, ?, ?)`)
       .run(Date.now(), level, scope, message, detail === undefined ? null : JSON.stringify(detail).slice(0, 4000));
+    logInsertsSinceTrim += 1;
+    if (logInsertsSinceTrim >= APP_LOG_TRIM_EVERY) {
+      logInsertsSinceTrim = 0;
+      try { trimAppLog(db); } catch { /* 정리 실패는 로그 기록 자체를 막지 않는다 */ }
+    }
   } catch (error) {
     // log()는 실패 보고 경로에서 호출되므로 DB 오류가 원래 예외를 덮지 않게 best-effort로만 남긴다.
     try {

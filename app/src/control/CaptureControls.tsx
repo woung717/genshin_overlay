@@ -59,7 +59,7 @@ export default function CaptureControls({ release = true }: { release?: boolean 
         if (!disposed) acceptCapture(next);
       } catch {
         if (!disposed) {
-          setMessage('앱 상태를 읽지 못했습니다. 설정 창을 다시 열어 주세요.');
+          setMessage('앱 상태를 읽지 못했습니다. 설정 창을 다시 열어야 합니다.');
           setError(true);
         }
       } finally {
@@ -90,7 +90,7 @@ export default function CaptureControls({ release = true }: { release?: boolean 
           : channel === 'game:window_select'
             ? '창 선택 요청 접수 · 엔진 확인을 기다리는 중입니다.'
             : channel === 'capture:start'
-              ? '캡처 시작 · 게임으로 돌아가세요.'
+              ? '캡처 시작 · 게임으로 돌아가야 합니다.'
               : label,
       );
     } catch (e) {
@@ -103,7 +103,7 @@ export default function CaptureControls({ release = true }: { release?: boolean 
 
   useEffect(() => {
     if (d.selection === 'confirmed') {
-      setMessage('창 선택됨 · 캡처 시작을 누른 뒤 게임으로 돌아가세요.');
+      setMessage('창 선택됨 · 캡처 시작을 누른 뒤 게임으로 돌아가야 합니다.');
       setError(false);
     }
     if (d.selection === 'failed') {
@@ -177,7 +177,7 @@ export default function CaptureControls({ release = true }: { release?: boolean 
       </div>
 
       {!windows.length && (
-        <p className="empty empty-warn">게임 창 목록이 비어 있습니다. 게임을 실행한 뒤 새로 고침을 누르세요. 화면 기록 권한이 없으면 제목이 비어 있을 수 있습니다.</p>
+        <p className="empty empty-warn">게임 창 목록이 비어 있습니다. 게임을 실행한 뒤 새로 고침을 눌러야 합니다. 화면 기록 권한이 없으면 제목이 비어 있을 수 있습니다.</p>
       )}
 
       <div className="window-list">

@@ -58,7 +58,7 @@ function validateMinimapScaleValue(value: number): string | null {
 
 function resolveMinimapScaleTarget(): { mapId: number; floor: number | null } | { error: string } {
   const mapId = S.minimapAnchor?.mapId ?? S.currentMapId ?? S.manualMapId;
-  if (mapId === null) return { error: '미니맵 배율을 저장할 지도가 없습니다. 먼저 큰 지도를 열어 주세요.' };
+  if (mapId === null) return { error: '미니맵 배율을 저장할 지도가 없습니다. 먼저 큰 지도를 열어야 합니다.' };
   const floor = S.minimapAnchor?.floor ?? (S.mapOpen ? S.lastFloor : null);
   return { mapId, floor };
 }

@@ -27,11 +27,11 @@ function remoteSnapshotFailure(result: RemoteRefreshResult): string | null {
   if (!result) {
     // null은 '관리 창 미준비'와 '응답 시간 초과' 둘 다 될 수 있다. 상태로 구분해 안내한다.
     return S.sync.status.state === 'disconnected'
-      ? 'HoYoLAB 관리 창이 준비되지 않았습니다. 설정 창에서 HoYoLAB 관리 창을 열고 로그인해 주세요.'
-      : 'HoYoLAB 관리 창 응답이 없습니다. 관리 창 상태를 확인한 뒤 다시 시도해 주세요.';
+      ? 'HoYoLAB 관리 창이 준비되지 않았습니다. 설정 창에서 HoYoLAB 관리 창을 열고 로그인해야 합니다.'
+      : 'HoYoLAB 관리 창 응답이 없습니다. 관리 창 상태를 확인한 뒤 다시 시도해야 합니다.';
   }
   if (!result.ok) return result.error ?? 'HoYoLAB 조회 실패';
-  if (!result.account) return 'HoYoLAB 로그인 계정을 확인하지 못했습니다. HoYoLAB 지도창에서 로그인해주세요.';
+  if (!result.account) return 'HoYoLAB 로그인 계정을 확인하지 못했습니다. HoYoLAB 지도창에서 로그인해야 합니다.';
   if (!result.complete) return '원격 수집 목록이 완전한 스냅샷으로 확인되지 않아 덮어쓰지 않았습니다.';
   return null;
 }
@@ -51,14 +51,14 @@ export async function remoteCollectedSnapshot(reuse: RemoteSnapshotReuse | null 
   }
   const mapId = syncTargetMapId();
   if (mapId == null) {
-    return { ok: false, error: 'HoYoLAB 관리 창에서 현재 지도를 확인하지 못했습니다. 관리 창의 지도 페이지가 열린 뒤 다시 시도해 주세요.' };
+    return { ok: false, error: 'HoYoLAB 관리 창에서 현재 지도를 확인하지 못했습니다. 관리 창의 지도 페이지가 열린 뒤 다시 시도해야 합니다.' };
   }
   const startedAt = Date.now();
   log(S.db, 'info', 'sync', `원격 상태 읽기 요청 map=${mapId} (HoYoLAB 관리 창 경유)`);
   const snapshotResponse = await S.sync.refreshRemote(mapId, null, null, 'manual_refresh', false);
   const error = remoteSnapshotFailure(snapshotResponse);
   if (error) return { ok: false, error };
-  if (!snapshotResponse || !snapshotResponse.account) return { ok: false, error: 'HoYoLAB 로그인 계정을 확인하지 못했습니다. HoYoLAB 지도창에서 로그인해주세요.' };
+  if (!snapshotResponse || !snapshotResponse.account) return { ok: false, error: 'HoYoLAB 로그인 계정을 확인하지 못했습니다. HoYoLAB 지도창에서 로그인해야 합니다.' };
   log(S.db, 'info', 'sync', `원격 상태 읽기 완료 map=${mapId} collected=${(snapshotResponse.collected ?? []).length} elapsed=${Date.now() - startedAt}ms`);
   return { ok: true, mapId, account: snapshotResponse.account, collected: snapshotResponse.collected ?? [] };
 }

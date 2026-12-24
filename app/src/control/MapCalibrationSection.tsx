@@ -25,7 +25,7 @@ export default function MapCalibrationSection({ state, onRefresh }: {
       const r = await bridge.invoke<{ ok?: boolean; error?: string; reason?: string }>('map_calibration:settings', { enabled: value });
       const failure = responseEnvelopeFailure(r, '설정 실패');
       if (failure) { dispatch({ type: 'fail', message: failure }); setEnabled(!value); return; }
-      dispatch({ type: 'success', message: value ? '마커 위치 자동 보정을 켰어요.' : '마커 위치 자동 보정을 껐어요. 저장해 둔 보정은 그대로 있어요.' });
+      dispatch({ type: 'success', message: value ? '마커 위치 자동 보정을 켰습니다.' : '마커 위치 자동 보정을 껐습니다. 저장해 둔 보정은 그대로 있습니다.' });
     } catch (e) {
       dispatch({ type: 'fail', message: '설정 실패: ' + String(e) });
       setEnabled(!value);
@@ -38,13 +38,13 @@ export default function MapCalibrationSection({ state, onRefresh }: {
 
   const reset = async (mapId?: number): Promise<void> => {
     const scope = mapId === undefined ? '모든 지도' : `지도 ${mapId}`;
-    if (!window.confirm(`${scope}의 저장된 마커 맞춤 정보를 지울까요?\n지운 뒤에는 게임을 하면서 다시 익혀요.`)) return;
+    if (!window.confirm(`${scope}의 저장된 마커 맞춤 정보를 지웁니다.\n지운 뒤에는 게임을 하면서 다시 학습합니다.`)) return;
     dispatch({ type: 'begin' });
     try {
       const r = await bridge.invoke<{ ok?: boolean; removed?: number; error?: string; reason?: string }>('map_calibration:clear', mapId === undefined ? {} : { mapId });
       const failure = responseEnvelopeFailure(r, '초기화 실패');
       if (failure) { dispatch({ type: 'fail', message: failure }); return; }
-      dispatch({ type: 'success', message: `${scope} 맞춤 정보를 지웠어요 · ${Number(r?.removed ?? 0)}개 삭제` });
+      dispatch({ type: 'success', message: `${scope} 맞춤 정보를 삭제했습니다 · ${Number(r?.removed ?? 0)}개 삭제` });
     } catch (e) {
       dispatch({ type: 'fail', message: '초기화 실패: ' + String(e) });
       return;
@@ -60,7 +60,7 @@ export default function MapCalibrationSection({ state, onRefresh }: {
     <section className="card">
       <div className="card-head">
         <div className="card-heading">
-          <h2 className="card-title">마커 위치 자동 보정<HelpTip text="게임 지도 아이콘에 맞춰 HoYoLAB 마커 위치를 보정해요." /></h2>
+          <h2 className="card-title">마커 위치 자동 보정<HelpTip text="게임 지도 아이콘에 맞춰 HoYoLAB 마커 위치를 보정합니다." /></h2>
         </div>
         <div className="row" style={{ flex: 'none' }}>
           <button

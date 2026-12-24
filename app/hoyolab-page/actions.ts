@@ -66,7 +66,7 @@ export async function focus(input: unknown): Promise<Record<string, unknown>> {
     const component = await waitForMapComponent(root, mapId);
     if (centerViaLeaflet(component, x, y)) return { ok: true, via: 'map' };
     if (!centerViaRouter(root, mapId, x, y)) {
-      throw new Error('HoYoLAB 지도 객체를 찾지 못했습니다. 지도가 완전히 로드됐는지 확인해 주세요.');
+      throw new Error('HoYoLAB 지도 객체를 찾지 못했습니다. 지도가 완전히 로드됐는지 확인해야 합니다.');
     }
     return { ok: true, via: 'router' };
   } catch (error) {
@@ -342,7 +342,7 @@ export async function write(input: unknown): Promise<Record<string, unknown>> {
       ok: false,
       verified: false,
       account: null,
-      unverified_reason: 'HoYoLAB 계정을 확인하지 못했습니다. 관리 창에서 로그인한 뒤 다시 시도해 주세요.',
+      unverified_reason: 'HoYoLAB 계정을 확인하지 못했습니다. 관리 창에서 로그인한 뒤 다시 시도해야 합니다.',
     };
   }
   try {

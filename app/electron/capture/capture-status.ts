@@ -27,15 +27,15 @@ export function captureFeedback(d:CaptureDiagnostics, now=Date.now()):CaptureFee
   const running=():CaptureFeedback=>({title:'캡처 실행 중',hint:'',tone:'wait',kind:'running'});
   if(d.testUntil>now)return {title:'오버레이 표시 테스트 중',hint:'테스트 문구를 5초간 표시합니다. 지도 인식과 별개이며 클릭은 게임으로 통과합니다.',tone:'ok',kind:'test'};
   if(d.inputError)return {title:'캡처 오류',hint:d.inputError,tone:'error',kind:'error'};
-  if(d.engineState==='failed')return {title:'캡처 오류',hint:d.detail || '엔진을 다시 실행해 주세요.',tone:'error',kind:'error'};
+  if(d.engineState==='failed')return {title:'캡처 오류',hint:d.detail || '엔진을 다시 실행해야 합니다.',tone:'error',kind:'error'};
   if(!d.engineReady)return wait('엔진 준비 중','기준 지도와 특징점 데이터를 불러오는 중입니다.','preparing');
   if(d.selection==='pending')return wait('창 선택 확인 중','엔진이 선택한 창의 ID를 확인하는 중입니다.','selecting');
-  if(d.selection==='failed')return {title:'창 선택 실패',hint:d.detail || '창 목록을 새로 고치고 다시 선택해 주세요.',tone:'error',kind:'selection_failed'};
-  if(!d.selected)return wait('게임 창 선택 필요','아래 목록에서 실제 게임 화면이 있는 창을 선택해 주세요.','needs_selection');
-  if(!d.requested)return wait('캡처 중지','창 선택됨. 캡처 시작을 누른 뒤 게임으로 돌아가세요.','stopped');
+  if(d.selection==='failed')return {title:'창 선택 실패',hint:d.detail || '창 목록을 새로 고치고 다시 선택해야 합니다.',tone:'error',kind:'selection_failed'};
+  if(!d.selected)return wait('게임 창 선택 필요','아래 목록에서 실제 게임 화면이 있는 창을 선택해야 합니다.','needs_selection');
+  if(!d.requested)return wait('캡처 중지','창 선택됨. 캡처 시작을 누른 뒤 게임으로 돌아가야 합니다.','stopped');
   const reason=d.window?.reason ?? '';
-  if(reason==='window_lost')return {title:'캡처 오류',hint:'게임 창이 다시 생성되었을 수 있습니다. 새로 고침 후 창을 다시 선택해 주세요.',tone:'error',kind:'error'};
-  if(reason.includes('permission'))return {title:'캡처 오류',hint:'macOS 시스템 설정 → 개인정보 보호 및 보안 → 화면 및 시스템 오디오 녹화에서 Electron을 허용한 뒤 앱을 재시작하세요.',tone:'error',kind:'error'};
+  if(reason==='window_lost')return {title:'캡처 오류',hint:'게임 창이 다시 생성되었을 수 있습니다. 새로 고침 후 창을 다시 선택해야 합니다.',tone:'error',kind:'error'};
+  if(reason.includes('permission'))return {title:'캡처 오류',hint:'macOS 시스템 설정 → 개인정보 보호 및 보안 → 화면 및 시스템 오디오 녹화에서 Electron을 허용한 뒤 앱을 재시작해야 합니다.',tone:'error',kind:'error'};
   if(reason.startsWith('capture_failed'))return {title:'캡처 오류',hint:reason,tone:'error',kind:'error'};
   return running();
 }

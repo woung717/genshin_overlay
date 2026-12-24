@@ -235,7 +235,7 @@ export default function ShortcutsSection(): React.ReactElement {
               {shortcutModal.target === 'toggle' ? ko.settings.shortcutToggle : ko.settings.shortcutQuit}
             </h3>
             <p className="micro" style={{ margin: '0 0 10px' }}>
-              설정할 단축키를 누르세요. 현재: {shortcutDisplayLabel(shortcutModal.target === 'toggle' ? toggle : quit, platform) || '-'}
+              설정할 단축키를 눌러야 합니다. 현재: {shortcutDisplayLabel(shortcutModal.target === 'toggle' ? toggle : quit, platform) || '-'}
             </p>
             <input
               ref={captureInputRef}
@@ -243,7 +243,7 @@ export default function ShortcutsSection(): React.ReactElement {
               aria-label="단축키 입력"
               readOnly
               value={shortcutDisplayLabel(shortcutModal.live || shortcutModal.captured, platform)}
-              placeholder="단축키를 누르세요"
+              placeholder="단축키를 눌러야 합니다"
             />
             {shortcutModal.error && <span role="alert" className="status-line status-error" style={{ marginTop: 8 }}>{shortcutModal.error}</span>}
             {failed && message && <span role="alert" className="status-line status-error" style={{ marginTop: 8 }}>{message}</span>}

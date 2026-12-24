@@ -316,7 +316,7 @@ export async function downloadReleaseAsset(opts: DownloadReleaseAssetOptions): P
   const sha256 = hash.digest('hex');
   if (opts.asset.sha256 && opts.asset.sha256 !== sha256) {
     await rm(opts.destPath, { force: true }).catch(() => undefined);
-    throw new Error('다운로드한 파일의 해시가 릴리즈 정보와 일치하지 않습니다. 다시 시도해 주세요.');
+    throw new Error('다운로드한 파일의 해시가 릴리즈 정보와 일치하지 않습니다. 다시 시도해야 합니다.');
   }
   return { path: opts.destPath, bytes: received, sha256 };
 }

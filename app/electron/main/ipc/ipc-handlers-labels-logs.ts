@@ -1,5 +1,7 @@
 // IPC 핸들러: 라벨 목록/로그/진행 기록 채널.
 import { isRecord, nonNegativeInt, positiveInt } from '../../data/number-guards';
+import { shell } from 'electron';
+import { isControlSender } from '../panel/panel-preferences';
 import fs from 'node:fs';
 import path from 'node:path';
 import { exportProgress, importProgress } from '../runtime/profiles-progress';
@@ -63,6 +65,11 @@ function readLabelsList(): unknown {
 export function buildLabelsLogsHandlers(): Record<string, (payload: unknown, sender?: Electron.WebContents) => Promise<unknown> | unknown> {
   return {
     'labels:list': readLabelsList,
+    'logs:open_folder': async (_payload, sender) => {
+      if (!isControlSender(sender)) return { ok: false, error: '설정 창에서만 열 수 있습니다.' };
+      const result = await shell.openPath(S.userDataDir);
+      return result ? { ok: false, error: result } : { ok: true };
+    },
     'logs:recent': (payload) => {
       // 진단용: 설정 창에서 최근 로그를 볼 수 있게 한다. 문제 보고 시 그대로 복사해 붙여넣는다.
       const limitRaw = Number(isRecord(payload) ? payload.limit : undefined);

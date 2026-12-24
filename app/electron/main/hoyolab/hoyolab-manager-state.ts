@@ -66,7 +66,7 @@ export async function refreshHoyolabMapAccount(source: 'manager' | 'manual' = 'm
       ok: false,
       error: result.diagnostic
         ? `HoYoLAB에 로그인되어 있지 않습니다. (${result.diagnostic.slice(0, 120)})`
-        : 'HoYoLAB에 로그인되어 있지 않습니다. 관리 창에서 로그인한 뒤 다시 확인해 주세요.',
+        : 'HoYoLAB에 로그인되어 있지 않습니다. 관리 창에서 로그인한 뒤 다시 확인해야 합니다.',
     };
   }
   S.hoyolabMapAccount = result.account;

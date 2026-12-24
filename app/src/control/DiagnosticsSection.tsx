@@ -53,7 +53,7 @@ export default function DiagnosticsSection(): React.ReactElement {
       if (!rows.length) { dispatch({ type: 'fail', message: '로그가 비어 있습니다.' }); return; }
       await navigator.clipboard.writeText(diagnosticsToText(rows));
       setLines(rows);
-      dispatch({ type: 'success', message: '클립보드에 복사했어요.' });
+      dispatch({ type: 'success', message: '클립보드에 복사했습니다.' });
     } catch (error) { dispatch({ type: 'fail', message: '복사 실패: ' + String(error) }); }
   };
   return (

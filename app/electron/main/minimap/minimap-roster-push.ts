@@ -82,12 +82,12 @@ function ensureMarkerStateCache(pose: MarkerPose): NonNullable<typeof S.markerSt
 
 function buildMarkerZones(width: number, height: number, minimap: boolean): MarkerZones {
   if (minimap) return [];
-  // 상세 패널(gamePanelRect)은 지도 이동과 무관한 게임 UI다. 마커 가림
-  // 영역에 넣으면 워프/신상 클릭으로 패널이 열고 닫힐 때마다 마커 목록이
-  // 줄었다가 다시 브로드캐스트된다. 패널 클릭만으로 마커가 사라지거나
-  // 다시 나타나지 않도록 여기서는 HUD/오버레이 패널만 제외한다.
+  // 지도 화면 오른쪽에 열리는 게임 상세 패널과 오버레이 패널 영역에는
+  // 마커를 표시/히트 등록하지 않는다. MotionGate가 패널 변화를 무시하므로
+  // 패널 열림/닫힘이 지도 이동이나 마커 페이드로 오인되지 않는다.
   return [
     ...gameHudExclusions({ width, height }),
+    ...(S.gamePanelRect ? [S.gamePanelRect] : []),
     ...S.overlayOcclusions.map((occlusion) => ({ x: occlusion.x * width, y: occlusion.y * height, width: occlusion.width * width, height: occlusion.height * height })),
   ];
 }

@@ -6,6 +6,7 @@ import { captureSnapshot } from '../overlay/capture-diagnostics';
 import { inputSnapshot } from '../overlay/overlay-input';
 import { minimapStatePayload } from '../minimap/minimap-state-payload';
 import { panelPreferences } from '../panel/panel-preferences';
+import { diagnosticLoggingEnabled } from '../../data/db';
 import { isBooleanSetting, isShortcutSettings } from '../../data/persist/persist-base';
 import { S } from '../../main-state';
 
@@ -30,7 +31,7 @@ export interface StateSnapshot {
     map_id: typeof S.currentMapId;
   };
   sync: typeof S.sync.status;
-  debug: { captureOverlay: boolean };
+  debug: { captureOverlay: boolean; saveLogs: boolean };
   hoyolabMap: ReturnType<typeof hoyolabMapStatePayload>;
   gameWindows: ReturnType<typeof S.gameWindowsService.list>;
   filters: Record<string, boolean>;
@@ -56,7 +57,7 @@ export function buildStateSnapshot(): StateSnapshot {
     engine: { state: S.engineState, detail: S.engineDetail, started: S.startRequested, source: S.currentSource, selected_pid: S.selectedPid },
     map: { open: S.mapOpen, located: S.mapLocated, zoom: S.latestLocation?.zoom ?? null, marker_zoom_scale: S.markerZoomScale, floor: S.lastFloor, map_id: S.currentMapId },
     sync: S.sync.status,
-    debug: { captureOverlay: captureOverlayEnabled() },
+    debug: { captureOverlay: captureOverlayEnabled(), saveLogs: diagnosticLoggingEnabled() },
     hoyolabMap: hoyolabMapStatePayload(),
     gameWindows: S.gameWindowsService.list(),
     filters: Object.fromEntries(S.persist.getLabelFilters()),

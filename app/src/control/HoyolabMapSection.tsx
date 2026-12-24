@@ -51,7 +51,7 @@ export default function HoyolabMapSection({ highlighted = false }: { highlighted
     <section className={`card${highlighted ? ' is-highlighted' : ''}`}>
       <div className="card-head">
         <div className="card-heading">
-          <h2 className="card-title">HoYoLAB 지도 창<HelpTip text="게임 옆에 HoYoLAB 지도를 띄워요. 켜면 미니맵 마커 대신 표시돼요." /></h2>
+          <h2 className="card-title">HoYoLAB 지도 창<HelpTip text="게임 옆에 HoYoLAB 지도를 띄웁니다. 켜면 미니맵 마커 대신 표시됩니다." /></h2>
         </div>
       </div>
 

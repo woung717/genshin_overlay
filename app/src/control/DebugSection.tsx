@@ -63,7 +63,7 @@ export default function DebugSection({ state }: { state: Record<string, unknown>
     <section className="card card-debug">
       <div className="card-head">
         <div className="card-heading">
-          <h2 className="card-title">캡처한 화면에 마커 표시<HelpTip text="캡처·녹화 화면에 마커와 지도 창을 함께 표시해요." /></h2>
+          <h2 className="card-title">캡처한 화면에 마커 표시<HelpTip text="캡처·녹화 화면에 마커와 지도 창을 함께 표시합니다." /></h2>
         </div>
         <button
           type="button"

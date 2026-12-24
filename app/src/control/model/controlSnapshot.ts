@@ -218,5 +218,9 @@ export type DebugSnapshot = Partial<StateSnapshot['debug']>;
 export function parseDebugSnapshot(value: unknown): DebugSnapshot | null {
   if (!isRecord(value)) return null;
   if (value.captureOverlay !== undefined && typeof value.captureOverlay !== 'boolean') return null;
-  return value.captureOverlay === undefined ? {} : { captureOverlay: value.captureOverlay };
+  if (value.saveLogs !== undefined && typeof value.saveLogs !== 'boolean') return null;
+  const out: DebugSnapshot = {};
+  if (value.captureOverlay !== undefined) out.captureOverlay = value.captureOverlay;
+  if (value.saveLogs !== undefined) out.saveLogs = value.saveLogs;
+  return out;
 }

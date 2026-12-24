@@ -409,7 +409,7 @@ class MacWindowProvider:
                                           q.kCGWindowListOptionIncludingWindow,
                                           int(state.window_id), q.kCGWindowImageBoundsIgnoreFraming)
         if image is None:
-            raise RuntimeError("macOS window capture unavailable; 화면 기록 권한/OS 캡처 지원을 확인하세요")
+            raise RuntimeError("macOS window capture unavailable; 화면 기록 권한/OS 캡처 지원을 확인해야 합니다")
         width, height = q.CGImageGetWidth(image), q.CGImageGetHeight(image)
         stride = q.CGImageGetBytesPerRow(image)
         if q.CGImageGetBitsPerPixel(image) != 32:
@@ -990,7 +990,7 @@ class WindowCapture:
                           (pid is not None or looks_like_game(s.title, s.process_name))]
         if len(candidates) != 1:
             self.window_id = self.pid = self.state = None
-            return "게임 창을 선택하세요 (같은 프로세스의 창이 여러 개면 window_id가 필요합니다)" if candidates else "선택한 게임 창을 찾을 수 없습니다"
+            return "게임 창을 선택해야 합니다 (같은 프로세스의 창이 여러 개면 window_id가 필요합니다)" if candidates else "선택한 게임 창을 찾을 수 없습니다"
         s = candidates[0]
         self.window_id, self.pid, self.title = s.window_id, s.pid, s.title
         self.state = s; self.rect = s.rect

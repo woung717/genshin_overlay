@@ -35,7 +35,7 @@ export function checkGameElevation(pid: number): void {
     const { self, game } = parseElevationOutput(stdout);
     S.inputElevation = { self, game };
     if (game === true && !self) {
-      log(S.db, 'warn', 'input', '게임이 관리자 권한으로 실행 중입니다. 게임 포커스 중에는 조합키가 감지되지 않을 수 있습니다. 앱을 관리자 권한으로 실행하거나 클릭 모드를 사용하세요.');
+      log(S.db, 'warn', 'input', '게임이 관리자 권한으로 실행 중입니다. 게임 포커스 중에는 조합키가 감지되지 않을 수 있습니다. 앱을 관리자 권한으로 실행하거나 클릭 모드를 사용해야 합니다.');
     }
     broadcastInputState(true);
   });

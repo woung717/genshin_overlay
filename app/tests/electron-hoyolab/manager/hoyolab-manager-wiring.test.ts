@@ -195,7 +195,7 @@ describe('관리 창 전환 회귀 검사', () => {
   it('앱 시작 시 로그인되어 있지 않으면 오른쪽 아래 토스트로 안내하고 관리 창 열기 버튼을 제공한다', () => {
     const control = readTree(path.join(ROOT, 'src', 'control'));
     expect(control).toContain('data-login-toast');
-    expect(control).toContain('HoYoLAB과 연동하려면 로그인이 필요해요.');
+    expect(control).toContain('HoYoLAB과 연동하려면 로그인이 필요합니다.');
     expect(control).toContain("'hoyolab_manager:open'");
     expect(control).toContain('HoYoLAB 지도창 열기');
     expect(control).toContain('더 이상 표시하지 않기');

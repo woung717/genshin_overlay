@@ -16,7 +16,7 @@ function missingHoyolabTargetResult(pose: ReturnType<typeof activeMarkerPose>, f
     broadcastHoyolabMapState();
     if (force) return { ok: false, reason: S.hoyolabMapLastError };
   }
-  if (force) return { ok: false, reason: '아직 위치가 인식되지 않았습니다. 미니맵 추적이 잡히거나 게임 지도를 열어 주세요.' };
+  if (force) return { ok: false, reason: '아직 위치가 인식되지 않았습니다. 미니맵 추적이 잡히거나 게임 지도를 열어야 합니다.' };
   return { ok: false, reason: 'no-target' };
 }
 

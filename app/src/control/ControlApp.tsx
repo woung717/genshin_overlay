@@ -34,6 +34,7 @@ import ShortcutsSection from './ShortcutsSection';
 import SyncSection from './SyncSection';
 import MapCalibrationSection from './MapCalibrationSection';
 import DebugSection from './DebugSection';
+import LoggingSection from './LoggingSection';
 
 type PageId = 'start' | 'markers' | 'profiles' | 'map' | 'controls' | 'sync' | 'advanced';
 
@@ -134,7 +135,7 @@ function LoginToast({ error, onOpenManager, onSuppress }: { error: string | null
   return (
     <div role="status" data-login-toast="1" className="toast">
       <div className="toast-copy">
-        <span className="toast-title">HoYoLAB과 연동하려면 로그인이 필요해요.</span>
+        <span className="toast-title">HoYoLAB과 연동하려면 로그인이 필요합니다.</span>
         {error && <span role="alert" data-login-toast-error="1" className="toast-error">{error}</span>}
       </div>
       <button type="button" className="btn btn-primary btn-sm" onClick={onOpenManager}>HoYoLAB 지도창 열기</button>
@@ -159,13 +160,13 @@ function UpdateToast({ api, onDismiss }: { api: UpdateSectionApi; onDismiss: () 
   return (
     <div role="status" data-update-toast="1" className="toast">
       <div className="toast-copy">
-        <span className="toast-title">새 버전 v{latest.version}이 있어요.</span>
+        <span className="toast-title">새 버전 v{latest.version}이 있습니다.</span>
         <span className="toast-desc">
           {downloading
             ? `새 버전으로 업데이트하는 중…${progress > 0 ? ` ${progress}%` : ''}`
             : downloaded
-              ? '다운로드를 마쳤어요. 지금 적용하면 앱이 다시 실행돼요.'
-              : '새 버전으로 업데이트할 수 있어요.'}
+              ? '다운로드를 마쳤습니다. 지금 적용하면 앱이 다시 실행됩니다.'
+              : '새 버전으로 업데이트할 수 있습니다.'}
         </span>
         {ui.failed && ui.message && <span role="alert" data-update-toast-error="1" className="toast-error">{ui.message}</span>}
       </div>
@@ -188,11 +189,12 @@ function AdvancedPage({ state, refreshState, release, engineState }: {
       <header className="page-header">
         <h2 className="page-title">
           고급·문제 해결
-          <HelpTip text="마커 위치와 캡처 화면을 점검해요." />
+          <HelpTip text="마커 위치와 캡처 화면을 점검합니다." />
         </h2>
       </header>
       <MapCalibrationSection state={state} onRefresh={refreshState} />
       <DebugSection state={state} />
+      <LoggingSection state={state} />
       {!release && (
         <details className="details" style={{ marginTop: 4 }}>
           <summary>엔진 상태</summary>

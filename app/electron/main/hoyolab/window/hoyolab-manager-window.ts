@@ -34,7 +34,7 @@ export async function ensureHoyolabManagerReady(timeoutMs = 20000): Promise<Hoyo
   if (!ready) {
     return {
       ok: false,
-      error: S.hoyolabManagerLastError ?? 'HoYoLAB 지도 페이지가 준비되지 않았습니다. 페이지가 열릴 때까지 기다린 뒤 다시 시도해 주세요.',
+      error: S.hoyolabManagerLastError ?? 'HoYoLAB 지도 페이지가 준비되지 않았습니다. 페이지가 열릴 때까지 기다린 뒤 다시 시도해야 합니다.',
     };
   }
   return { ok: true };

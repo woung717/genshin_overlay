@@ -36,7 +36,7 @@ export default function ProfilesSection(): React.ReactElement {
         return false;
       }
       setMessage(channel === 'profiles:import_file' && r?.profile_id
-        ? '새 프로필로 불러왔어요. 목록에서 선택을 눌러 주세요.'
+        ? '새 프로필로 불러왔습니다. 목록에서 선택을 눌러야 합니다.'
         : successMessage);
       return true;
     } catch (error) {
@@ -50,13 +50,13 @@ export default function ProfilesSection(): React.ReactElement {
     if (!renameDraft) return;
     const nextName = renameDraft.name.trim();
     if (!nextName) return;
-    const ok = await run('profiles:rename', { id: renameDraft.id, name: nextName }, '프로필 이름을 바꿨어요.');
+    const ok = await run('profiles:rename', { id: renameDraft.id, name: nextName }, '프로필 이름을 바꿨습니다.');
     if (ok) setRenameDraft(null);
   };
 
   return (
     <section className="card">
-      <h2 className="card-title">프로필 관리<HelpTip text="수집 기록과 설정을 프로필로 나눠 저장하고 불러와요." /></h2>
+      <h2 className="card-title">프로필 관리<HelpTip text="수집 기록과 설정을 프로필로 나눠 저장하고 불러옵니다." /></h2>
       <div className="profile-list" role="list" aria-label="프로필 관리">
         {profiles.map((p) => {
           const active = p.id === profile?.id;
@@ -88,7 +88,7 @@ export default function ProfilesSection(): React.ReactElement {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  onClick={() => void run('profiles:switch', { id: p.id }, '프로필을 불러왔어요.')}
+                  onClick={() => void run('profiles:switch', { id: p.id }, '프로필을 불러왔습니다.')}
                 >
                   선택
                 </button>
@@ -96,7 +96,7 @@ export default function ProfilesSection(): React.ReactElement {
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => void run('profiles:export_file', { id: p.id }, '프로필을 파일로 저장했어요.')}
+                onClick={() => void run('profiles:export_file', { id: p.id }, '프로필을 파일로 저장했습니다.')}
               >
                 내보내기
               </button>
@@ -105,8 +105,8 @@ export default function ProfilesSection(): React.ReactElement {
                   type="button"
                   className="btn btn-danger btn-sm"
                   onClick={() => {
-                    if (!window.confirm(`${p.name} 프로필을 삭제할까요?\n수집 기록과 설정이 모두 삭제되며 되돌릴 수 없어요.`)) return;
-                    void run('profiles:delete', { id: p.id }, '프로필을 삭제했어요.');
+                    if (!window.confirm(`${p.name} 프로필을 삭제합니다.\n수집 기록과 설정이 모두 삭제되며 되돌릴 수 없습니다.`)) return;
+                    void run('profiles:delete', { id: p.id }, '프로필을 삭제했습니다.');
                   }}
                 >
                   삭제
@@ -122,14 +122,14 @@ export default function ProfilesSection(): React.ReactElement {
         <button
           type="button"
           className="btn btn-secondary btn-sm"
-          onClick={() => void run('profiles:import_file', undefined, '파일에서 프로필을 불러왔어요.')}
+          onClick={() => void run('profiles:import_file', undefined, '파일에서 프로필을 불러왔습니다.')}
         >
           파일에서 불러오기
         </button>
         <button
           type="button"
           className="btn btn-ghost btn-sm"
-          onClick={() => void run('profiles:backup', undefined, '전체 기록을 백업했어요.')}
+          onClick={() => void run('profiles:backup', undefined, '전체 기록을 백업했습니다.')}
         >
           전체 백업
         </button>
@@ -154,7 +154,7 @@ export default function ProfilesSection(): React.ReactElement {
             type="button"
             className="btn btn-primary btn-sm"
             disabled={!name.trim()}
-            onClick={() => void run('profiles:create', { name }, '새 프로필을 만들었어요.')}
+            onClick={() => void run('profiles:create', { name }, '새 프로필을 만들었습니다.')}
           >
             프로필 생성
           </button>

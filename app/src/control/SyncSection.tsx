@@ -13,12 +13,12 @@ function SyncPendingBox({ pending, onConfirm, onCancel }: {
   return (
     <div className="pending-box">
       <div className="pending-title">
-        {pending.direction === 'pull' ? 'HoYoLAB 기록으로 바꿀까요?' : '내 기록을 HoYoLAB에 보낼까요?'}
+        {pending.direction === 'pull' ? 'HoYoLAB 기록으로 변경합니다.' : '내 기록을 HoYoLAB에 보냅니다.'}
       </div>
       <div className="pending-meta">
         계정 {String(pending.diff.account)} · 바꿀 내용 {Number(pending.diff.changed ?? 0)}개 (새로 표시 {Number(pending.diff.mark ?? 0)} / 표시 해제 {Number(pending.diff.unmark ?? 0)})
       </div>
-      <div className="micro" style={{ marginTop: 4 }}>바꾸기 전에 지금 기록을 따로 저장해요. 60초 안에 확인하지 않으면 취소돼요.</div>
+      <div className="micro" style={{ marginTop: 4 }}>바꾸기 전에 지금 기록을 따로 저장합니다. 60초 안에 확인하지 않으면 취소됩니다.</div>
       <div className="action-bar" style={{ marginTop: 8 }}>
         <button type="button" onClick={onConfirm} className="btn btn-primary btn-sm">
           {pending.direction === 'pull' ? '앱 기록으로 바꾸기' : 'HoYoLAB에 보내기'}
@@ -36,7 +36,7 @@ function accountLabelOf(sync: ReturnType<typeof useSyncSection>['sync']): string
 
 function statusTail(busy: boolean, seconds: number): string {
   if (!busy || seconds <= 0) return '';
-  const late = seconds >= 75 ? ' · 오래 걸리면 아래 진단 로그를 보내 주세요.' : '';
+  const late = seconds >= 75 ? ' · 오래 걸리면 아래 진단 로그를 보내야 합니다.' : '';
   return ` (${seconds}초${late})`;
 }
 
@@ -75,7 +75,7 @@ export default function SyncSection(): React.ReactElement {
       <section className="card">
         <div className="card-head">
           <div className="card-heading">
-            <h2 className="card-title">연결 상태<HelpTip text="HoYoLAB 계정을 지금 기록에 연결해요." /></h2>
+            <h2 className="card-title">연결 상태<HelpTip text="HoYoLAB 계정을 지금 기록에 연결합니다." /></h2>
           </div>
           <span className={`pill ${linked ? 'pill-ok' : 'pill-warn'}`}>{linked ? '연결됨' : '연결 안 됨'}</span>
         </div>
@@ -95,7 +95,7 @@ export default function SyncSection(): React.ReactElement {
 
         {openedBeforeLogin && (
           <div className="notice notice-warn" style={{ marginTop: 12 }}>
-            로그인 후에 마커 내역이 새로 반영되지 않았을 수 있어요. 로그인 후 HoYoLAB 지도창 새로고침을 한 번 눌러 주세요.
+            로그인 후에 마커 내역이 새로 반영되지 않았을 수 있습니다. 로그인 후 HoYoLAB 지도창 새로고침을 한 번 눌러야 합니다.
           </div>
         )}
 
@@ -108,7 +108,7 @@ export default function SyncSection(): React.ReactElement {
       <section className="card">
         <div className="card-head">
           <div className="card-heading">
-            <h2 className="card-title">마커 표시(핀/언핀) 동기화<HelpTip text="HoYoLAB 지도 핀/언핀 상태를 앱의 데이터와 동기화해요." /></h2>
+            <h2 className="card-title">마커 표시(핀/언핀) 동기화<HelpTip text="HoYoLAB 지도 핀/언핀 상태를 앱의 데이터와 동기화합니다." /></h2>
           </div>
         </div>
 
@@ -127,7 +127,7 @@ export default function SyncSection(): React.ReactElement {
       <section className="card">
         <div className="card-head">
           <div className="card-heading">
-            <h2 className="card-title">마커 표시 선택 동기화<HelpTip text="HoYoLAB 지도 마커 표시 필터를 앱의 데이터와 동기화해요." /></h2>
+            <h2 className="card-title">마커 표시 선택 동기화<HelpTip text="HoYoLAB 지도 마커 표시 필터를 앱의 데이터와 동기화합니다." /></h2>
           </div>
         </div>
         <div className="action-bar" style={{ marginTop: 0 }}>

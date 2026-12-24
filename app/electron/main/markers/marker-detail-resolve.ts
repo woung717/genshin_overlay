@@ -40,7 +40,7 @@ function resolveDetailFailure(
 ): { ok: true; response: HoyolabDetailResponse } | { ok: false; result: MarkerDetailResult } {
   if (!response) {
     const message = hoyolabDetailSourceReady()
-      ? 'HoYoLAB 지도 응답 시간 초과 — 잠시 후 다시 시도해 주세요.'
+      ? 'HoYoLAB 지도 응답 시간 초과 — 잠시 후 다시 시도해야 합니다.'
       : hoyolabManagerDetailUnavailableMessage();
     logMarkerDetailIssue(pointId, message);
     return { ok: false, result: { ok: false, error: message } };

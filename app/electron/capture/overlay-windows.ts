@@ -123,7 +123,7 @@ export function protectWindowsOverlayForTests(handle: Buffer | Uint8Array, nativ
   const exists = deps.exists ?? ((candidate: string) => existsSync(candidate));
   const command = windowsOverlayCommand(nativeDir, hwnd, false, exists);
   if (!command) {
-    return {ok: false, error: 'Windows 오버레이 입력 도구가 없습니다. app/native/overlay-windows.exe(또는 overlay-windows.ps1) 파일과 함께 다시 설치해 주세요.'};
+    return {ok: false, error: 'Windows 오버레이 입력 도구가 없습니다. app/native/overlay-windows.exe(또는 overlay-windows.ps1) 파일과 함께 다시 설치해야 합니다.'};
   }
 
   try {
@@ -183,7 +183,7 @@ export async function protectWindowsOverlayAsync(handle: Buffer | Uint8Array, na
   const exists = resolvedDeps.exists ?? ((candidate: string) => existsSync(candidate));
   const command = windowsOverlayCommand(nativeDir, hwnd, false, exists);
   if (!command) {
-    return {ok: false, error: 'Windows 오버레이 입력 도구가 없습니다. app/native/overlay-windows.exe(또는 overlay-windows.ps1) 파일과 함께 다시 설치해 주세요.'};
+    return {ok: false, error: 'Windows 오버레이 입력 도구가 없습니다. app/native/overlay-windows.exe(또는 overlay-windows.ps1) 파일과 함께 다시 설치해야 합니다.'};
   }
 
   try {

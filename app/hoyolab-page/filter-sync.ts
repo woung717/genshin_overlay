@@ -128,11 +128,11 @@ function labelsResult(): Record<string, unknown> {
   try {
     const component = findFilterPanelComponent(findVueRoot());
     if (!component || !Array.isArray(component.filteredMarkerTypesData)) {
-      throw new Error('마커 종류 패널을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.');
+      throw new Error('마커 종류 패널을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해야 합니다.');
     }
     ensureFilterPanelHook();
     const snapshot = readFilterPanelLabels(component);
-    if (!snapshot) throw new Error('지도 페이지에서 표시 항목을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.');
+    if (!snapshot) throw new Error('지도 페이지에서 표시 항목을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해야 합니다.');
     return { ok: true, labels: snapshot.labels, groups: snapshot.groups, page_map_id: currentPageMapId() };
   } catch (error) {
     return buildLabelsErrorResponse(error, currentPageMapId());
@@ -165,7 +165,7 @@ function parseWantedLabels(filtersInput: unknown): Map<number, boolean> {
 function findWritableFilterPanel(): WritableFilterPanel {
   const component = findFilterPanelComponent(findVueRoot());
   if (!component || !Array.isArray(component.filteredMarkerTypesData) || typeof component.toggleLayer !== 'function') {
-    throw new Error('마커 종류 패널을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해 주세요.');
+    throw new Error('마커 종류 패널을 찾지 못했습니다. 지도가 완전히 로드된 뒤 다시 시도해야 합니다.');
   }
   return component as WritableFilterPanel;
 }

@@ -129,12 +129,11 @@ function updateDetectionMapState(msg: DetectionMessage): { wasOpen: boolean; res
   return { wasOpen, resumed };
 }
 
-function applyDetectionOverlayBranch(resumeCached: boolean): void {
+function applyDetectionOverlayBranch(panelChanged: boolean, resumeCached: boolean): void {
   if (S.mapOpen && S.gameWindowReady) {
     showOverlay();
-    // 상세 패널 열림/닫힘은 지도 이동이 아니므로 마커 목록을 다시 만들지
-    // 않는다. 캡처 복귀에서만 보존한 위치로 마커 표시를 재동기화한다.
-    if (resumeCached && S.mapLocated && S.latestLocation) pushMarkers(false);
+    // 오른쪽 상세 패널이 열리거나 닫히면 그 영역의 마커를 즉시 숨기거나 복원한다.
+    if ((panelChanged || resumeCached) && S.mapLocated && S.latestLocation) pushMarkers(false);
     return;
   }
   if (!S.mapOpen && minimapDataActive()) activateMinimapAfterMapClosed();
@@ -144,10 +143,10 @@ function applyDetectionOverlayBranch(resumeCached: boolean): void {
 export function handleDetection(msg: DetectionMessage): void {
   const state = updateDetectionMapState(msg);
   if (!state) return;
-  updateGamePanelRect(msg);
+  const panelChanged = updateGamePanelRect(msg);
   const resumeCached = S.mapOpen && !state.wasOpen && beginBigMapSession(state.resumed) === 'resumed';
   broadcast('engine:map', { open: S.mapOpen });
-  applyDetectionOverlayBranch(resumeCached);
+  applyDetectionOverlayBranch(panelChanged, resumeCached);
   broadcastMinimapState();
 }
 

@@ -15,12 +15,12 @@ const runNative:Run=(file,input,signal)=>new Promise((resolve,reject)=>{
 export function thumbnailError(error:unknown):{reason:string;detail:string} {
   const detail=(error instanceof Error?error.message:String(error)).slice(0,MAX_DETAIL_CHARS);
   const reason=/CGS_REQUIRE_INIT|did_initialize/.test(detail)?'캡처 도구의 그래픽 초기화 실패 (CGS_REQUIRE_INIT)':
-    /screen_recording_permission_required/.test(detail)?'화면 기록 권한이 필요합니다. 앱 권한을 허용한 뒤 재시작하세요':
+    /screen_recording_permission_required/.test(detail)?'화면 기록 권한이 필요합니다. 앱 권한을 허용한 뒤 재시작해야 합니다':
     /window_not_shareable/.test(detail)?'macOS 공유 가능 창 목록에도 이 창 ID가 없습니다':
     /blank_frame/.test(detail)?'단색 프레임 · 게임이 활성일 때 다시 갱신합니다':
-    /window_pid_changed/.test(detail)?'창 소유 프로세스가 바뀌었습니다. 창을 다시 선택하세요':
+    /window_pid_changed/.test(detail)?'창 소유 프로세스가 바뀌었습니다. 창을 다시 선택해야 합니다':
     /windowserver_context_unavailable/.test(detail)?'macOS 그래픽 연결을 초기화하지 못했습니다':
-    /Command failed|killed|SIGABRT|SIGKILL|ENOENT/.test(detail)?'macOS 캡처 도구 실행 실패 · 아래 오류 상세를 확인하세요':detail.slice(0,180);
+    /Command failed|killed|SIGABRT|SIGKILL|ENOENT/.test(detail)?'macOS 캡처 도구 실행 실패 · 아래 오류 상세를 확인해야 합니다':detail.slice(0,180);
   return {reason,detail};
 }
 function isThumbnailResponseRow(value: unknown): value is ThumbnailResponseRow {

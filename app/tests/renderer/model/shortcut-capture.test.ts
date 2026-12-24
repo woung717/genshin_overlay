@@ -26,6 +26,6 @@ describe('acceleratorFromKeyInput', () => {
     if (!missing.ok) expect(missing.reason).toContain('함께 눌러');
     const unsupported = acceleratorFromKeyInput(input('Escape', { ctrlKey: true }), 'win32');
     expect(unsupported.ok).toBe(false);
-    if (!unsupported.ok) expect(unsupported.reason).toContain('사용할 수 없어요');
+    if (!unsupported.ok) expect(unsupported.reason).toContain('사용할 수 없습니다');
   });
 });

@@ -71,7 +71,7 @@ export default function MarkerDisplaySwitch(): React.ReactElement {
     <div className="display-mode-bar">
       <div className="row">
         <span className="field-label">게임화면 마커 표시</span>
-        <HelpTip text="미니맵 위에 마커를 보거나, 게임 옆에 HoYoLAB 지도 창을 띄워요." />
+        <HelpTip text="미니맵 위에 마커를 표시하거나, 게임 옆에 HoYoLAB 지도 창을 띄웁니다." />
       </div>
       <div className="mode-switch" role="radiogroup" aria-label="마커 표시 방식">
         {option('minimap', '미니맵 마커')}

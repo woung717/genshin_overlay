@@ -3,8 +3,8 @@ import { isRecord } from '../../data/number-guards';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { dialog } from 'electron';
-import { parseCaptureOverlayPayload, CAPTURE_OVERLAY_SETTING } from '../../support/debug-settings';
-import { backupDatabaseTo, log } from '../../data/db';
+import { parseCaptureOverlayPayload, CAPTURE_OVERLAY_SETTING, parseSaveLogsPayload, SAVE_LOGS_SETTING } from '../../support/debug-settings';
+import { backupDatabaseTo, diagnosticLoggingEnabled, log, setDiagnosticLoggingEnabled } from '../../data/db';
 import { hoyolabMapStatePayload } from '../hoyolab/window/hoyolab-map-state';
 import { applyOverlayContentProtection, captureOverlayEnabled } from '../overlay/overlay-settings';
 import { calibrationStatePayload } from '../runtime/calibration/calibration-state';
@@ -31,6 +31,16 @@ function handleDebugCaptureOverlay(payload: unknown): unknown {
   S.persist.setSetting(CAPTURE_OVERLAY_SETTING, requested);
   applyOverlayContentProtection();
   log(S.db, requested ? 'warn' : 'info', 'overlay', `디버그: 오버레이 캡처 ${requested ? '허용' : '제외'}`);
+  return { ok: true, enabled: requested };
+}
+
+function handleDebugSaveLogs(payload: unknown): unknown {
+  const requested = parseSaveLogsPayload(payload);
+  if (requested === null) return { ok: true, enabled: diagnosticLoggingEnabled() };
+  if (requested) setDiagnosticLoggingEnabled(true);
+  S.persist.setSetting(SAVE_LOGS_SETTING, requested);
+  log(S.db, 'info', 'logs', `진단 로그 저장 ${requested ? '켜짐' : '꺼짐'} (오류 로그는 항상 저장)`);
+  if (!requested) setDiagnosticLoggingEnabled(false);
   return { ok: true, enabled: requested };
 }
 
@@ -83,7 +93,7 @@ function handleProfileDelete(payload: unknown): unknown {
 async function handleProfileBackup(): Promise<unknown> {
   const result = await dialog.showSaveDialog({ title: '전체 DB 백업', defaultPath: 'genshin-overlay-backup.sqlite3' });
   if (result.canceled || !result.filePath) return { ok: false, reason: '취소됨' };
-  if (fs.existsSync(result.filePath)) return { ok: false, reason: '새 파일 이름을 선택해 주세요 (기존 백업 보존)' };
+  if (fs.existsSync(result.filePath)) return { ok: false, reason: '새 파일 이름을 선택해야 합니다 (기존 백업 보존)' };
   backupDatabaseTo(S.db, result.filePath);
   return { ok: true };
 }
@@ -134,6 +144,7 @@ async function handleProfileImportFile(): Promise<unknown> {
 export function buildStateProfileHandlers(): Record<string, (payload: unknown, sender?: Electron.WebContents) => Promise<unknown> | unknown> {
   return {
     'debug:capture_overlay': handleDebugCaptureOverlay,
+    'debug:save_logs': handleDebugSaveLogs,
     'state:get': buildStateSnapshot,
     'profiles:create': handleProfileCreate,
     'profiles:switch': handleProfileSwitch,

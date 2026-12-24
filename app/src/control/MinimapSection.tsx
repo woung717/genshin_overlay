@@ -27,7 +27,7 @@ export default function MinimapSection({ highlighted = false }: { highlighted?: 
     <section className={`card${highlighted ? ' is-highlighted' : ''}`}>
       <div className="card-head">
         <div className="card-heading">
-          <h2 className="card-title">미니맵 마커<HelpTip text="큰 지도를 열지 않아도 미니맵 위에 마커를 보여줘요." /></h2>
+          <h2 className="card-title">미니맵 마커<HelpTip text="큰 지도를 열지 않아도 미니맵 위에 마커를 표시합니다." /></h2>
         </div>
       </div>
 
@@ -62,7 +62,7 @@ export default function MinimapSection({ highlighted = false }: { highlighted?: 
             value={fps}
             onChange={(e) => changeFps(Number(e.target.value))}
           />
-          <span className="micro">높을수록 이동을 촘촘하게 따라가며, CPU를 더 사용해요.</span>
+          <span className="micro">높을수록 이동을 촘촘하게 따라가며, CPU를 더 사용합니다.</span>
         </div>
         <div className="slider-block">
           <div className="slider-head">
@@ -89,7 +89,7 @@ export default function MinimapSection({ highlighted = false }: { highlighted?: 
           </div>
         </div>
         <div className="option-row">
-          <span className="micro">마커가 가운데에 몰리면 줄이고, 바깥으로 퍼지면 늘리세요.</span>
+          <span className="micro">마커가 가운데에 몰리면 줄이고, 바깥으로 퍼지면 늘립니다.</span>
           <button type="button" disabled={!mapOpen} onClick={() => void anchorNow()} className="btn btn-secondary btn-sm">
             큰 지도 중심을 기준으로
           </button>

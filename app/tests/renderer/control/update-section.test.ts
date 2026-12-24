@@ -64,15 +64,15 @@ describe('update section state', () => {
 
     ui = updateReducer(ui, { type: 'downloadBegin' });
     expect(ui.failed).toBe(false);
-    expect(ui.message).toBe('다운로드를 시작했어요…');
+    expect(ui.message).toBe('다운로드를 시작했습니다…');
 
     ui = updateReducer(ui, { type: 'status', status: status({ phase: 'downloading', receivedBytes: 5, totalBytes: 10 }) });
     expect(ui.dl?.phase).toBe('downloading');
-    expect(ui.message).toBe('다운로드를 시작했어요…');
+    expect(ui.message).toBe('다운로드를 시작했습니다…');
 
     ui = updateReducer(ui, { type: 'status', status: status({ phase: 'downloaded', path: '/tmp/app.zip' }) });
     expect(ui.failed).toBe(false);
-    expect(ui.message).toContain('다운로드와 검증을 마쳤어요');
+    expect(ui.message).toContain('다운로드와 검증을 마쳤습니다');
 
     ui = updateReducer(ui, { type: 'status', status: status({ phase: 'error', error: '검증 실패' }) });
     expect(ui.failed).toBe(true);
@@ -80,7 +80,7 @@ describe('update section state', () => {
 
     ui = updateReducer(ui, { type: 'cancel' });
     expect(ui.dl).toBeNull();
-    expect(ui.message).toBe('다운로드를 취소했어요.');
+    expect(ui.message).toBe('다운로드를 취소했습니다.');
   });
 
   it('renders the update section with initial controls', () => {

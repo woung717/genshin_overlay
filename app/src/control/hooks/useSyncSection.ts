@@ -44,7 +44,7 @@ async function refreshAfterSyncAction(dispatch: Dispatch<SyncAction>): Promise<v
 }
 
 async function runSyncChannel(dispatch: Dispatch<SyncAction>, channel: string, payload?: unknown): Promise<Record<string, unknown> | null> {
-  dispatch({ type: 'begin', at: Date.now(), message: 'HoYoLAB에 연결하는 중이에요… 잠시 기다려 주세요.' });
+  dispatch({ type: 'begin', at: Date.now(), message: 'HoYoLAB에 연결하는 중입니다… 잠시 기다려야 합니다.' });
   try {
     const result = await bridge.invoke<Record<string, unknown> | null>(channel, payload);
     const failure = responseEnvelopeFailure(result, '요청 실패');
@@ -66,7 +66,7 @@ async function runReloadMapWindow(dispatch: Dispatch<SyncAction>): Promise<void>
       dispatch({ type: 'fail', message: failure });
       return;
     }
-    dispatch({ type: 'success', message: 'HoYoLAB 지도창을 새로고침했어요.' });
+    dispatch({ type: 'success', message: 'HoYoLAB 지도창을 새로고침했습니다.' });
   } catch (error) {
     dispatch({ type: 'fail', message: '새로고침 실패: ' + String(error) });
   }
@@ -100,7 +100,7 @@ function startBusyTicker(dispatch: Dispatch<SyncAction>, busy: boolean, busyAt: 
 
 function expirePendingConfirmation(dispatch: Dispatch<SyncAction>): void {
   dispatch({ type: 'pending', pending: null });
-  dispatch({ type: 'setMessage', message: '확인 시간이 지나서 취소했어요. 다시 시도해 주세요.' });
+  dispatch({ type: 'setMessage', message: '확인 시간이 지나서 취소했습니다. 다시 시도해야 합니다.' });
 }
 
 function startPendingExpiry(dispatch: Dispatch<SyncAction>, pending: SyncPending | null): () => void {
@@ -113,7 +113,7 @@ async function runSyncRefresh(dispatch: Dispatch<SyncAction>): Promise<void> {
   const result = await runSyncChannel(dispatch, 'sync:refresh');
   if (result) {
     const count = typeof result.collected === 'number' ? ` (${result.collected}개)` : '';
-    dispatch({ type: 'success', message: `HoYoLAB 수집 기록을 불러왔어요${count}.` });
+    dispatch({ type: 'success', message: `HoYoLAB 수집 기록을 불러왔습니다${count}.` });
     await refreshAfterSyncAction(dispatch);
   }
 }
@@ -126,7 +126,7 @@ async function prepareSyncPending(dispatch: Dispatch<SyncAction>, direction: Syn
   const changed = Number(diff.changed ?? 0);
   if (!changed) { dispatch({ type: 'setMessage', message: 'HoYoLAB과 앱의 수집 기록이 이미 같습니다.' }); return; }
   dispatch({ type: 'pending', pending: { direction, diff } });
-  dispatch({ type: 'setMessage', message: '바꿀 내용을 확인해 주세요.' });
+  dispatch({ type: 'setMessage', message: '바꿀 내용을 확인해야 합니다.' });
   await refreshAfterSyncAction(dispatch);
 }
 
@@ -140,14 +140,14 @@ async function runSyncConfirmPending(dispatch: Dispatch<SyncAction>, pending: Sy
     : await runSyncChannel(dispatch, 'sync:push_all', { diff });
   if (!result) return;
   dispatch({ type: 'success', message: direction === 'pull'
-    ? `HoYoLAB 기록을 앱에 넣었어요: ${String(result.changed ?? 0)}개를 바꿨어요.`
-    : `HoYoLAB에 보내기 시작했어요: ${String(result.queued ?? 0)}개. 연결이 유지되면 자동으로 전송돼요.` });
+    ? `HoYoLAB 기록을 앱에 적용했습니다: ${String(result.changed ?? 0)}개를 변경했습니다.`
+    : `HoYoLAB에 전송을 시작했습니다: ${String(result.queued ?? 0)}개. 연결이 유지되면 자동으로 전송됩니다.` });
   await refreshAfterSyncAction(dispatch);
 }
 
 function cancelSyncPending(dispatch: Dispatch<SyncAction>): void {
   dispatch({ type: 'pending', pending: null });
-  dispatch({ type: 'setMessage', message: '취소했어요.' });
+  dispatch({ type: 'setMessage', message: '취소했습니다.' });
 }
 
 async function runSyncFocusNow(dispatch: Dispatch<SyncAction>): Promise<void> {
@@ -170,7 +170,7 @@ async function runSyncPullFilters(dispatch: Dispatch<SyncAction>): Promise<void>
   const result = await runSyncChannel(dispatch, 'sync:filters_pull');
   if (!result) return;
   const mapLabel = typeof result.mapId === 'number' ? `이 지도에서 ` : '';
-  dispatch({ type: 'success', message: `${mapLabel}보이던 마커 종류를 앱에도 그대로 적용했어요: 모두 ${String(result.total)}개 (켜짐 ${String(result.on)} · 꺼짐 ${String(result.off)}). 다른 지역도 똑같이 하려면 그 지역을 지도에서 열고 다시 눌러 주세요.` });
+  dispatch({ type: 'success', message: `${mapLabel}보이던 마커 종류를 앱에도 그대로 적용했습니다: 모두 ${String(result.total)}개 (켜짐 ${String(result.on)} · 꺼짐 ${String(result.off)}). 다른 지역에도 동일하게 적용하려면 그 지역을 지도에서 열고 다시 눌러야 합니다.` });
   await refreshAfterSyncAction(dispatch);
 }
 
@@ -178,7 +178,7 @@ async function runSyncPushFilters(dispatch: Dispatch<SyncAction>): Promise<void>
   const result = await runSyncChannel(dispatch, 'sync:filters_push');
   if (!result) return;
   const mapLabel = typeof result.mapId === 'number' ? '이 지도에서는 ' : '';
-  dispatch({ type: 'success', message: `${mapLabel}앱에서 켜 둔 마커 종류를 HoYoLAB 지도에도 적용했어요: ${String(result.changed ?? 0)}개를 바꿨어요.` });
+  dispatch({ type: 'success', message: `${mapLabel}앱에서 켜 둔 마커 종류를 HoYoLAB 지도에도 적용했습니다: ${String(result.changed ?? 0)}개를 변경했습니다.` });
   await refreshAfterSyncAction(dispatch);
 }
 

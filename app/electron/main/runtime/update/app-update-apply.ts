@@ -36,10 +36,10 @@ function prepareWindowsUpdateScript(updatesDir: string, zipPath: string): Return
 
 function prepareMacUpdateScript(updatesDir: string, zipPath: string): { ok: false; error: string } | { ok: true; child: ReturnType<typeof spawn> } {
   if (!zipPath.toLowerCase().endsWith('.zip')) {
-    return { ok: false, error: '자동 적용은 zip 자산만 지원합니다. 다운로드 폴더의 파일을 이용해 직접 교체해 주세요.' };
+    return { ok: false, error: '자동 적용은 zip 자산만 지원합니다. 다운로드 폴더의 파일을 이용해 직접 교체해야 합니다.' };
   }
   if (process.execPath.includes('/AppTranslocation/')) {
-    return { ok: false, error: 'macOS가 앱을 임시 위치에서 실행 중이라 자동 적용할 수 없습니다. 다운로드 폴더의 파일을 이용해 직접 교체해 주세요.' };
+    return { ok: false, error: 'macOS가 앱을 임시 위치에서 실행 중이라 자동 적용할 수 없습니다. 다운로드 폴더의 파일을 이용해 직접 교체해야 합니다.' };
   }
   const bundle = macAppBundlePath(process.execPath);
   if (!bundle) return { ok: false, error: '실행 파일 위치에서 앱 번들을 찾지 못했습니다.' };
@@ -132,7 +132,7 @@ function scheduleAppExitForUpdate(): void {
 
 export async function applyDownloadedUpdate(): Promise<UpdateApplyResult> {
   const dl = S.downloadedUpdate;
-  if (!dl) return { ok: false, error: '먼저 업데이트를 다운로드해 주세요.' };
+  if (!dl) return { ok: false, error: '먼저 업데이트를 다운로드해야 합니다.' };
   const updatesDir = path.join(S.userDataDir, 'updates');
   const prepared = prepareUpdateChild(updatesDir, dl.path);
   if (!prepared.ok) return { ok: false, error: prepared.error };
