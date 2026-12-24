@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Genshin Overlay 사용 안내</title>
+  <meta name="description" content="Genshin Overlay 사용 안내. 게임 화면 속 미니맵과 큰 지도에 HoYoLAB 마커를 표시하고, 필터·프로필·동기화를 설정하는 방법을 화면과 함께 설명합니다.">
+  <meta name="theme-color" content="#f4f6f3">
+  <meta property="og:title" content="Genshin Overlay 사용 안내">
+  <meta property="og:description" content="게임을 벗어나지 않고 큰 지도와 미니맵 위에서 HoYoLAB 마커를 확인하는 방법.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/bigmap.webp">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230e7a5f'/%3E%3Cpath d='M16 25s7.2-5.4 7.2-11.4a7.2 7.2 0 1 0-14.4 0C8.8 19.6 16 25 16 25Z' fill='none' stroke='%23fff' stroke-width='2' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='13.4' r='2.5' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">본문으로 건너뛰기</a>
+  <div class="shell">
+    <aside class="sidebar" aria-label="페이지 안내">
+      <a class="brand" href="#top" aria-label="Genshin Overlay 사용 안내 맨 위로">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-5.3 7-11a7 7 0 1 0-14 0c0 5.7 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+        </span>
+        <span class="brand-copy">
+          <span class="brand-name">Genshin Overlay</span>
+          <span class="brand-version">사용 안내 · v0.1.41</span>
+        </span>
+      </a>
+
+      <nav class="page-nav" aria-label="페이지 목차">
+        <a class="page-nav-item is-active" href="#top" data-nav="top">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 12 4l8 7"/><path d="M6 10v9h12v-9"/></svg>
+          개요
+        </a>
+        <a class="page-nav-item" href="#screen" data-nav="screen">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5 9 4l6 2 5-2.5v13L15 19l-6-2-5 2.5v-13Z"/><path d="M9 4v13M15 6v13"/></svg>
+          실제 플레이 화면
+        </a>
+        <a class="page-nav-item" href="#menus" data-nav="menus">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 4 8 4-8 4-8-4 8-4Z"/><path d="m4 12 8 4 8-4"/><path d="m4 16 8 4 8-4"/></svg>
+          설정 메뉴
+        </a>
+        <a class="page-nav-item" href="#keys" data-nav="keys">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg>
+          조작 키
+        </a>
+        <a class="page-nav-item" href="#faq" data-nav="faq">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6.5a4 4 0 0 0-5.6 5.6L4 17v3h3l4.9-4.9a4 4 0 0 0 5.6-5.6l-2.4 2.4-2.5-.5-.5-2.5 2.4-2.4Z"/></svg>
+          자주 막히는 곳
+        </a>
+      </nav>
+
+      <div class="sidebar-foot">
+        <a class="repo-link" href="https://github.com/woung717/genshin_overlay" target="_blank" rel="noopener">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a4 4 0 0 0 5.7.1l2.8-2.8a4 4 0 0 0-5.7-5.7L11.5 6"/><path d="M14 11a4 4 0 0 0-5.7-.1l-2.8 2.8a4 4 0 0 0 5.7 5.7L12.5 18"/></svg>
+          GitHub 저장소
+        </a>
+        <a class="repo-link" href="https://github.com/woung717/genshin_overlay/blob/main/app/README.md" target="_blank" rel="noopener">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M15 4v4h4M8 12h8M8 16h6"/></svg>
+          개발 README
+        </a>
+        <p class="sidebar-note">macOS · Windows<br>한국어 UI</p>
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <div class="content" id="top">
+        <header class="hero">
+          <div class="hero-copy">
+            <h1>게임을 벗어나지 않고, <br>지도 위에서 바로 찾습니다.</h1>
+            <p class="lead">
+              Genshin Overlay는 원신 화면 위에 HoYoLAB 인터랙티브 지도의 마커를 실시간으로 겹쳐 보여 줍니다.
+              수집 표시와 즐겨찾기는 프로필별로 로컬에 저장되고, 필요할 때 HoYoLAB 계정과 동기화할 수 있습니다.
+            </p>
+            <div class="hero-actions">
+              <a class="btn btn-primary" href="#quickstart">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>
+                빠른 시작
+              </a>
+              <a class="btn btn-secondary" href="#screen">실제 화면 보기</a>
+              <a class="btn btn-ghost" href="https://github.com/woung717/genshin_overlay" target="_blank" rel="noopener">
+                GitHub
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+              </a>
+            </div>
+            <ul class="badge-list" aria-label="주요 특징">
+              <li class="pill pill-ok">마커 아이콘 오프라인 사용</li>
+              <li class="pill pill-muted">프로필별 로컬 저장</li>
+              <li class="pill pill-muted">HoYoLAB 양방향 동기화</li>
+            </ul>
+          </div>
+          <figure class="hero-shot">
+            <button type="button" class="shot-button" data-zoom="assets/bigmap.webp" data-caption="실제 플레이 화면: 큰 지도 위 HoYoLAB 마커와 오른쪽 오버레이 필터 패널">
+              <img src="assets/bigmap.webp" width="1800" height="1125" alt="원신 큰 지도 화면 위에 HoYoLAB 마커와 오른쪽 오버레이 필터 패널이 표시된 화면" fetchpriority="high">
+            </button>
+            <figcaption>
+              <span class="pill pill-dark">실제 플레이 화면</span>
+              큰 지도 위 HoYoLAB 마커와 오른쪽 오버레이 필터 패널
+            </figcaption>
+          </figure>
+        </header>
+
+        <section class="quickstart card" id="quickstart" aria-labelledby="quickstart-title">
+          <div class="section-head">
+            <h2 id="quickstart-title">빠른 시작</h2>
+            <p>원신을 창 모드 또는 테두리 없는 창 모드로 실행한 뒤, 아래 순서대로 진행합니다.</p>
+          </div>
+          <ol class="steps">
+            <li>
+              <span class="step-num" aria-hidden="true">1</span>
+              <div>
+                <h3>설정 창에서 게임 창 고르기</h3>
+                <p><strong>시작하기 → 창 목록 새로 고침</strong>을 누르고, 미리보기가 표시된 <strong>원신</strong> 창을 선택합니다.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-num" aria-hidden="true">2</span>
+              <div>
+                <h3>캡처 시작하기</h3>
+                <p><strong>캡처 시작</strong>을 누른 뒤 게임으로 돌아갑니다. 설정 창에 머물러 있으면 <em>게임으로 돌아가세요</em>가 표시되는 것이 정상입니다.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-num" aria-hidden="true">3</span>
+              <div>
+                <h3>게임에서 큰 지도 열기</h3>
+                <p>지도 위치와 층이 확인되면 오른쪽 반투명 패널과 마커가 나타납니다. 위치나 층을 확실히 알 수 없으면 마커는 숨겨집니다.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-num" aria-hidden="true">4</span>
+              <div>
+                <h3>미니맵 마커 연결하기</h3>
+                <p>미니맵 마커를 쓰려면 지역·층마다 큰 지도를 <strong>한 번 열었다가 닫아</strong> 주세요. 그다음 설정의 <strong>미니맵·지도 창</strong>에서 표시 방식을 고릅니다.</p>
+              </div>
+            </li>
+          </ol>
+          <p class="callout">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></svg>
+            <span>macOS는 첫 캡처 때 <strong>화면 및 시스템 오디오 녹화</strong> 권한이 필요합니다. 권한을 허용한 뒤 앱을 다시 시작하세요. 앱을 새로 켜면 캡처는 항상 <strong>중지</strong> 상태로 시작합니다.</span>
+          </p>
+        </section>
+
+        <section class="section" id="screen" aria-labelledby="screen-title">
+          <div class="section-head">
+            <h2 id="screen-title">실제 플레이 화면</h2>
+            <p>화면 기록에서 확인한 미니맵·큰 지도 장면과 오버레이의 필터 패널·설명 풍선을 정리했습니다.</p>
+          </div>
+
+          <article class="showcase">
+            <figure class="showcase-shot has-loupe">
+              <button type="button" class="shot-button" data-zoom="assets/world.webp" data-caption="실제 화면 기록: 게임 화면 왼쪽 위 미니맵에 호요랩 마커가 표시된 월드 화면">
+                <img src="assets/world.webp" width="1800" height="1125" alt="원신 월드 화면 왼쪽 위 미니맵에 HoYoLAB 마커 두 개가 함께 표시된 실제 플레이 화면" loading="lazy">
+              </button>
+              <div class="loupe">
+                <button type="button" class="shot-button" data-zoom="assets/world_minimap.webp" data-caption="미니맵 확대: 원형 HoYoLAB 마커 두 개가 표시되어 있다">
+                  <img src="assets/world_minimap.webp" width="760" height="673" alt="미니맵 확대 화면. 원형 테두리의 HoYoLAB 마커 두 개가 표시되어 있다" loading="lazy">
+                </button>
+                <span>미니맵 확대 · HoYoLAB 마커</span>
+              </div>
+              <figcaption>실제 화면 기록 · 월드 탐험 중 미니맵</figcaption>
+            </figure>
+            <div class="showcase-copy">
+              <h3>게임 화면 속 미니맵</h3>
+              <p>큰 지도를 열지 않아도 월드 화면 왼쪽 위 미니맵에 HoYoLAB 마커가 함께 표시됩니다.</p>
+              <ul class="bullets">
+                <li><strong>Alt + 클릭</strong>으로 미니맵 마커를 수집 표시합니다. 왼쪽 클릭은 수집, 오른쪽 클릭은 즐겨찾기이며 <strong>Cmd/Windows 키 + 클릭</strong>도 됩니다.</li>
+                <li>지역·층마다 큰 지도를 한 번 열었다가 닫아 두면 미니맵 마커가 표시됩니다. 게임 창을 최소화했다 돌아와도 이어집니다.</li>
+                <li>텔레포트하거나 미니맵 확대 단계를 바꾸면 마커가 숨겨집니다. 이때는 큰 지도를 다시 열어 주세요.</li>
+                <li>미니맵 추적 속도(기본 20 FPS)와 <strong>미니맵 크기 맞춤</strong>은 <a href="#menu-map">미니맵·지도 창</a>에서 조절합니다.</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="showcase showcase-reverse">
+            <div class="showcase-copy">
+              <h3>지도 화면 전체화면</h3>
+              <p>원신에서 큰 지도를 열면 인식된 지도와 층 위에 HoYoLAB 마커가 표시되고, 오른쪽에는 표시할 마커를 고르는 오버레이 패널이 나타납니다. 위치나 층이 확실할 때만 마커를 보여 줍니다.</p>
+              <figure class="inset-shot inset-square">
+                <button type="button" class="shot-button" data-zoom="assets/bigmap_closeup.webp" data-caption="큰 지도 확대: 게임 마커와 나란히 표시된 금색 원형 HoYoLAB 마커">
+                  <img src="assets/bigmap_closeup.webp" width="760" height="681" alt="큰 지도 확대 화면. 게임 웨이포인트와 플레이어 화살표 사이에 금색 원형 HoYoLAB 마커가 표시되어 있다" loading="lazy">
+                </button>
+                <figcaption>확대 · 금색 원형 HoYoLAB 마커</figcaption>
+              </figure>
+              <ul class="bullets">
+                <li>기본 조합키 <strong>Shift</strong>를 누른 채 왼쪽 클릭하면 수집 표시, 오른쪽 클릭하면 즐겨찾기를 전환합니다. 일반 클릭은 게임으로 그대로 전달됩니다.</li>
+                <li>지도를 움직이거나 확대하는 동안에는 마커가 숨겨지고, 화면이 멈추면 다시 나타납니다.</li>
+                <li>게임 UI나 오른쪽 오버레이 패널과 겹치는 곳에는 마커를 표시하지 않습니다.</li>
+                <li>지도를 확대하면 마커도 함께 커집니다.</li>
+              </ul>
+            </div>
+            <figure class="showcase-shot">
+              <button type="button" class="shot-button" data-zoom="assets/bigmap.webp" data-caption="실제 화면 기록과 오버레이 UI: 큰 지도 화면, HoYoLAB 마커, 오른쪽 오버레이 필터 패널">
+                <img src="assets/bigmap.webp" width="1800" height="1125" alt="원신 큰 지도 전체 화면 위에 HoYoLAB 마커가 표시되고 오른쪽에 오버레이 필터 패널이 열린 화면" loading="lazy">
+              </button>
+              <figcaption>실제 화면 기록 · 큰 지도 화면과 오버레이 필터 패널</figcaption>
+            </figure>
+          </article>
+
+          <div class="duo-grid">
+            <article class="visual-card">
+              <div class="stage stage-tall">
+                <button type="button" class="shot-button shot-plain" data-zoom="assets/hoyolab_window.webp" data-caption="HoYoLAB 지도 창: 게임 옆에 띄우는 인터랙티브 지도">
+                  <img src="assets/hoyolab_window.webp" width="864" height="1200" alt="HoYoLAB 인터랙티브 지도가 표시된 세로형 지도 창. 지도 마커와 지역 이름이 보인다" loading="lazy">
+                </button>
+              </div>
+              <div class="visual-copy">
+                <h3>HoYoLAB 지도 창</h3>
+                <p>미니맵 마커 대신 게임 화면 왼쪽에 HoYoLAB 인터랙티브 지도를 세로 창으로 붙여 띄울 수 있습니다.</p>
+                <ul class="bullets">
+                  <li>게임에서 이동하는 위치를 따라가며 캐릭터를 창 중앙에 둡니다.</li>
+                  <li>큰 지도를 열면 자동으로 숨고, 닫으면 다시 나타납니다. 캡처를 중지하면 함께 숨겨집니다.</li>
+                  <li>불투명도 30~100%(기본 80%)와 창 크기를 조절할 수 있고, 마커 우클릭은 즐겨찾기를 전환합니다.</li>
+                </ul>
+              </div>
+            </article>
+
+            <article class="visual-card">
+              <div class="stage stage-tall stage-panel">
+                <button type="button" class="shot-button shot-plain" data-zoom="assets/filter_panel.webp" data-caption="오버레이 필터 패널: 지역 → 종류 → 세부 종류 접이식 목록">
+                  <img src="assets/filter_panel.webp" width="680" height="1440" alt="오버레이 오른쪽에 표시되는 어두운 필터 패널. 마커·설정 탭, 전체 켜기/끄기, 몬드성 지역별 마커 종류 체크 목록이 보인다" loading="lazy">
+                </button>
+              </div>
+              <div class="visual-copy">
+                <h3>오버레이 필터 패널</h3>
+                <p>게임 위 오른쪽에 붙는 패널에서 표시할 마커를 <strong>지역 → 종류 → 세부 종류</strong> 순서로 켜고 끕니다.</p>
+                <ul class="bullets">
+                  <li><strong>마커 / 설정</strong> 탭, <strong>전체 켜기·전체 끄기</strong>, <strong>수집 완료 지점 숨기기</strong>를 제공합니다.</li>
+                  <li>지역과 종류 단위로 전체 선택·부분 선택이 가능하고, 같은 종류도 지역마다 따로 표시할 수 있습니다.</li>
+                  <li>체크 상태는 프로필에 저장되며 HoYoLAB 지도 표시 선택과 함께 바뀝니다. 조합키를 누른 채 휠로 목록을 스크롤합니다.</li>
+                </ul>
+              </div>
+            </article>
+          </div>
+
+          <article class="visual-card visual-wide">
+            <div class="stage stage-tip">
+              <button type="button" class="shot-button shot-plain" data-zoom="assets/tooltip.webp" data-caption="호버 설명 풍선: 마커에 마우스를 올리면 제목·이미지·설명이 표시된다">
+                <img src="assets/tooltip.webp" width="642" height="599" alt="마커 위에 뜬 어두운 설명 풍선. 월드 임무 제목과 게임 이미지, 임무 설명, HoYoLAB 출처가 표시되어 있다" loading="lazy">
+              </button>
+            </div>
+            <div class="visual-copy">
+              <h3>호버 시 설명 풍선</h3>
+              <p>큰 지도에서 마커에 마우스를 올리면 HoYoLAB의 제목·이미지·설명이 담긴 설명 풍선이 나타납니다.</p>
+              <ul class="bullets">
+                <li>이미지를 클릭하면 크게 볼 수 있습니다.</li>
+                <li>상세 정보와 이미지는 인터넷 연결이 필요하며, 미니맵 마커에는 표시하지 않습니다.</li>
+              </ul>
+            </div>
+          </article>
+        </section>
+
+        <section class="section" id="menus" aria-labelledby="menus-title">
+          <div class="section-head">
+            <h2 id="menus-title">설정 메뉴</h2>
+            <p>설정 창 왼쪽의 메뉴를 따라가며 각 화면에서 할 수 있는 일을 정리했습니다. 이미지를 누르면 크게 볼 수 있습니다.</p>
+          </div>
+
+          <article class="menu-row" id="menu-start">
+            <figure class="menu-shot">
+              <button type="button" class="shot-button" data-zoom="assets/menu_start.webp" data-caption="설정 창 · 시작하기">
+                <img src="assets/menu_start.webp" width="1440" height="1296" alt="설정 창 시작하기 화면. 캡처 상태, 캡처 시작/중지, 원신 게임창 선택, 게임화면 마커 표시 방식, 앱 업데이트 카드가 보인다" loading="lazy">
+              </button>
+            </figure>
+            <div class="menu-copy">
+              <h3>시작하기</h3>
+              <p class="menu-summary">게임 창을 고르고 캡처를 시작하며, 게임 화면에 표시할 마커 방식을 정하는 첫 화면입니다.</p>
+              <ul class="bullets">
+                <li><strong>캡처 상태</strong> · 선택한 창과 현재 캡처·인식 상태를 알려 줍니다.</li>
+                <li><strong>캡처 시작 / 중지</strong> · 시작 전에는 게임 창 선택이 필요합니다. 시작한 뒤 게임으로 돌아가야 마커가 표시됩니다.</li>
+                <li><strong>원신 게임창 선택</strong> · <em>창 목록 새로 고침</em>으로 목록을 불러오고, 5초마다 갱신되는 미리보기를 보며 창을 고릅니다.</li>
+                <li><strong>게임화면 마커 표시</strong> · 미니맵 마커와 HoYoLAB 지도 창 중 한 가지 방식을 고릅니다.</li>
+                <li><strong>오버레이 표시 테스트</strong> · 5초 동안 테스트 문구로 오버레이 표시를 확인합니다.</li>
+                <li><strong>앱 업데이트</strong> · 최신 버전 확인, 다운로드, 적용 후 재시작을 지원합니다.</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="menu-row" id="menu-map">
+            <figure class="menu-shot">
+              <button type="button" class="shot-button" data-zoom="assets/menu_map.webp" data-caption="설정 창 · 미니맵·지도 창">
+                <img src="assets/menu_map.webp" width="1440" height="1884" alt="설정 창 미니맵·지도 창 화면. 미니맵 마커 캐싱, 추적 속도, 크기 맞춤, HoYoLAB 지도 창 추적·불투명도·크기 설정이 보인다" loading="lazy">
+              </button>
+            </figure>
+            <div class="menu-copy">
+              <h3>미니맵·지도 창</h3>
+              <p class="menu-summary">월드에서 쓰는 두 가지 보기 — 미니맵 마커와 HoYoLAB 지도 창 — 를 조절합니다.</p>
+              <ul class="bullets">
+                <li><strong>미니맵 마커 캐싱</strong> · 미니맵 마커 캐싱을 켜고 끄거나 캐시를 초기화합니다.</li>
+                <li><strong>미니맵 추적 속도</strong> · 기본 20 FPS. 높일수록 마커가 이동을 더 촘촘하게 따라갑니다.</li>
+                <li><strong>미니맵 크기 맞춤</strong> · 마커가 가운데에 몰리거나 바깥으로 퍼지면 슬라이더나 숫자 입력으로 위치를 맞춥니다. <em>큰 지도 중심을 기준으로</em> 버튼으로 기준을 다시 잡습니다.</li>
+                <li><strong>HoYoLAB 지도 창</strong> · 플레이어 위치 추적, 불투명도 30~100%(기본 80%), 창 크기 조절, <em>지도창 열기</em>와 <em>내 위치로 지도 옮기기</em>를 제공합니다.</li>
+                <li><strong>지도 창 관리</strong> · 로그인 확인, 지도 새로고침, 창 위치·크기 기본값 복원.</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="menu-row" id="menu-sync">
+            <figure class="menu-shot">
+              <button type="button" class="shot-button" data-zoom="assets/menu_sync.webp" data-caption="설정 창 · HoYoLAB 연동">
+                <img src="assets/menu_sync.webp" width="1440" height="1450" alt="설정 창 HoYoLAB 연동 화면. 연결 상태, 마커 표시(핀/언핀) 동기화, 마커 표시 선택 동기화 카드가 보인다" loading="lazy">
+              </button>
+            </figure>
+            <div class="menu-copy">
+              <h3>HoYoLAB 연동</h3>
+              <p class="menu-summary">앱 안의 HoYoLAB 관리 창에서 로그인하고, 핀/언핀 기록과 마커 표시 선택을 계정과 맞춥니다.</p>
+              <ul class="bullets">
+                <li><strong>연결 상태</strong> · 현재 연결된 계정과 보낼 변경 개수를 보여 줍니다. <em>HoYoLAB 지도창 열기</em>로 관리 창을 열어 직접 로그인한 뒤 계정을 연결합니다.</li>
+                <li><strong>마커 표시(핀/언핀) 동기화</strong> · HoYoLAB에서 가져오기 또는 HoYoLAB에 적용하기. 덮어쓰기 전에 변경 수와 계정을 확인하고 현재 프로필을 자동 백업합니다.</li>
+                <li><strong>마커 표시 선택 동기화</strong> · 필터 체크 상태를 바꿀 때마다 자동으로 함께 반영하며, 어긋나면 수동 가져오기·적용하기로 다시 맞춥니다.</li>
+                <li>로그인은 앱 안의 HoYoLAB 관리 창에서 하며, 별도 브라우저 확장 설치는 필요 없습니다.</li>
+                <li><strong>진단 로그</strong>에서 최근 앱 로그를 펼쳐 보고 복사할 수 있습니다.</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="menu-row" id="menu-markers">
+            <figure class="menu-shot">
+              <button type="button" class="shot-button" data-zoom="assets/menu_markers.webp" data-caption="설정 창 · 마커 표시(마커 종류 필터)">
+                <img src="assets/menu_markers.webp" width="1440" height="1296" alt="설정 창 마커 종류 필터 화면. 검색창과 몬드성 지역의 종류별 체크 목록, 켜진 개수 표시가 보인다" loading="lazy">
+              </button>
+            </figure>
+            <div class="menu-copy">
+              <h3>마커 표시</h3>
+              <p class="menu-summary">표시할 마커 종류를 지역별 트리에서 고르는 화면입니다. 화면 제목은 <strong>마커 종류 필터</strong>입니다.</p>
+              <ul class="bullets">
+                <li><strong>검색</strong> · <em>신상</em>, <em>워프</em>, <em>보물상자</em>처럼 이름으로 지역과 종류를 빠르게 찾습니다.</li>
+                <li><strong>지역 → 종류 → 세부 종류</strong> 접이식 목록 — 지역·종류 단위 전체 선택과 부분 선택(중간 상태 체크)을 지원하고, 오른쪽에 켜진 개수/전체 개수를 표시합니다.</li>
+                <li>같은 종류라도 지역마다 따로 켜고 끌 수 있으며, 체크와 펼침 상태는 프로필별로 저장됩니다.</li>
+                <li>오버레이 필터 패널과 HoYoLAB 지도 표시 선택도 함께 바뀝니다.</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="menu-row" id="menu-controls">
+            <figure class="menu-shot">
+              <button type="button" class="shot-button" data-zoom="assets/menu_controls.webp" data-caption="설정 창 · 키 설정">
+                <img src="assets/menu_controls.webp" width="1440" height="756" alt="설정 창 키 설정 화면. 지도화면 조합키 선택, 오버레이 켜기·끄기와 앱 종료 단축키, 클릭 모드 스위치가 보인다" loading="lazy">
+              </button>
+            </figure>
+            <div class="menu-copy">
+              <h3>키 설정</h3>
+              <p class="menu-summary">게임과 충돌하지 않도록, 오버레이를 조작할 때만 쓰는 조합키와 전역 단축키를 정합니다.</p>
+              <ul class="bullets">
+                <li><strong>지도화면 조합키</strong> · 기본 <strong>Shift</strong>. Ctrl·Alt·Cmd(Win) 중 원하는 조합을 체크합니다. 이 키를 누른 채 마커·패널을 클릭하거나 스크롤합니다.</li>
+                <li><strong>오버레이 켜기·끄기</strong> · 기본 <strong>Cmd/Ctrl + Alt + O</strong>. 입력란을 클릭한 뒤 새 단축키를 눌러 바꿉니다.</li>
+                <li><strong>앱 종료</strong> · 기본 <strong>Cmd/Ctrl + Alt + Shift + O</strong>.</li>
+                <li><strong>클릭 모드</strong> · Windows에서 게임이 관리자 권한으로 실행돼 조합키가 잘 듣지 않을 때 켜는 대안입니다. 마커·패널 위 클릭만 오버레이가 처리하고, 드래그나 바깥 클릭은 게임으로 전달됩니다.</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="menu-row" id="menu-profiles">
+            <figure class="menu-shot">
+              <button type="button" class="shot-button" data-zoom="assets/menu_profiles.webp" data-caption="설정 창 · 프로필">
+                <img src="assets/menu_profiles.webp" width="1440" height="860" alt="설정 창 프로필 화면. 기본 로컬 프로필, 내보내기·불러오기·전체 백업 버튼, 새 프로필 만들기 입력란이 보인다" loading="lazy">
+              </button>
+            </figure>
+            <div class="menu-copy">
+              <h3>프로필</h3>
+              <p class="menu-summary">수집 기록과 설정을 사람별로 나눠 저장하고, 파일로 옮기거나 백업합니다.</p>
+              <ul class="bullets">
+                <li>수집·즐겨찾기(메모 포함)·필터·표시 설정·실행 취소 기록이 프로필마다 따로 저장됩니다. 캡처 대상과 전역 단축키는 공통입니다.</li>
+                <li><strong>프로필 생성·이름 변경·선택·삭제</strong>로 현재 사용할 기록을 바꿉니다. 로컬 프로필은 이 컴퓨터에만 저장됩니다.</li>
+                <li><strong>내보내기</strong>는 현재 프로필을 JSON으로 저장하고, <strong>파일에서 불러오기</strong>는 기존 프로필을 유지한 채 새 로컬 프로필을 만듭니다.</li>
+                <li><strong>전체 백업</strong>은 모든 프로필을 포함한 SQLite 스냅샷을 저장합니다. 기본 DB 위치는 <code>~/.genshin-overlay/genshin-overlay.sqlite3</code>입니다.</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="menu-row" id="menu-advanced">
+            <figure class="menu-shot">
+              <button type="button" class="shot-button" data-zoom="assets/menu_advanced.webp" data-caption="설정 창 · 고급·문제 해결">
+                <img src="assets/menu_advanced.webp" width="1440" height="900" alt="설정 창 고급·문제 해결 화면. 마커 위치 자동 보정, 캡처한 화면에 마커 표시, 로그 남기기 카드와 엔진 상태 펼침 항목이 보인다" loading="lazy">
+              </button>
+            </figure>
+            <div class="menu-copy">
+              <h3>고급·문제 해결</h3>
+              <p class="menu-summary">마커 위치 보정, 확인용 캡처, 진단 로그를 다루는 화면입니다.</p>
+              <ul class="bullets">
+                <li><strong>마커 위치 자동 보정</strong> · 게임 지도에 보이는 워프·신상·비경 아이콘을 기준으로 HoYoLAB 마커를 맞춥니다.</li>
+                <li><strong>캐시 초기화 / 지금 지도만 지우기</strong> · 저장된 맞춤 정보를 지우고 다시 맞춥니다.</li>
+                <li><strong>캡처한 화면에 마커 표시</strong> · 화면 녹화·스크린샷에 오버레이와 지도 창을 포함합니다. 기본값은 꺼짐이며 확인 후 다시 끄는 항목입니다.</li>
+                <li><strong>로그 남기기</strong> · 오류 외 진단 로그도 저장하고 <em>로그 저장 위치 열기</em>로 폴더를 엽니다.</li>
+              </ul>
+            </div>
+          </article>
+        </section>
+
+        <section class="section" id="keys" aria-labelledby="keys-title">
+          <div class="section-head">
+            <h2 id="keys-title">조작 키 한눈에</h2>
+            <p>기본 설정 기준입니다. 지도화면 조합키와 전역 단축키는 <a href="#menu-controls">키 설정</a>에서 바꿀 수 있습니다.</p>
+          </div>
+          <div class="table-wrap card card-flush">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">상황</th>
+                  <th scope="col">동작</th>
+                  <th scope="col">기본 조작</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">큰 지도 · 마커 / 패널</th>
+                  <td>수집 표시 전환</td>
+                  <td><kbd>Shift</kbd> + 왼쪽 클릭</td>
+                </tr>
+                <tr>
+                  <th scope="row">큰 지도 · 마커 / 패널</th>
+                  <td>즐겨찾기 전환</td>
+                  <td><kbd>Shift</kbd> + 오른쪽 클릭</td>
+                </tr>
+                <tr>
+                  <th scope="row">큰 지도 · 오버레이 패널</th>
+                  <td>목록 스크롤</td>
+                  <td><kbd>Shift</kbd> + 휠</td>
+                </tr>
+                <tr>
+                  <th scope="row">미니맵 · 마커</th>
+                  <td>수집 표시 전환 <span class="muted">(오른쪽 클릭은 즐겨찾기)</span></td>
+                  <td><kbd>Alt</kbd> + 클릭 <span class="muted">또는</span> <kbd>Cmd</kbd>/<kbd>Win</kbd> + 클릭</td>
+                </tr>
+                <tr>
+                  <th scope="row">전역</th>
+                  <td>오버레이 표시 켜기·끄기</td>
+                  <td>macOS <kbd>Cmd</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd> · Windows <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd></td>
+                </tr>
+                <tr>
+                  <th scope="row">전역</th>
+                  <td>앱 종료</td>
+                  <td>macOS <kbd>Cmd</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> · Windows <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="callout callout-plain">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v9"/><path d="M7.2 6.3a8 8 0 1 0 9.6 0"/></svg>
+            <span>조합키 없이 하는 일반 왼쪽 클릭과 Alt 단독 스크롤은 게임으로 그대로 전달됩니다.</span>
+          </p>
+        </section>
+
+        <section class="section" id="faq" aria-labelledby="faq-title">
+          <div class="section-head">
+            <h2 id="faq-title">자주 막히는 곳</h2>
+            <p>증상별로 먼저 확인할 항목을 모았습니다.</p>
+          </div>
+          <div class="faq-list">
+            <details open>
+              <summary>Windows에서 Shift + 클릭이 게임으로만 통과합니다</summary>
+              <div class="faq-body">
+                <p>원신이 관리자 권한으로 실행 중이면 일반 권한으로 실행한 앱에서 Shift 조합키가 잘 인식되지 않을 수 있습니다. 두 가지 중 하나를 사용하세요.</p>
+                <ul class="bullets">
+                  <li><strong>앱을 관리자 권한으로 실행</strong> · 바로 가기 속성의 호환성에서 <em>관리자 권한으로 이 프로그램 실행</em>을 켜면 매번 우클릭하지 않아도 됩니다.</li>
+                  <li><strong>클릭 모드 사용</strong> · <a href="#menu-controls">키 설정 → 클릭 모드</a>를 켜면 조합키 없이 마커·패널 위 클릭만 오버레이가 처리하고 나머지는 게임으로 전달됩니다. 사용 후에는 다시 끕니다.</li>
+                </ul>
+              </div>
+            </details>
+            <details>
+              <summary>마커가 보였다 사라지거나 아예 표시되지 않습니다</summary>
+              <div class="faq-body">
+                <p>지도 위치나 층을 확실히 알 수 없거나 지도를 움직이는 중에는 마커가 숨겨집니다. 다음을 확인하세요.</p>
+                <ul class="bullets">
+                  <li>큰 지도가 완전히 열리고 화면이 멈춘 상태에서 위치와 층이 확인되면 마커가 표시됩니다.</li>
+                  <li>지도를 움직이거나 확대하는 동안에는 마커가 숨겨지고, 멈추면 다시 나타납니다. 게임 UI나 오버레이 패널과 겹치는 곳에는 표시하지 않습니다.</li>
+                  <li>미니맵 마커는 지역·층마다 큰 지도를 한 번 열었다 닫아야 나타납니다. 위치가 어긋나면 <strong>미니맵 크기 맞춤</strong>으로 조절합니다.</li>
+                  <li>텔레포트하거나 미니맵 확대 단계를 바꾸면 마커가 숨겨집니다. 이때는 큰 지도를 다시 열어 주세요.</li>
+                </ul>
+              </div>
+            </details>
+            <details>
+              <summary>HoYoLAB 로그인과 동기화는 어떻게 하나요?</summary>
+              <div class="faq-body">
+                <p>별도 브라우저 확장이나 Native Host 설치가 필요 없습니다.</p>
+                <ol class="ordered">
+                  <li><a href="#menu-sync">HoYoLAB 연동</a>에서 <strong>HoYoLAB 지도창 열기</strong>를 누릅니다.</li>
+                  <li>열린 관리 창에서 HoYoLAB에 직접 로그인합니다. 앱을 다시 켜도 로그인이 유지됩니다.</li>
+                  <li>계정을 현재 프로필에 연결한 뒤, 핀/언핀 기록을 가져오거나 보냅니다. 덮어쓰기 전에 현재 프로필이 자동으로 백업됩니다.</li>
+                  <li>마커 표시 필터는 변경할 때마다 자동으로 함께 반영됩니다. 어긋나면 <strong>HoYoLAB 연동</strong>의 수동 버튼으로 다시 맞춥니다.</li>
+                </ol>
+              </div>
+            </details>
+            <details>
+              <summary>macOS에서 캡처가 시작되지 않거나 권한 안내가 나옵니다</summary>
+              <div class="faq-body">
+                <p>macOS는 <strong>화면 및 시스템 오디오 녹화</strong> 권한이 필요합니다. 시스템 설정에서 실행 중인 Electron 앱을 허용한 뒤 앱을 다시 시작하세요.</p>
+              </div>
+            </details>
+            <details>
+              <summary>화면 녹화에 오버레이 마커가 찍히지 않습니다</summary>
+              <div class="faq-body">
+                <p>기본값은 캡처·녹화에서 오버레이를 제외하는 것입니다. 마커 위치를 확인해야 할 때만 <a href="#menu-advanced">고급·문제 해결</a>의 <strong>캡처한 화면에 마커 표시</strong>를 켜고, 확인이 끝나면 반드시 다시 끄세요.</p>
+              </div>
+            </details>
+            <details>
+              <summary>기록을 옮기거나 백업하려면?</summary>
+              <div class="faq-body">
+                <p>한 사람의 기록만 옮길 때는 <a href="#menu-profiles">프로필</a>에서 <strong>내보내기</strong>로 JSON을 저장하고 다른 컴퓨터에서 <strong>파일에서 불러오기</strong>로 새 프로필을 만듭니다. 전체 프로필을 한 번에 보관하려면 <strong>전체 백업</strong>으로 SQLite 스냅샷을 저장합니다.</p>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <footer class="page-footer">
+          <div>
+            <strong>Genshin Overlay</strong>
+            <span>v0.1.41 사용 안내 · 한국어 UI</span>
+          </div>
+          <div class="footer-links">
+            <a href="https://github.com/woung717/genshin_overlay" target="_blank" rel="noopener">GitHub 저장소</a>
+            <a href="https://github.com/woung717/genshin_overlay/releases" target="_blank" rel="noopener">릴리즈</a>
+            <a href="https://github.com/woung717/genshin_overlay/blob/main/app/README.md" target="_blank" rel="noopener">README</a>
+          </div>
+          <p class="footer-note">화면 예시는 실제 플레이 화면 기록, 앱 v0.1.41 설정 창, 오버레이 UI에서 캡처했습니다. 원신 및 HoYoLAB 관련 명칭과 아이콘은 각 권리자의 자산입니다.</p>
+        </footer>
+      </div>
+    </main>
+  </div>
+
+  <dialog class="lightbox" id="lightbox" aria-label="이미지 크게 보기">
+    <button type="button" class="lightbox-close" aria-label="닫기">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+    <figure>
+      <img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="">
+      <figcaption></figcaption>
+    </figure>
+  </dialog>
+
+  <script src="script.js"></script>
+</body>
+</html>
