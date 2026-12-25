@@ -781,6 +781,32 @@ p code {
   box-shadow: 0 22px 40px rgba(0, 0, 0, 0.4);
 }
 
+.hover-card {
+  grid-template-columns: 1fr;
+  align-items: start;
+  gap: 22px;
+}
+
+.hover-card .stage-tip {
+  padding: 14px;
+}
+
+.hover-card .stage-tip .shot-button {
+  width: 100%;
+  max-width: 1040px;
+  border-radius: 10px;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34);
+}
+
+.hover-card .stage-tip .shot-button:hover {
+  transform: none;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34);
+}
+
+.hover-card .visual-copy {
+  max-width: 840px;
+}
+
 /* 설정 메뉴 */
 .menu-row {
   display: grid;
