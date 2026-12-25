@@ -1,5 +1,4 @@
 // 미니맵 표시/설정/입력 상태 판정.
-import { app } from 'electron';
 import type { MarkerRow, MinimapRoster, MinimapSettingsState } from '../../main-types';
 import { anyMarkerHitAtPoint } from '../../map/marker-geometry';
 import { S } from '../../main-state';
@@ -85,8 +84,8 @@ function buildMinimapSettings(raw: { enabled?: boolean; auto?: boolean; dynamicS
     // 자동 크기 맞추기는 항상 켜짐. 예전 설정에 auto:false가 남아 있어도 무시한다.
     auto: true,
     dynamicScale: raw?.dynamicScale !== false,
-    // Phase 1은 개발 빌드에서만 기본 활성화하고, 패키지 빌드는 opt-in이다.
-    placeCache: typeof raw?.placeCache === 'boolean' ? raw.placeCache : !app.isPackaged,
+    // 개발·패키지 빌드 모두 기본 활성화한다. 명시적으로 저장한 값이 있으면 따른다.
+    placeCache: typeof raw?.placeCache === 'boolean' ? raw.placeCache : true,
     fps: clampMinimapFps(raw?.fps ?? MINIMAP_FPS_DEFAULT),
     scaleByMap: readScaleByMap(raw?.scaleByMap),
   };
