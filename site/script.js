@@ -4,6 +4,11 @@
   const dialogCaption = dialog ? dialog.querySelector('figcaption') : null;
   const closeButton = dialog ? dialog.querySelector('.lightbox-close') : null;
 
+  const isMobileLightbox = () => window.matchMedia('(max-width: 680px)').matches;
+  const resetZoom = () => {
+    dialog?.classList.remove('is-zoomed');
+    dialogImg?.style.removeProperty('--zoom-w');
+  };
   const closeLightbox = () => {
     if (dialog && dialog.open) dialog.close();
   };
@@ -14,6 +19,7 @@
         const src = button.getAttribute('data-zoom');
         if (!src) return;
         const img = button.querySelector('img');
+        resetZoom();
         dialogImg.src = src;
         dialogImg.alt = img ? img.alt : '';
         dialogCaption.textContent = button.getAttribute('data-caption') || (img ? img.alt : '');
@@ -22,11 +28,41 @@
       });
     });
 
+    // 모바일: 이미지를 탭하면 화면에 맞춘 크기와 읽기 좋은 확대 크기를 오간다.
+    dialogImg.addEventListener('click', (event) => {
+      if (!isMobileLightbox()) return;
+      if (!dialog.classList.contains('is-zoomed')) {
+        const nw = dialogImg.naturalWidth;
+        const nh = dialogImg.naturalHeight;
+        if (!nw || !nh) return;
+        const zoomW = nw > nh
+          ? Math.max(960, Math.min(nw, 1200))
+          : Math.min(Math.max(nw, 560), 760);
+        const before = dialogImg.getBoundingClientRect();
+        const relX = Math.min(1, Math.max(0, (event.clientX - before.left) / before.width));
+        const relY = Math.min(1, Math.max(0, (event.clientY - before.top) / before.height));
+        dialogImg.style.setProperty('--zoom-w', `${zoomW}px`);
+        dialog.classList.add('is-zoomed');
+        requestAnimationFrame(() => {
+          const rect = dialogImg.getBoundingClientRect();
+          const dialogRect = dialog.getBoundingClientRect();
+          const left = rect.left - dialogRect.left + dialog.scrollLeft;
+          const top = rect.top - dialogRect.top + dialog.scrollTop;
+          dialog.scrollLeft = Math.max(0, left + relX * rect.width - dialog.clientWidth / 2);
+          dialog.scrollTop = Math.max(0, top + relY * rect.height - dialog.clientHeight / 2);
+        });
+      } else {
+        resetZoom();
+        dialog.scrollTo(0, 0);
+      }
+    });
+
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog) closeLightbox();
     });
     closeButton?.addEventListener('click', closeLightbox);
     dialog.addEventListener('close', () => {
+      resetZoom();
       dialogImg.removeAttribute('src');
     });
   }

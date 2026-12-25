@@ -752,7 +752,7 @@ p code {
 }
 
 .stage-panel .shot-button {
-  width: 300px;
+  width: 230px;
 }
 
 .stage-panel {
@@ -782,43 +782,26 @@ p code {
 }
 
 .hover-card {
-  grid-template-columns: 1fr;
-  align-items: start;
-  gap: 20px;
+  grid-template-columns: 340px minmax(0, 1fr);
+  align-items: center;
+  gap: 30px;
 }
 
 .hover-card .stage {
-  width: fit-content;
-  max-width: 100%;
-  margin: 0 auto;
+  padding: 16px;
 }
 
-.hover-card .stage-tip {
-  padding: 12px;
-}
-
-.hover-card .stage-tip .shot-button {
-  width: 680px;
+.hover-card .shot-button {
+  width: 300px;
   max-width: 100%;
+  border-color: rgba(255, 255, 255, 0.14);
   border-radius: 10px;
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.36);
 }
 
-.hover-card .stage-tip .shot-button img {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-.hover-card .stage-tip .shot-button:hover {
-  transform: none;
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34);
-}
-
-.hover-card .visual-copy {
-  width: 100%;
-  max-width: 704px;
-  margin: 0 auto;
+.hover-card .shot-button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.42);
 }
 
 /* 설정 메뉴 */
@@ -1258,9 +1241,12 @@ summary:hover {
     padding: 16px;
   }
 
-  .stage-tall .shot-button,
-  .stage-panel .shot-button {
+  .stage-tall .shot-button {
     width: min(100%, 300px);
+  }
+
+  .stage-panel .shot-button {
+    width: min(100%, 230px);
   }
 
   .stage-tip {
@@ -1271,6 +1257,145 @@ summary:hover {
 @media (max-width: 680px) {
   .main {
     padding: 24px 16px 52px;
+  }
+
+  /* 조작 키 표: 모바일에서는 행별 카드로 쌓아 잘리지 않게 한다. */
+  .table-wrap {
+    overflow: visible;
+  }
+
+  .table-wrap.card-flush {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .table-wrap table {
+    min-width: 0;
+  }
+
+  .table-wrap thead {
+    display: none;
+  }
+
+  .table-wrap tbody,
+  .table-wrap tbody tr,
+  .table-wrap tbody th,
+  .table-wrap tbody td {
+    display: block;
+    width: 100%;
+  }
+
+  .table-wrap tbody tr {
+    padding: 13px 14px;
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    background: var(--surface);
+  }
+
+  .table-wrap tbody tr + tr {
+    margin-top: 8px;
+  }
+
+  .table-wrap tbody th,
+  .table-wrap tbody td {
+    padding: 0;
+    border: 0;
+    white-space: normal;
+  }
+
+  .table-wrap tbody th {
+    width: auto;
+    color: var(--brand-dark);
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+
+  .table-wrap tbody td {
+    margin-top: 5px;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  .table-wrap tbody td::before {
+    content: attr(data-label);
+    display: inline-block;
+    min-width: 62px;
+    margin-right: 4px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  /* 크게 보기: 모바일은 전체 화면 + 탭해서 확대/원래 크기 */
+  .lightbox {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 60px 12px 20px;
+  }
+
+  .lightbox[open] {
+    display: block;
+  }
+
+  .lightbox figure {
+    display: block;
+    text-align: center;
+  }
+
+  .lightbox img {
+    max-width: calc(100vw - 24px);
+    max-height: 70dvh;
+    width: auto;
+    height: auto;
+    margin: 0 auto;
+    border-radius: 10px;
+    touch-action: manipulation;
+  }
+
+  .lightbox figcaption {
+    position: sticky;
+    left: 0;
+    width: calc(100vw - 48px);
+    margin: 12px auto 0;
+    font-size: 12.5px;
+    text-align: center;
+  }
+
+  .lightbox figcaption::after {
+    content: ' · 이미지를 탭하면 확대됩니다';
+    color: #a9bdb3;
+  }
+
+  .lightbox.is-zoomed figure {
+    display: inline-block;
+    min-width: 0;
+    padding-bottom: 4px;
+    text-align: center;
+    vertical-align: top;
+  }
+
+  .lightbox.is-zoomed img {
+    max-width: none;
+    max-height: none;
+    width: var(--zoom-w, 900px);
+  }
+
+  .lightbox.is-zoomed figcaption {
+    position: sticky;
+    left: 12px;
+  }
+
+  .lightbox.is-zoomed figcaption::after {
+    content: ' · 이미지를 탭하면 원래 크기로 돌아갑니다';
   }
 
   .hero h1 br {
@@ -1351,13 +1476,23 @@ summary:hover {
 
   .page-nav {
     flex: 1 0 100%;
+    gap: 2px;
     overflow-x: auto;
-    padding-bottom: 2px;
+    padding: 0 18px 2px 0;
     scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%);
   }
 
   .page-nav::-webkit-scrollbar {
     display: none;
+  }
+
+  .page-nav-item {
+    min-height: 36px;
+    padding: 0 9px;
+    gap: 5px;
+    font-size: 12px;
   }
 }
 
