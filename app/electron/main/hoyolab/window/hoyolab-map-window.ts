@@ -28,7 +28,7 @@ export function openHoyolabManagerWindow(focus = true): { ok: boolean; open?: bo
   if (S.fixtureMode) return { ok: false, error: 'fixture 모드에서는 HoYoLAB 관리 창을 열지 않습니다.' };
   // 같은 HoYoLAB 페이지(view)를 관리용 일반 창 셸에 옮겨 붙인다.
   if (!S.hoyolabView || S.hoyolabView.webContents.isDestroyed()) {
-    if (!createHoyolabMapWindow()) return { ok: false, error: 'HoYoLAB 지도 페이지를 만들지 못했습니다.' };
+    if (!createHoyolabMapWindow(false)) return { ok: false, error: 'HoYoLAB 지도 페이지를 만들지 못했습니다.' };
   }
   const shell = ensureHoyolabManagerShell();
   if (!shell) return { ok: false, error: 'HoYoLAB 관리 창을 만들지 못했습니다.' };
@@ -192,7 +192,7 @@ function maybeShowHoyolabMapOnCreate(win: BaseWindow): void {
   win.showInactive();
 }
 
-export function createHoyolabMapWindow(): BaseWindow | null {
+export function createHoyolabMapWindow(showOnCreate = true): BaseWindow | null {
   if (S.fixtureMode) return null;
   if (S.hoyolabMapWin && !S.hoyolabMapWin.isDestroyed()) {
     if (!S.hoyolabView || S.hoyolabView.webContents.isDestroyed()) createHoyolabPageView();
@@ -210,11 +210,11 @@ export function createHoyolabMapWindow(): BaseWindow | null {
   applyHoyolabCollapseVisuals();
   applyOverlayContentProtection();
   void setHoyolabActivationProtection(win, true);
-  maybeShowHoyolabMapOnCreate(win);
+  if (showOnCreate) maybeShowHoyolabMapOnCreate(win);
   applyHoyolabMapFollow(true);
   log(S.db, 'info', 'hoyolab-map', `HoYoLAB 지도 창 열기 bounds=${bounds.x},${bounds.y},${bounds.width}x${bounds.height} opacity=${Math.round(hoyolabMapOpacity() * 100)}% frame=none (overlay shell + shared page)`);
-  if (S.startRequested && !S.mapOpen) startHoyolabMapTracking();
-  notifyEngineMinimapSelfCheck(S.startRequested && !S.mapOpen);
+  if (showOnCreate && S.startRequested && !S.mapOpen) startHoyolabMapTracking();
+  notifyEngineMinimapSelfCheck(showOnCreate && S.startRequested && !S.mapOpen);
   broadcastHoyolabMapState(true);
   return win;
 }

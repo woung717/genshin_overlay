@@ -1,17 +1,14 @@
 // IPC 핸들러: 캘리브레이션/수집/즐겨찾기/수동 지도 채널.
 import { parseBooleanPanelActionPayload, sanitizePanelSettings } from '../../support/panel-schema';
 import { log } from '../../data/db';
-import { broadcastMinimapState, minimapStatePayload } from '../minimap/minimap-state-payload';
-import { captureCenterAtlas, capturePointAtlas } from '../minimap/minimap-pose-projection';
+import { broadcastMinimapState } from '../minimap/minimap-state-payload';
 import { broadcast } from '../overlay/broadcast';
 import { minimapDataActive } from '../minimap/minimap-runtime-state';
 import { clearMinimapRoster, pushMarkers } from '../minimap/minimap-roster-push';
-import { notifyEngineMinimapAnchor } from '../minimap/engine-anchor-sync';
 import { clearOverlayInputTargets } from '../overlay/overlay-input-targets';
 import { clearCalibrationCaches, ensureCalibrationStamps, rebuildCalibrationField } from '../runtime/calibration/calibration-apply';
 import { clearLocation } from '../runtime/calibration/location-apply';
-import { clearMinimapAnchor, commitMinimapAnchor } from '../minimap/minimap-anchor-state';
-import { clearMinimapCloseVerify } from '../minimap/minimap-state-reset';
+import { clearMinimapAnchor } from '../minimap/minimap-anchor-state';
 import { applyCollected } from '../hoyolab/hoyolab-collection-mutations';
 import { calibrationStatePayload } from '../runtime/calibration/calibration-state';
 import { panelPreferences } from '../panel/panel-preferences';
@@ -158,30 +155,6 @@ function handleMapSelect(payload: unknown): unknown {
   return true;
 }
 
-function currentMinimapAnchorPoint(): { ok: false; reason: string } | { ok: true; point: { x: number; y: number }; player: NonNullable<typeof S.latestLocation>['player']; mapId: number } {
-  const mapId = S.currentMapId;
-  if (!S.mapOpen || !S.mapLocated || !S.latestLocation) return { ok: false, reason: '큰 지도에서 위치를 인식한 뒤 눌러야 합니다.' };
-  if (mapId === null) return { ok: false, reason: '현재 지도를 확인한 뒤 눌러야 합니다.' };
-  const player = S.latestLocation.player;
-  const point = (player ? capturePointAtlas(S.latestLocation.affine, player.x, player.y) : null) ?? captureCenterAtlas(S.latestLocation.affine);
-  if (!point) return { ok: false, reason: '지도 기준 위치를 계산하지 못했습니다.' };
-  return { ok: true, point, player, mapId };
-}
-
-function handleMinimapAnchorNow(): unknown {
-  const resolved = currentMinimapAnchorPoint();
-  if (!resolved.ok) return resolved;
-  commitMinimapAnchor({
-    anchor: { mapId: resolved.mapId, floor: S.lastFloor, x: resolved.point.x, y: resolved.point.y },
-    source: resolved.player ? 'player' : 'manual',
-    track: { dx: 0, dy: 0 },
-  });
-  clearMinimapCloseVerify();
-  notifyEngineMinimapAnchor(S.minimapAnchorSource, true);
-  broadcastMinimapState();
-  return { ok: true, ...minimapStatePayload() };
-}
-
 export function buildMarkerCalibrationHandlers(): Record<string, (payload: unknown, sender?: Electron.WebContents) => Promise<unknown> | unknown> {
   return {
     'filters:set': (payload) => S.panelActionMap['filters:set'](payload),
@@ -202,6 +175,5 @@ export function buildMarkerCalibrationHandlers(): Record<string, (payload: unkno
     'favorites:set': handleFavoritesSet,
     'floor:set': handleFloorSet,
     'map:select': handleMapSelect,
-    'minimap:anchor_now': handleMinimapAnchorNow,
   };
 }

@@ -20,7 +20,7 @@ function MinimapStatusSummary({ minimap, failed }: { minimap: MinimapState; fail
 }
 
 export default function MinimapSection({ highlighted = false }: { highlighted?: boolean } = {}): React.ReactElement {
-  const { minimap, mapOpen, ui, toggle, changeScale, changeFps, anchorNow, clearPlaceCache } = useMinimapSection();
+  const { minimap, ui, toggle, changeScale, changeFps, clearPlaceCache } = useMinimapSection();
   const { scale, fps, placeCache, message, failed } = ui;
   const stats = minimap.place_cache;
   return (
@@ -90,9 +90,6 @@ export default function MinimapSection({ highlighted = false }: { highlighted?: 
         </div>
         <div className="option-row">
           <span className="micro">마커가 가운데에 몰리면 줄이고, 바깥으로 퍼지면 늘립니다.</span>
-          <button type="button" disabled={!mapOpen} onClick={() => void anchorNow()} className="btn btn-secondary btn-sm">
-            큰 지도 중심을 기준으로
-          </button>
         </div>
       </div>
 

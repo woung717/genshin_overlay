@@ -1,7 +1,7 @@
 // 패널 press 라우팅과 pending 해석.
 import { isRecord } from '../../data/number-guards';
 import { sanitizePanelActionPayload } from '../../support/panel-schema';
-import type { ResolvedClaim } from '../../input/gesture';
+import { PENDING_WINDOW_MS, type ResolvedClaim } from '../../input/gesture';
 import { isOverlayWindowAlive } from '../overlay/overlay-input';
 import { isMinimapInputMode } from '../minimap/minimap-runtime-state';
 import { applyMarkerToggle, findDisplayedMarker, markerHitRegistered } from '../markers/marker-hit-registration';
@@ -14,6 +14,15 @@ interface PanelInputRequest {
   press?: unknown;
   payload?: unknown;
 }
+
+interface PanelInputResult {
+  ok: boolean;
+  reason?: string;
+  executed?: string;
+}
+
+/** pending 해석/폐기까지 짧게 기다리는 응답 상한(sweep 주기 여유 포함). */
+const PENDING_RESPONSE_TIMEOUT_MS = PENDING_WINDOW_MS + 200;
 
 function isPanelDomEvent(value: unknown): value is 'click' | 'contextmenu' {
   return value === 'click' || value === 'contextmenu';
@@ -51,7 +60,14 @@ function runDirectPanelClick(p: PanelInputRequest, press: PressRef | null, paylo
   return { ok: true, executed: p.action };
 }
 
-function submitPanelGesture(p: PanelInputRequest, payload: Record<string, unknown>, press: PressRef | null): { ok: boolean; reason?: string; executed?: string } {
+function awaitPendingPanelDecision(pressId: number, action: string): Promise<PanelInputResult> {
+  return S.gestureTracker.waitForDecision(pressId, PENDING_RESPONSE_TIMEOUT_MS).then((decision) => {
+    if (decision.ok) return { ok: true, executed: action };
+    return { ok: false, reason: decision.reason };
+  });
+}
+
+function submitPanelGesture(p: PanelInputRequest, payload: Record<string, unknown>, press: PressRef | null): PanelInputResult | Promise<PanelInputResult> {
   const decision = S.gestureTracker.claimRequest({
     at: Date.now(),
     domEvent: p.domEvent,
@@ -65,6 +81,8 @@ function submitPanelGesture(p: PanelInputRequest, payload: Record<string, unknow
   });
   if (!decision.ok) {
     pushInputRouteLog({ ...decision, at: Date.now(), markerKey: `panel:${p.action}`, domEvent: p.domEvent });
+    // DOM-first pending은 최종 결정까지 기다려 중간 "대기 접수" 상태를 오류로 표시하지 않는다.
+    if (decision.pending && press) return awaitPendingPanelDecision(press.id, p.action);
     return { ok: false, reason: decision.reason };
   }
   // resolver는 claim 시점에 실행되어 물리 좌(favorite이 아니라 collected 분류)일 때 액션을 적용하고
@@ -75,7 +93,7 @@ function submitPanelGesture(p: PanelInputRequest, payload: Record<string, unknow
 export function routePanelInput(
   body: unknown,
   sender: Electron.WebContents | null,
-): { ok: boolean; reason?: string; executed?: string } {
+): PanelInputResult | Promise<PanelInputResult> {
   if (!isRecord(body)) return rejectPanelInput(null, 'panel payload 형식 오류');
   const action = body.action;
   const domEvent = body.domEvent;

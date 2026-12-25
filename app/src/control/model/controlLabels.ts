@@ -19,7 +19,7 @@ export function minimapTrackingStatus(minimap: MinimapState): string {
 export function hoyolabMapStateLabel(status: HoyolabMapState, captureStarted: boolean): string {
   if (!status.enabled) return '꺼짐';
   if (!status.open) return '아직 안 열림';
-  if (!status.visible) return captureStarted ? '큰 지도 보는 중이라 숨김' : '지도창 열기를 누르거나 캡처를 시작하면 표시됩니다';
+  if (!status.visible) return captureStarted ? '숨김' : '캡처를 시작하면 표시됩니다';
   if (!status.follow) return '플레이어 위치/중심 추적 꺼짐';
   if (status.tracking) return status.page_ready ? '내 위치를 따라가는 중' : '지도 준비 중';
   return '내 위치 찾는 중';

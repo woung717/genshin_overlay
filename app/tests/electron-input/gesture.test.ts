@@ -160,6 +160,32 @@ describe('DOM-first pending(순서 역전)', () => {
     expect(accepted.length).toBe(1);
   });
 
+  it('DOM-first 우클릭 pending은 물리 우 sample 도착 시 favorite로 해석되고 대기 응답이 완료된다', async () => {
+    const t = new GestureTracker();
+    t.push(2, 0, OWNED);
+    const accepted: Array<Parameters<NonNullable<typeof t.resolver>>[0]> = [];
+    t.resolver = (rc) => { accepted.push(rc); return true; };
+    const c = t.claimRequest(claimOpts({ id: 55, downAt: 5 }, 10, { domEvent: 'contextmenu', domButton: 2 }));
+    expect(c.pending).toBe(true);
+    const pending = t.waitForDecision(55, 1000);
+    t.push(35, 30, OWNED); // chord(3) + 물리 우 버튼(32) down
+    await expect(pending).resolves.toMatchObject({ ok: true, kind: 'favorite' });
+    expect(accepted.length).toBe(1);
+    expect(accepted[0]?.kind).toBe('favorite');
+    expect(t.pendingCount).toBe(0);
+  });
+
+  it('pending 대기 응답은 기한 만료 폐기 시 거부 결정으로 완료된다', async () => {
+    const t = new GestureTracker();
+    t.push(2, 0, OWNED);
+    t.claimRequest(claimOpts({ id: 56, downAt: 5 }, 10));
+    const pending = t.waitForDecision(56, 1000);
+    t.sweep(200);
+    const decision = await pending;
+    expect(decision.ok).toBe(false);
+    expect(decision.reason).toContain('press 폐기');
+  });
+
   it('pending이 기한을 넘기면 폐기+거부 기록 — 뒤늦은 sample이 그 press를 살리지 못한다', () => {
     const t = new GestureTracker();
     t.push(2, 0, OWNED);

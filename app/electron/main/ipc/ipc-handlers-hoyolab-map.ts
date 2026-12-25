@@ -5,7 +5,7 @@ import { centerHoyolabMap } from '../hoyolab/window/hoyolab-map-open';
 import { broadcastHoyolabMapState, hoyolabMapStatePayload } from '../hoyolab/window/hoyolab-map-state';
 import { isControlSender } from '../panel/panel-preferences';
 import { applyHoyolabMapOpacity, openHoyolabManagerWindow, setHoyolabMapEnabled } from '../hoyolab/window/hoyolab-map-window';
-import { ensureHoyolabManagerReady } from '../hoyolab/window/hoyolab-manager-window';
+import { ensureHoyolabManagerReadyBackground } from '../hoyolab/window/hoyolab-manager-window';
 import { resizeHoyolabMapToWidth, showHoyolabMapSizePreview } from '../hoyolab/window/hoyolab-map-resize';
 import { syncHoyolabMapVisibility } from '../hoyolab/window/hoyolab-map-tracking';
 import { clearHoyolabMapSizePreview } from '../hoyolab/window/hoyolab-page-view';
@@ -97,7 +97,8 @@ function handleHoyolabMapResetBounds(_payload: unknown, sender?: Electron.WebCon
 
 async function handleHoyolabMapAccount(_payload: unknown, sender?: Electron.WebContents): Promise<unknown> {
   if (!isControlSender(sender)) return controlDenied('설정 창에서만 로그인 상태를 확인할 수 있습니다.');
-  const ready = await ensureHoyolabManagerReady();
+  // 로그인 확인은 지도/관리 창을 표시하지 않고 숨김 페이지에서 계정만 읽는다.
+  const ready = await ensureHoyolabManagerReadyBackground();
   if (!ready.ok) return controlDenied(ready.error ?? 'HoYoLAB 지도 페이지가 준비되지 않았습니다.');
   return refreshHoyolabMapAccount('manual');
 }

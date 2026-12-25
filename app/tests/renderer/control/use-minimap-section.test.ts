@@ -81,7 +81,6 @@ afterEach(() => {
 describe('useMinimapSection', () => {
   it('initializes ui from store and saves toggles through IPC envelopes', async () => {
     const api = useMinimapSection();
-    expect(api.mapOpen).toBe(true);
     expect(api.ui).toMatchObject({ scale: 2, fps: 20, enabled: true, placeCache: false });
 
     h.invoke.mockResolvedValueOnce({ error: 'denied' });
@@ -138,18 +137,14 @@ describe('useMinimapSection', () => {
     expect(h.state).toMatchObject({ failed: false, message: '미니맵 추적 속도를 저장했습니다.' });
   });
 
-  it('handles anchor errors and confirmed place-cache clearing', async () => {
+  it('handles confirmed place-cache clearing', async () => {
     const confirm = vi.fn();
     vi.stubGlobal('window', { confirm });
     const api = useMinimapSection();
 
-    h.invoke.mockResolvedValueOnce({ ok: false, reason: 'no anchor' });
-    await api.anchorNow();
-    expect(h.state).toMatchObject({ failed: true, message: 'no anchor' });
-
     confirm.mockReturnValueOnce(false);
     await api.clearPlaceCache();
-    expect(h.invoke).toHaveBeenCalledTimes(1);
+    expect(h.invoke).not.toHaveBeenCalled();
 
     confirm.mockReturnValueOnce(true);
     h.invoke.mockResolvedValueOnce({ ok: false, error: 'cache error' });

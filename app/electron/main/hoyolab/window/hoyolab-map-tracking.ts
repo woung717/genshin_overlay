@@ -175,6 +175,8 @@ function updateExpandedBoundsForCollapsedFollow(target: WindowBounds): void {
 
 /** 게임 창 이동/지도 개폐/미니맵 위치 변화에 지도 창을 맞춘다. */
 export function applyHoyolabMapFollow(force = false): void {
+  // 크기 조절 미리보기 중에는 리사이즈가 고정한 위치를 추적 tick이 다시 중앙 정렬하지 않게 한다.
+  if (hoyolabMapSizePreviewActive()) return;
   const win = S.hoyolabMapWin;
   if (!win || win.isDestroyed() || !win.isVisible() || hoyolabWindowInteractive()) return;
   const target = hoyolabMapFollowTarget();
@@ -229,6 +231,27 @@ export function hoyolabMapFollowTarget(): WindowBounds | null {
   });
   if (!placed) return null;
   return expandedFromState ? collapsedFollowBounds(placed, expanded.height) : placed;
+}
+
+/**
+ * 주어진 창 크기로 게임이 떠 있을 때 표시되는 정상 위치(게임 왼쪽 / 큰 지도 중앙)를
+ * 계산한다. 크기 조절 미리보기처럼 창이 숨겨진 상태에서도 같은 위치에 배치할 때 쓴다.
+ */
+export function hoyolabMapPlacementForSize(size: { width: number; height: number }): WindowBounds | null {
+  if (hoyolabWindowInteractive()) return null;
+  const game = S.gameContent;
+  if (![game.x, game.y, game.width, game.height, size.width, size.height].every(Number.isFinite)) return null;
+  if (game.width < 64 || game.height < 64) return null;
+  let workArea: WindowBounds | null = null;
+  try {
+    workArea = screen.getDisplayMatching(game).workArea;
+  } catch { /* ignore */ }
+  return placeHoyolabMapWindow({
+    game,
+    mapOpen: S.mapOpen,
+    size,
+    workArea,
+  });
 }
 
 export function syncHoyolabViewBounds(): void {

@@ -34,7 +34,7 @@ vi.mock('electron', () => {
 
 import { S } from '../../electron/main-state';
 import { resetHoyolabMapBounds, setHoyolabMapCollapsed } from '../../electron/main/hoyolab/window/hoyolab-collapse';
-import { resizeHoyolabMapToWidth } from '../../electron/main/hoyolab/window/hoyolab-map-resize';
+import { resizeHoyolabMapToWidth, showHoyolabMapSizePreview } from '../../electron/main/hoyolab/window/hoyolab-map-resize';
 
 beforeEach(() => {
   S.shuttingDown = true;
@@ -131,6 +131,86 @@ describe('resetHoyolabMapBounds failures', () => {
     expect(S.hoyolabMapExpandedBounds).toEqual(expanded);
     expect(setSetting).not.toHaveBeenCalled();
     expect(setBounds).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('size preview while resizing', () => {
+  it('shows the hidden map window during size preview even when the game window is minimized', () => {
+    vi.useFakeTimers();
+    try {
+      S.shuttingDown = false;
+      S.gameWindowMinimized = true;
+      S.hoyolabMapCollapsed = false;
+      let visible = false;
+      const showInactive = vi.fn(() => { visible = true; });
+      const hide = vi.fn(() => { visible = false; });
+      const bounds = { x: 100, y: 100, width: 432, height: 600 };
+      S.hoyolabMapWin = {
+        isDestroyed: () => false,
+        isVisible: () => visible,
+        getBounds: () => bounds,
+        setBounds: vi.fn(),
+        setMinimumSize: vi.fn(),
+        setBackgroundColor: vi.fn(),
+        showInactive,
+        hide,
+      } as never;
+      S.persist = { setSetting: vi.fn(), getSettingValidated: vi.fn(() => null) } as never;
+
+      showHoyolabMapSizePreview(1000);
+      expect(showInactive).toHaveBeenCalledTimes(1);
+      expect(visible).toBe(true);
+      expect(S.hoyolabMapSizePreviewUntil).toBeGreaterThan(Date.now());
+
+      vi.advanceTimersByTime(1200);
+      expect(S.hoyolabMapSizePreviewUntil).toBe(0);
+      // 게임 창이 최소화된 상태에서 미리보기가 끝나면 평소 표시 규칙으로 돌아가 숨긴다.
+      expect(hide).toHaveBeenCalledTimes(1);
+      expect(visible).toBe(false);
+    } finally {
+      S.gameWindowMinimized = false;
+      vi.useRealTimers();
+    }
+  });
+
+  it('places the resized preview at the normal game-left position with the new size', () => {
+    vi.useFakeTimers();
+    const previousGame = { ...S.gameContent };
+    try {
+      S.shuttingDown = false;
+      S.gameWindowMinimized = false;
+      S.hoyolabMapCollapsed = false;
+      S.hoyolabManagerMode = false;
+      S.mapOpen = false;
+      S.gameContent = { x: 300, y: 100, width: 1200, height: 800 };
+      let currentBounds = { x: 1400, y: 500, width: 432, height: 600 };
+      const setBounds = vi.fn((bounds: typeof currentBounds) => { currentBounds = { ...bounds }; });
+      const showInactive = vi.fn();
+      S.hoyolabMapWin = {
+        isDestroyed: () => false,
+        isVisible: () => false,
+        getBounds: () => currentBounds,
+        setBounds,
+        setMinimumSize: vi.fn(),
+        setBackgroundColor: vi.fn(),
+        showInactive,
+      } as never;
+      S.persist = { setSetting: vi.fn(), getSettingValidated: vi.fn(() => null) } as never;
+
+      const result = resizeHoyolabMapToWidth(500);
+
+      expect(result.ok).toBe(true);
+      // 기준 크기(432x600)일 때의 정상 위치 x/y를 유지한 채 크기만 키운다(위로 올라가지 않음).
+      expect(result.bounds).toEqual({ x: 300, y: 200, width: 500, height: 694 });
+      expect(setBounds).toHaveBeenCalledWith({ x: 300, y: 200, width: 500, height: 694 }, false);
+      expect(showInactive).toHaveBeenCalled();
+    } finally {
+      S.gameContent = previousGame;
+      S.hoyolabMapSizePreviewUntil = 0;
+      S.hoyolabMapSizePreviewTimer = undefined;
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -104,7 +104,7 @@ const API = {
   invoke: <T = unknown>(channel: string, payload?: unknown): Promise<T> => {
     const allowed = new Set([
       'profiles:create', 'profiles:switch', 'profiles:rename', 'profiles:delete', 'profiles:backup', 'profiles:export_file', 'profiles:import_file',
-      'game:preview_enabled', 'game:thumbnails', 'capture:status', 'overlay:test', 'app:quit', 'app:info', 'state:get', 'debug:capture_overlay', 'filters:set', 'filters:region', 'filters:set_all', 'panel:collapse', 'panel:settings', 'minimap:settings', 'minimap:anchor_now', 'minimap:place_cache_clear', 'map_calibration:settings', 'map_calibration:clear',
+      'game:preview_enabled', 'game:thumbnails', 'capture:status', 'overlay:test', 'app:quit', 'app:info', 'state:get', 'debug:capture_overlay', 'debug:save_logs', 'logs:open_folder', 'filters:set', 'filters:region', 'filters:set_all', 'panel:collapse', 'panel:settings', 'minimap:settings', 'minimap:place_cache_clear', 'map_calibration:settings', 'map_calibration:clear',
       'update:check', 'update:download', 'update:status', 'update:cancel', 'update:apply', 'update:open_release',
       'collected:set', 'collected:batch', 'favorites:set',
       'game:window_select', 'game:window_list', 'capture:start', 'capture:stop', 'capture:source',

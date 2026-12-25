@@ -99,12 +99,50 @@ export class GestureTracker {
   private pendings: PendingEntry[] = [];
   /** press.id → 최초 확정 결정(pending 접수는 저장하지 않는다). */
   private pressDecisions = new Map<number, ClaimDecision>();
+  /** pending press의 최종 결정을 기다리는 IPC 응답 대기자. */
+  private decisionWaiters = new Map<number, Array<(decision: ClaimDecision) => void>>();
   private rememberPressDecision(pressId: number, decision: ClaimDecision): void {
     this.pressDecisions.set(pressId, decision);
     if (this.pressDecisions.size > 512) {
       const oldest = this.pressDecisions.keys().next().value;
       if (oldest !== undefined) this.pressDecisions.delete(oldest);
     }
+    const waiters = this.decisionWaiters.get(pressId);
+    if (waiters) {
+      this.decisionWaiters.delete(pressId);
+      for (const resolve of waiters) resolve(decision);
+    }
+  }
+
+  /** press의 확정 결정을 반환한다. pending이면 해석/폐기 시점까지 기다린다. */
+  waitForDecision(pressId: number, timeoutMs: number): Promise<ClaimDecision> {
+    const decided = this.pressDecisions.get(pressId);
+    if (decided) return Promise.resolve(decided);
+    return new Promise((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (decision: ClaimDecision): void => {
+        if (settled) return;
+        settled = true;
+        if (timer !== undefined) clearTimeout(timer);
+        const waiters = this.decisionWaiters.get(pressId);
+        if (waiters) {
+          const next = waiters.filter((fn) => fn !== waiter);
+          if (next.length > 0) this.decisionWaiters.set(pressId, next);
+          else this.decisionWaiters.delete(pressId);
+        }
+        resolve(decision);
+      };
+      const waiter = (decision: ClaimDecision): void => finish(decision);
+      const waiters = this.decisionWaiters.get(pressId) ?? [];
+      waiters.push(waiter);
+      this.decisionWaiters.set(pressId, waiters);
+      timer = setTimeout(() => {
+        finish(this.pressDecisions.get(pressId) ?? {
+          ok: false, gestureId: null, kind: null, reason: 'press 폐기(대기 시간 초과)',
+        });
+      }, Math.max(0, timeoutMs));
+    });
   }
   /** pending 해석으로 소비된 edge(다른 pending이 재사용 금지) */
   private coupledEdgeIds = new Set<string>();

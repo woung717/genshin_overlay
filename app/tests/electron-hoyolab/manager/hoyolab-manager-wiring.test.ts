@@ -173,13 +173,14 @@ describe('관리 창 전환 회귀 검사', () => {
     expect(handler).toContain('pushMarkers()');
   });
 
-  it('HoYoLAB 지도 창은 시작 시 숨김 상태로 미리 로딩하고 열기를 누르면 보여 준다', () => {
+  it('HoYoLAB 지도 창은 시작 시 숨김 로딩하고 표시 방식 선택/캡처 시작으로 보여 준다', () => {
     expect(main).toContain('시작 시 지도 창 숨김 상태로 미리 로딩');
     expect(main).toContain('hoyolabMapExplicitlyOpen = false');
     expect(main).toContain('shouldShowHoyolabMapWindow');
     const control = readTree(path.join(ROOT, 'src', 'control'));
-    expect(control).toContain('지도창 열기');
+    expect(control).toContain('HoYoLAB 지도 창');
     expect(control).toContain("hoyolab_map:toggle");
+    expect(control).not.toContain('>지도창 열기</button>');
   });
 
   it('게임 창이 최소화되면 HoYoLAB 오버레이 지도도 즉시 숨기고 복귀 시 표시 규칙을 다시 적용한다', () => {
@@ -190,6 +191,15 @@ describe('관리 창 전환 회귀 검사', () => {
     // 표시 규칙을 계산하는 두 경로 모두 최소화 상태를 넘긴다.
     const guardedCalls = main.match(/shouldShowHoyolabMapWindow\(\{[\s\S]*?gameMinimized: S.gameWindowMinimized,[\s\S]*?\}\)/g) ?? [];
     expect(guardedCalls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('로그인 확인은 지도/관리 창을 표시하지 않고 숨김 페이지에서 계정만 확인한다', () => {
+    const handlers = readFileSync(path.join(ROOT, 'electron', 'main', 'ipc', 'ipc-handlers-hoyolab-map.ts'), 'utf8');
+    const managerWindow = readFileSync(path.join(ROOT, 'electron', 'main', 'hoyolab', 'window', 'hoyolab-manager-window.ts'), 'utf8');
+    expect(handlers).toContain('ensureHoyolabManagerReadyBackground()');
+    expect(handlers).not.toContain('ensureHoyolabManagerReady()');
+    expect(managerWindow).toContain('export async function ensureHoyolabManagerReadyBackground');
+    expect(managerWindow).toContain('createHoyolabMapWindow(false)');
   });
 
   it('앱 시작 시 로그인되어 있지 않으면 오른쪽 아래 토스트로 안내하고 관리 창 열기 버튼을 제공한다', () => {

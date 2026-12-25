@@ -87,6 +87,35 @@ async function runPendingSimultaneousScenario(): Promise<void> {
   await onNativeNative(0); await sleep(80);
 }
 
+async function runPendingRightClickFavoriteScenario(): Promise<void> {
+  // S6: DOM-first 우클릭(contextmenu) pending → 물리 우 down sample 도착 시 favorite 토글.
+  //     두 번 토글해 원래 즐겨찾기 상태로 복원한다.
+  const okBeforeS6 = okRouteCount();
+  const favBeforeS6 = (await readProbe())?.markerAtFirstDom?.favorite;
+  const pressIds: number[] = [];
+  let pendingRegistered = true;
+  for (let i = 0; i < 2; i += 1) {
+    await onNativeNative(3); await sleep(90);
+    const pressS6 = await pressStart();
+    if (pressS6 !== null) pressIds.push(pressS6);
+    await sleep(20);
+    await pressEnd('contextmenu', { ctrlKey: true, shiftKey: true, altKey: false, button: 2, buttons: 2 });
+    await sleep(40);
+    pendingRegistered = pendingRegistered && S.gestureTracker.pendingCount > 0;
+    await onNativeNative(35); await sleep(180); // chord(3) + 물리 우 버튼(32) down
+    await onNativeNative(3); await sleep(60); // 우 버튼 release
+  }
+  const favAfterS6 = (await readProbe())?.markerAtFirstDom?.favorite;
+  const favoriteDecisions = pressIds.length === 2
+    && pressIds.every((id) => {
+      const d = S.gestureTracker.decisionFor(id);
+      return d?.ok === true && d.kind === 'favorite';
+    });
+  const s6Ok = okRouteCount() - okBeforeS6 === 2 && pendingRegistered && favoriteDecisions && favAfterS6 === favBeforeS6;
+  pushInputCheck('domFirstRightClickPendingTogglesFavorite', s6Ok, `presses=${pressIds.join(',')} mutation=${okRouteCount() - okBeforeS6}(기대+2) pending접수=${pendingRegistered} favorite결정=${favoriteDecisions} favorite ${favBeforeS6}→${favAfterS6}`);
+  await onNativeNative(0); await sleep(80);
+}
+
 export async function runPendingCorrelationScenarios(): Promise<void> {
   // ==================== 순서 역전(pending correlation) 시나리오: 실제 renderer IPC + fake native 스케줄 ====================
   // 실제 helper는 polling+pipe라 DOM mousedown/contextmenu IPC가 물리 down sample보다 먼저 도착할 수 있다.
@@ -97,5 +126,6 @@ export async function runPendingCorrelationScenarios(): Promise<void> {
   await runPendingTwoPressesScenario();
   await runPendingDuplicateScenario();
   await runPendingSimultaneousScenario();
+  await runPendingRightClickFavoriteScenario();
 }
 

@@ -2,7 +2,7 @@
 import { useEffect, useReducer, useRef, type Dispatch, type MutableRefObject } from 'react';
 import { bridge } from '../../bridge';
 import { useApp, type MinimapState } from '../../store';
-import { responseEnvelopeFailure, responseFailure } from '../model/controlActions';
+import { responseEnvelopeFailure } from '../model/controlActions';
 import { clampMinimapScale } from '../model/controlLabels';
 import { clampMinimapFps } from '../../../electron/map/minimap/fps';
 import {
@@ -65,18 +65,6 @@ function changeMinimapFps(
   }, 180);
 }
 
-async function anchorMinimapNow(dispatch: Dispatch<MinimapAction>): Promise<void> {
-  dispatch({ type: 'setFailed', failed: false });
-  try {
-    const r = await bridge.invoke<{ ok?: boolean; error?: string; reason?: string }>('minimap:anchor_now');
-    const failure = responseFailure(r, '기준을 잡지 못했습니다. 큰 지도를 연 뒤 다시 시도해야 합니다.', true);
-    if (failure) dispatch({ type: 'result', message: failure, failed: true });
-    else dispatch({ type: 'result', message: '큰 지도 중심을 미니맵 기준으로 저장했습니다.', failed: false });
-  } catch (e) {
-    dispatch({ type: 'result', message: '기준 설정 실패: ' + String(e), failed: true });
-  }
-}
-
 async function clearMinimapPlaceCache(dispatch: Dispatch<MinimapAction>): Promise<void> {
   if (!window.confirm('미니맵 마커 캐싱을 초기화합니다.\n지운 뒤에는 큰 지도를 다시 열어야 그 장소를 기억합니다.')) return;
   dispatch({ type: 'setFailed', failed: false });
@@ -92,18 +80,15 @@ async function clearMinimapPlaceCache(dispatch: Dispatch<MinimapAction>): Promis
 
 export interface MinimapSectionApi {
   minimap: MinimapState;
-  mapOpen: boolean;
   ui: MinimapUiState;
   toggle: (field: 'enabled' | 'placeCache', value: boolean) => void;
   changeScale: (value: number) => void;
   changeFps: (value: number) => void;
-  anchorNow: () => Promise<void>;
   clearPlaceCache: () => Promise<void>;
 }
 
 export function useMinimapSection(): MinimapSectionApi {
   const minimap = useApp((s) => s.minimap);
-  const map = useApp((s) => s.map);
   const [ui, dispatch] = useReducer(minimapReducer, minimap, initialMinimapUi);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const fpsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -119,12 +104,10 @@ export function useMinimapSection(): MinimapSectionApi {
 
   return {
     minimap,
-    mapOpen: map.open,
     ui,
     toggle: (field, value) => toggleMinimapSetting(field, value, dispatch),
     changeScale: (value) => changeMinimapScale(value, timer, dispatch),
     changeFps: (value) => changeMinimapFps(value, fpsTimer, dispatch),
-    anchorNow: () => anchorMinimapNow(dispatch),
     clearPlaceCache: () => clearMinimapPlaceCache(dispatch),
   };
 }

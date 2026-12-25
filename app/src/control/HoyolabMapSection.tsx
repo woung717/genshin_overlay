@@ -95,7 +95,6 @@ export default function HoyolabMapSection({ highlighted = false }: { highlighted
       <HoyolabMapStatusLines status={status} captureStarted={captureStarted} failed={failed} />
 
       <div className="action-bar">
-        <button type="button" className="btn btn-primary btn-sm" disabled={busy || status.visible} onClick={() => void controls.toggle(true)}>지도창 열기</button>
         <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !status.open || !status.visible} onClick={() => void controls.focusNow()}>내 위치로 지도 옮기기</button>
       </div>
 

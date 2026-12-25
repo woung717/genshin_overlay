@@ -2,6 +2,7 @@
 import { isMinimapInputMode } from '../minimap/minimap-runtime-state';
 import { applyMarkerToggle, findDisplayedMarker, markerHitRegistered } from './marker-hit-registration';
 import { consumeDirectPress, isFreshModifierHeartbeat, isOverlaySender, parsePressInput, pushInputRouteLog, type PressRef } from '../input/input-route-common';
+import { PENDING_WINDOW_MS } from '../../input/gesture';
 import { S } from '../../main-state';
 
 interface MarkerInputRequest {
@@ -10,6 +11,15 @@ interface MarkerInputRequest {
   point_id: number;
   press?: unknown;
 }
+
+interface MarkerInputResult {
+  ok: boolean;
+  mutated?: 'collected' | 'favorite';
+  reason?: string;
+}
+
+/** pending 해석/폐기까지 짧게 기다리는 응답 상한(sweep 주기 여유 포함). */
+const PENDING_RESPONSE_TIMEOUT_MS = PENDING_WINDOW_MS + 200;
 
 function markerKeyOf(q: unknown): string {
   const query = q as { map_id?: unknown; point_id?: unknown };
@@ -52,7 +62,14 @@ function parseMarkerRequest(p: unknown): { ok: true; req: MarkerInputRequest; ma
   };
 }
 
-function submitMarkerClaim(markerKey: string, domEvent: string, press: PressRef | null): { ok: boolean; mutated?: 'collected' | 'favorite'; reason?: string } {
+function awaitPendingMarkerDecision(pressId: number): Promise<MarkerInputResult> {
+  return S.gestureTracker.waitForDecision(pressId, PENDING_RESPONSE_TIMEOUT_MS).then((decision) => {
+    if (decision.ok) return { ok: true, mutated: decision.kind ?? undefined };
+    return { ok: false, reason: decision.reason };
+  });
+}
+
+function submitMarkerClaim(markerKey: string, domEvent: string, press: PressRef | null): MarkerInputResult | Promise<MarkerInputResult> {
   // 6b) gesture 트래커: press 상관·시작 소유권·claim 시점 chord·무효화·claim-once.
   //    mutation 적용과 ok 기록은 resolver(applyResolvedClaim) 단일 경로에서:
   //    direct 결합/pending 해석 모두 이 재검증을 거친다(이중 적용 방지).
@@ -66,6 +83,9 @@ function submitMarkerClaim(markerKey: string, domEvent: string, press: PressRef 
   });
   if (!decision.ok) {
     pushInputRouteLog({ ...decision, at: Date.now(), markerKey, domEvent });
+    // DOM-first(macOS 우클릭 contextmenu 등)로 접수된 pending은 최종 결정까지 기다려
+    // "물리 down sample 대기 접수" 같은 중간 상태를 오류로 표시하지 않는다.
+    if (decision.pending && press) return awaitPendingMarkerDecision(press.id);
     return { ok: false, reason: decision.reason };
   }
   return { ok: true, mutated: decision.kind ?? undefined };
@@ -82,7 +102,7 @@ function submitMarkerClaim(markerKey: string, domEvent: string, press: PressRef 
 export function routeMarkerInput(
   p: unknown,
   sender: Electron.WebContents | null,
-): { ok: boolean; reason?: string; mutated?: 'collected' | 'favorite' } {
+): MarkerInputResult | Promise<MarkerInputResult> {
   const parsed = parseMarkerRequest(p);
   if (!parsed.ok) return rejectMarkerInput(p, parsed.reason, parsed.kind);
   const { req, markerKey, domEvent, press } = parsed;

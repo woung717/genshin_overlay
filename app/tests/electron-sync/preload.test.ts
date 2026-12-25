@@ -58,6 +58,12 @@ describe('preload bridge', () => {
     await bridge.invoke('capture:status');
     expect(mocks.invoke).toHaveBeenLastCalledWith('capture:status', undefined);
 
+    await bridge.invoke('debug:save_logs');
+    expect(mocks.invoke).toHaveBeenLastCalledWith('debug:save_logs', undefined);
+
+    await bridge.invoke('logs:open_folder');
+    expect(mocks.invoke).toHaveBeenLastCalledWith('logs:open_folder', undefined);
+
     await expect(bridge.invoke('evil:exec')).rejects.toThrow('허용되지 않은 IPC 채널');
   });
 

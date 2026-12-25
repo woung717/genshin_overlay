@@ -4,7 +4,7 @@ import { WindowBounds, hoyolabMapSizeForWidth } from '../../../hoyolab/hoyolab-m
 import { broadcastHoyolabMapState } from './hoyolab-map-state';
 import { restoreCollapsedBoundsAfterFailure, setHoyolabMapCollapsed } from './hoyolab-collapse';
 import { scheduleHoyolabMapBoundsSave } from './hoyolab-page-view';
-import { applyHoyolabMapFollow, syncHoyolabMapVisibility } from './hoyolab-map-tracking';
+import { applyHoyolabMapFollow, hoyolabMapPlacementForSize, syncHoyolabMapVisibility } from './hoyolab-map-tracking';
 import { logFailure } from '../../../support/errorhandler';
 import { S } from '../../../main-state';
 
@@ -52,7 +52,11 @@ export function resizeHoyolabMapToWidth(requestedWidth: number): {
     if (previousCollapsed) restoreCollapsedBoundsAfterFailure(win, previousExpanded, null);
     return { ok: false, error: String(error) };
   }
-  const next = nextResizedBounds(current, requestedWidth);
+  // 조절 중에는 게임이 떠 있을 때의 정상 위치(게임 왼쪽)에서 시작해 위쪽 위치를 고정한 채 크기만 바꾼다.
+  const previewActive = Date.now() < S.hoyolabMapSizePreviewUntil;
+  const base = previewActive ? null : hoyolabMapPlacementForSize({ width: current.width, height: current.height });
+  const positioned = base ? { ...current, x: base.x, y: base.y } : current;
+  const next = nextResizedBounds(positioned, requestedWidth);
   try {
     win.setBounds(next, false);
   } catch (error) {
@@ -62,8 +66,8 @@ export function resizeHoyolabMapToWidth(requestedWidth: number): {
   }
   // 슬라이더는 입력마다 호출되므로 SQLite 저장은 잠시 합쳐서 한 번만 한다.
   scheduleHoyolabMapBoundsSave();
-  showHoyolabMapSizePreview();
-  if (!S.mapOpen) applyHoyolabMapFollow(true);
+  // 이미 배치한 위치를 유지한다(새 높이로 다시 세로 중앙 정렬하지 않음).
+  showHoyolabMapSizePreview(2500, false);
   broadcastHoyolabMapState(true);
   return { ok: true, width: next.width, height: next.height, bounds: next };
 }
@@ -76,10 +80,10 @@ function clearMapSizePreviewTimeout(): void {
 }
 
 /**
- * 슬라이더를 조절하는 동안에는 캡처 중지/큰 지도 상태와 무관하게 지도 창을
+ * 슬라이더를 조절하는 동안에는 캡처 중지/큰 지도/게임 최소화 상태와 무관하게 지도 창을
  * 보여 준다. 마지막 조절 후 durationMs가 지나면 평소 표시 규칙으로 돌아간다.
  */
-export function showHoyolabMapSizePreview(durationMs = 2200): void {
+export function showHoyolabMapSizePreview(durationMs = 2500, reposition = true): void {
   const win = S.hoyolabMapWin;
   if (!win || win.isDestroyed()) return;
   if (S.hoyolabManagerMode) {
@@ -87,10 +91,13 @@ export function showHoyolabMapSizePreview(durationMs = 2200): void {
     broadcastHoyolabMapState(true);
     return;
   }
-  // 게임이 최소화된 동안에는 크기 미리보기로도 오버레이 지도를 띄우지 않는다.
-  if (S.gameWindowMinimized) {
-    broadcastHoyolabMapState(true);
-    return;
+  // 조절 시작 시점에만 숨겨진 창의 옛 위치를 게임 위 정상 위치로 옮긴다.
+  if (reposition && !S.hoyolabMapCollapsed) {
+    try {
+      const current = win.getBounds();
+      const placed = hoyolabMapPlacementForSize({ width: current.width, height: current.height });
+      if (placed) win.setBounds({ x: placed.x, y: placed.y, width: current.width, height: current.height }, false);
+    } catch { /* window may be closing */ }
   }
   const holdMs = Math.max(0, durationMs);
   S.hoyolabMapSizePreviewUntil = Date.now() + holdMs;

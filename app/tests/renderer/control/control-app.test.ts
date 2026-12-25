@@ -51,8 +51,8 @@ describe('control labels and reducers', () => {
     const base = { ...useApp.getInitialState().hoyolabMap, enabled: true, open: true, visible: true, tracking: true };
     expect(hoyolabMapStateLabel({ ...base, enabled: false }, false)).toBe('꺼짐');
     expect(hoyolabMapStateLabel({ ...base, open: false }, false)).toBe('아직 안 열림');
-    expect(hoyolabMapStateLabel({ ...base, visible: false }, true)).toBe('큰 지도 보는 중이라 숨김');
-    expect(hoyolabMapStateLabel({ ...base, visible: false }, false)).toContain('지도창 열기');
+    expect(hoyolabMapStateLabel({ ...base, visible: false }, true)).toBe('숨김');
+    expect(hoyolabMapStateLabel({ ...base, visible: false }, false)).toContain('캡처를 시작하면');
     expect(hoyolabMapStateLabel({ ...base, follow: false }, false)).toBe('플레이어 위치/중심 추적 꺼짐');
     expect(hoyolabMapStateLabel({ ...base, page_ready: true }, false)).toBe('내 위치를 따라가는 중');
     expect(hoyolabMapStateLabel({ ...base, page_ready: false }, false)).toBe('지도 준비 중');

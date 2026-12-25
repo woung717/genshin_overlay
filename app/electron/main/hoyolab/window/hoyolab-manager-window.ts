@@ -1,7 +1,8 @@
 // HoYoLAB 관리 창 포커스/준비 대기/지도 tick 스케줄.
 import { app } from 'electron';
-import { openHoyolabManagerWindow } from './hoyolab-map-window';
+import { createHoyolabMapWindow, openHoyolabManagerWindow } from './hoyolab-map-window';
 import { hoyolabWebContents } from '../hoyolab-page-bridge';
+import { hoyolabPageAlive } from '../hoyolab-detail-fetch';
 import { waitForHoyolabManagerReady } from '../hoyolab-manager-state';
 import { hoyolabMapVisible } from './hoyolab-map-flags';
 import { applyHoyolabMapFollow, tickHoyolabMap } from './hoyolab-map-tracking';
@@ -30,6 +31,29 @@ export async function ensureHoyolabManagerReady(timeoutMs = 20000): Promise<Hoyo
   const win = S.hoyolabManagerShell ?? S.hoyolabMapWin;
   if (!win) return { ok: false, error: 'HoYoLAB 지도 창을 만들지 못했습니다.' };
   if (S.hoyolabManagerReady) return { ok: true };
+  const ready = await waitForHoyolabManagerReady(win, timeoutMs);
+  if (!ready) {
+    return {
+      ok: false,
+      error: S.hoyolabManagerLastError ?? 'HoYoLAB 지도 페이지가 준비되지 않았습니다. 페이지가 열릴 때까지 기다린 뒤 다시 시도해야 합니다.',
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * 로그인 확인 전용: 어떤 창도 표시/포커스하지 않고 숨김 로딩된 HoYoLAB 페이지의
+ * 관리 어댑터 준비만 기다린다. 시작 시 미리 로딩된 숨김 페이지를 그대로 쓴다.
+ */
+export async function ensureHoyolabManagerReadyBackground(timeoutMs = 20000): Promise<HoyolabManagerReadyResult> {
+  if (S.fixtureMode) return { ok: false, error: 'fixture 모드에서는 HoYoLAB 관리 창을 열지 않습니다.' };
+  if (!hoyolabPageAlive()) {
+    const win = createHoyolabMapWindow(false);
+    if (!win) return { ok: false, error: 'HoYoLAB 지도 페이지를 만들지 못했습니다.' };
+  }
+  if (S.hoyolabManagerReady) return { ok: true };
+  const win = S.hoyolabMapWin ?? S.hoyolabManagerShell;
+  if (!win) return { ok: false, error: 'HoYoLAB 지도 창을 만들지 못했습니다.' };
   const ready = await waitForHoyolabManagerReady(win, timeoutMs);
   if (!ready) {
     return {
