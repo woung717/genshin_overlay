@@ -9,7 +9,6 @@ import { Persist } from '../../../data/persist/persist';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { app } from 'electron';
 import { bboxForPose, captureCenterAtlas, capturePointAtlas, minimapScaleFor } from '../../minimap/minimap-pose-projection';
 import { broadcastCountsState } from '../../minimap/counts-floor-cache';
 import { broadcastMinimapState, calibrationScopeKey, logMinimapDiagnostic } from '../../minimap/minimap-state-payload';
@@ -282,7 +281,7 @@ export function rebuildCalibrationField(force = false): void {
 
 export function calibrationEnabled(): boolean {
   const stored = S.persist.getSettingValidated<boolean | null>(S.CALIBRATION_ENABLED_KEY, null, (value): value is boolean | null => value === null || typeof value === 'boolean');
-  return typeof stored === 'boolean' ? stored : !app.isPackaged;
+  return typeof stored === 'boolean' ? stored : true;
 }
 
 export function clearCalibrationCaches(): void {
