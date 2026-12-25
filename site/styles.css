@@ -633,8 +633,22 @@ p code {
   margin-top: 26px;
 }
 
-.showcase-reverse {
-  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.42fr);
+.map-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.map-pair-item {
+  margin: 0;
+  min-width: 0;
+}
+
+.map-pair-item .shot-button {
+  border-radius: 12px;
+  box-shadow: 0 10px 26px rgba(21, 33, 27, 0.12);
 }
 
 .showcase-shot {
@@ -677,29 +691,6 @@ p code {
 
 .showcase-copy {
   padding-top: 2px;
-}
-
-.inset-shot {
-  margin: 16px 0 2px;
-}
-
-.inset-shot .shot-button {
-  display: inline-block;
-  width: auto;
-  max-width: 100%;
-  border-color: var(--border);
-  border-radius: 12px;
-  box-shadow: 0 8px 22px rgba(21, 33, 27, 0.11);
-}
-
-.inset-shot .shot-button img {
-  width: auto;
-  max-width: 100%;
-  max-height: 250px;
-}
-
-.inset-square .shot-button img {
-  max-height: 286px;
 }
 
 .duo-grid {
@@ -1136,8 +1127,7 @@ summary:hover {
     max-width: 64ch;
   }
 
-  .showcase,
-  .showcase-reverse {
+  .showcase {
     grid-template-columns: 1fr;
     gap: 20px;
   }
@@ -1418,6 +1408,10 @@ summary:hover {
     width: 132px;
     padding: 5px;
     border-radius: 10px;
+  }
+
+  .map-pair {
+    gap: 10px;
   }
 
   .menu-row {

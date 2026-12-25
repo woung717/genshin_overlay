@@ -34,7 +34,7 @@
         </a>
         <a class="page-nav-item" href="#screen" data-nav="screen">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5 9 4l6 2 5-2.5v13L15 19l-6-2-5 2.5v-13Z"/><path d="M9 4v13M15 6v13"/></svg>
-          실제 플레이 화면
+          실행 화면
         </a>
         <a class="page-nav-item" href="#menus" data-nav="menus">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 4 8 4-8 4-8-4 8-4Z"/><path d="m4 12 8 4 8-4"/><path d="m4 16 8 4 8-4"/></svg>
@@ -84,7 +84,7 @@
             </div>
           </div>
           <figure class="hero-shot">
-            <button type="button" class="shot-button" data-zoom="assets/bigmap.webp" data-caption="실제 플레이 화면: 맵(지도화면) 위 HoYoLAB 마커와 호버 설명 풍선, 오른쪽 오버레이 필터 패널">
+            <button type="button" class="shot-button" data-zoom="assets/bigmap.webp" data-caption="실행 화면: 맵(지도화면) 위 HoYoLAB 마커와 호버 설명 풍선, 오른쪽 오버레이 필터 패널">
               <img src="assets/bigmap.webp" width="1800" height="1125" alt="원신 맵(지도화면) 위에 HoYoLAB 마커와 마커에 마우스를 올렸을 때 뜬 설명 풍선, 오른쪽 오버레이 필터 패널이 표시된 화면" fetchpriority="high">
             </button>
           </figure>
@@ -140,13 +140,13 @@
 
         <section class="section" id="screen" aria-labelledby="screen-title">
           <div class="section-head">
-            <h2 id="screen-title">실제 플레이 화면</h2>
+            <h2 id="screen-title">실행 화면</h2>
           </div>
 
           <article class="showcase">
             <figure class="showcase-shot has-loupe">
               <button type="button" class="shot-button" data-zoom="assets/world.webp" data-caption="실제 화면 기록: 게임 화면 왼쪽 위 미니맵에 호요랩 마커가 표시된 월드 화면">
-                <img src="assets/world.webp" width="1800" height="1125" alt="원신 월드 화면 왼쪽 위 미니맵에 HoYoLAB 마커 여러 개가 함께 표시된 실제 플레이 화면" loading="lazy">
+                <img src="assets/world.webp" width="1800" height="1125" alt="원신 월드 화면 왼쪽 위 미니맵에 HoYoLAB 마커 여러 개가 함께 표시된 실행 화면" loading="lazy">
               </button>
               <div class="loupe">
                 <button type="button" class="shot-button" data-zoom="assets/world_minimap.webp" data-caption="미니맵 확대: 미니맵 원 안에 표시된 HoYoLAB 마커 여러 개">
@@ -156,26 +156,31 @@
             </figure>
             <div class="showcase-copy">
               <h3>게임 화면 속 미니맵</h3>
-              <p>맵(지도화면)을 열지 않아도 월드 화면 왼쪽 위 미니맵에 HoYoLAB 마커가 함께 표시됩니다.</p>
+              <p>맵(지도화면)을 열지 않아도 월드 화면 왼쪽 위 미니맵에 마커가 함께 표시됩니다.</p>
               <ul class="bullets">
-                <li><strong>Alt + 클릭</strong>으로 미니맵 마커를 수집 표시합니다. 왼쪽 클릭은 수집, 오른쪽 클릭은 즐겨찾기이며 <strong>Cmd/Windows 키 + 클릭</strong>도 됩니다.</li>
-                <li>지역·층마다 맵(지도화면)을 한 번 열었다가 닫아 두면 미니맵 마커가 표시됩니다. 게임 창을 최소화했다 돌아와도 이어집니다.</li>
+                <li><strong>Alt + 클릭</strong>으로 미니맵 마커를 수집 표시합니다. 수집(핀)한 마커는 반투명하게 표시됩니다.</li>
                 <li>텔레포트하거나 미니맵 확대 단계를 바꾸면 마커가 숨겨집니다. 이때는 맵(지도화면)을 다시 열어 주세요.</li>
-                <li>수집(핀)한 마커는 미니맵에서도 반투명하게 표시됩니다.</li>
-                <li>미니맵 추적 속도(기본 20 FPS)와 <strong>미니맵 크기 맞춤</strong>은 <a href="#menu-map">미니맵·지도 창</a>에서 조절합니다.</li>
+                <li>미니맵 추적 속도(기본 20 FPS)와 <strong>미니맵 크기 맞춤</strong>은 <a href="#menu-map">미니맵·지도 창</a>에서 조절할 수 있습니다.</li>
               </ul>
             </div>
           </article>
 
-          <article class="showcase showcase-reverse">
-            <div class="showcase-copy">
-              <h3>지도 화면 전체화면</h3>
-              <p>원신에서 맵(지도화면)을 열면 인식된 지도와 층 위에 HoYoLAB 마커가 표시되고, 오른쪽에는 표시할 마커를 고르는 오버레이 패널이 나타납니다. 위치나 층이 확실할 때만 마커를 보여 줍니다.</p>
-              <figure class="inset-shot inset-square">
+          <article class="showcase showcase-maps">
+            <div class="map-pair">
+              <figure class="map-pair-item">
                 <button type="button" class="shot-button" data-zoom="assets/bigmap_closeup.webp" data-caption="맵(지도화면) 확대: 게임 지도 아이콘과 나란히 표시된 HoYoLAB 마커">
                   <img src="assets/bigmap_closeup.webp" width="760" height="557" alt="맵(지도화면)을 확대한 화면. 게임 웨이포인트와 플레이어 화살표 주변에 HoYoLAB 마커 여러 개가 표시되어 있고, 일부는 수집(핀) 상태로 흐리게 표시되어 있다" loading="lazy">
                 </button>
               </figure>
+              <figure class="map-pair-item">
+                <button type="button" class="shot-button" data-zoom="assets/bigmap.webp" data-caption="실제 화면 기록과 오버레이 UI: 맵(지도화면), HoYoLAB 마커, 호버 설명 풍선, 오른쪽 오버레이 필터 패널">
+                  <img src="assets/bigmap.webp" width="1800" height="1125" alt="원신 맵(지도화면) 전체 화면 위에 HoYoLAB 마커와 마커에 마우스를 올렸을 때 뜬 설명 풍선이 표시되고, 오른쪽에 오버레이 필터 패널이 열린 화면" loading="lazy">
+                </button>
+              </figure>
+            </div>
+            <div class="showcase-copy">
+              <h3>지도 화면 전체화면</h3>
+              <p>원신에서 맵(지도화면)을 열면 인식된 지도와 층 위에 마커와 표시할 마커를 고르는 오버레이 패널이 나타납니다.</p>
               <ul class="bullets">
                 <li>기본 조합키 <strong>Shift</strong>를 누른 채 왼쪽 클릭하면 수집 표시, 오른쪽 클릭하면 즐겨찾기를 전환합니다. 일반 클릭은 게임으로 그대로 전달됩니다.</li>
                 <li>지도를 움직이거나 확대하는 동안에는 마커가 숨겨지고, 화면이 멈추면 다시 나타납니다.</li>
@@ -185,11 +190,6 @@
                 <li>마커에 마우스를 올리면 HoYoLAB의 사진·설명이 담긴 말풍선이 뜹니다.</li>
               </ul>
             </div>
-            <figure class="showcase-shot">
-              <button type="button" class="shot-button" data-zoom="assets/bigmap.webp" data-caption="실제 화면 기록과 오버레이 UI: 맵(지도화면), HoYoLAB 마커, 호버 설명 풍선, 오른쪽 오버레이 필터 패널">
-                <img src="assets/bigmap.webp" width="1800" height="1125" alt="원신 맵(지도화면) 전체 화면 위에 HoYoLAB 마커와 마커에 마우스를 올렸을 때 뜬 설명 풍선이 표시되고, 오른쪽에 오버레이 필터 패널이 열린 화면" loading="lazy">
-              </button>
-            </figure>
           </article>
 
           <div class="duo-grid">
