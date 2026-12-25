@@ -106,4 +106,41 @@
       if (window.scrollY < 260) setActive('top');
     }, { passive: true });
   }
+
+  // 최신 릴리즈를 찾아 다운로드 버튼과 버전 표기를 갱신한다.
+  // 실패하면 HTML에 적힌 최신 버전 링크를 그대로 둔다.
+  const releaseApi = 'https://api.github.com/repos/woung717/genshin_overlay/releases/latest';
+  const downloadLink = document.querySelector('[data-latest-download]');
+  const versionLabels = Array.from(document.querySelectorAll('[data-release-version]'));
+
+  const applyLatestRelease = (release) => {
+    if (!release || typeof release.tag_name !== 'string') return;
+    const tag = release.tag_name;
+    const version = tag.replace(/^v/i, '');
+    const assets = Array.isArray(release.assets) ? release.assets : [];
+    const zipAssets = assets.filter((asset) => asset && typeof asset.browser_download_url === 'string' && /\.zip$/i.test(asset.name || ''));
+    const windowsZip = zipAssets.find((asset) => /windows/i.test(asset.name || '')) || zipAssets[0];
+    if (downloadLink) {
+      if (windowsZip) downloadLink.href = windowsZip.browser_download_url;
+      else if (typeof release.html_url === 'string') downloadLink.href = release.html_url;
+    }
+    versionLabels.forEach((label) => {
+      label.textContent = (label.textContent || '').replace(/v\d+\.\d+\.\d+/g, `v${version}`);
+    });
+  };
+
+  if (downloadLink || versionLabels.length) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), 5000) : null;
+    fetch(releaseApi, {
+      headers: { Accept: 'application/vnd.github+json' },
+      signal: controller ? controller.signal : undefined,
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then(applyLatestRelease)
+      .catch(() => {})
+      .finally(() => {
+        if (timer) window.clearTimeout(timer);
+      });
+  }
 })();
