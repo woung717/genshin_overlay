@@ -272,12 +272,20 @@ img {
 
 .hero h1 {
   margin: 0;
-  color: var(--brand);
+  color: var(--brand-deep);
   font-size: clamp(2.1rem, 3.4vw, 2.75rem);
   font-weight: 790;
   line-height: 1.18;
   letter-spacing: -0.035em;
   text-wrap: balance;
+}
+
+.hero-title-b {
+  margin: 0 -3px;
+  padding: 0 3px;
+  color: #0c7159;
+  background: linear-gradient(180deg, transparent 0, transparent 70%, rgba(125, 238, 192, 0.36) 70%, rgba(125, 238, 192, 0.36) 94%, transparent 94%);
+  border-radius: 5px;
 }
 
 .lead {
@@ -469,6 +477,12 @@ a.btn-primary:visited {
   margin: 20px 0 0;
   padding: 0;
   list-style: none;
+}
+
+.steps > li:first-child {
+  grid-column: 1 / -1;
+  padding-bottom: 18px;
+  border-bottom: 1px dashed var(--border);
 }
 
 .steps li {

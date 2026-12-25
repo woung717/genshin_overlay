@@ -11,7 +11,7 @@
   <meta property="og:type" content="website">
   <meta property="og:image" content="assets/bigmap.webp">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230e7a5f'/%3E%3Cpath d='M16 25s7.2-5.4 7.2-11.4a7.2 7.2 0 1 0-14.4 0C8.8 19.6 16 25 16 25Z' fill='none' stroke='%23fff' stroke-width='2' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='13.4' r='2.5' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
   <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -67,17 +67,16 @@
       <div class="content" id="top">
         <header class="hero">
           <div class="hero-copy">
-            <h1>Genshin Overlay</h1>
+            <h1><span class="hero-title-a">Genshin</span> <span class="hero-title-b">Overlay</span></h1>
             <p class="lead">
               원신 화면 위에 HoYoLAB 지도 마커를 실시간으로 겹쳐 보여 줍니다.
               수집 표시와 즐겨찾기는 프로필별로 저장되고, HoYoLAB 계정과도 동기화됩니다.
             </p>
             <div class="hero-actions">
-              <a class="btn btn-primary" href="#quickstart">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>
-                빠른 시작
+              <a class="btn btn-primary" href="https://github.com/woung717/genshin_overlay/releases/latest" target="_blank" rel="noopener">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 19h14"/></svg>
+                최신 버전 다운로드
               </a>
-              <a class="btn btn-secondary" href="#screen">실제 화면 보기</a>
               <a class="btn btn-ghost" href="https://github.com/woung717/genshin_overlay" target="_blank" rel="noopener">
                 GitHub
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
@@ -94,32 +93,39 @@
         <section class="quickstart card" id="quickstart" aria-labelledby="quickstart-title">
           <div class="section-head">
             <h2 id="quickstart-title">빠른 시작</h2>
-            <p>원신을 창 모드 또는 테두리 없는 창 모드로 실행한 뒤, 아래 순서대로 진행합니다.</p>
+            <p>최신 버전을 내려받아 실행하고, 원신을 창 모드 또는 테두리 없는 창 모드로 켠 뒤 아래 순서대로 진행합니다.</p>
           </div>
           <ol class="steps">
             <li>
               <span class="step-num" aria-hidden="true">1</span>
+              <div>
+                <h3>다운로드하고 실행하기</h3>
+                <p><a href="https://github.com/woung717/genshin_overlay/releases/latest" target="_blank" rel="noopener">최신 릴리즈 페이지</a>에서 Windows용 압축 파일을 내려받아 풀고, 폴더 안의 <strong>Genshin Overlay.exe</strong>를 실행합니다.</p>
+              </div>
+            </li>
+            <li>
+              <span class="step-num" aria-hidden="true">2</span>
               <div>
                 <h3>설정 창에서 게임 창 고르기</h3>
                 <p><strong>시작하기 → 창 목록 새로 고침</strong>을 누르고, 미리보기가 표시된 <strong>원신</strong> 창을 선택합니다.</p>
               </div>
             </li>
             <li>
-              <span class="step-num" aria-hidden="true">2</span>
+              <span class="step-num" aria-hidden="true">3</span>
               <div>
                 <h3>캡처 시작하기</h3>
                 <p><strong>캡처 시작</strong>을 누른 뒤 게임으로 돌아갑니다. 설정 창에 머물러 있으면 <em>게임으로 돌아가세요</em>가 표시되는 것이 정상입니다.</p>
               </div>
             </li>
             <li>
-              <span class="step-num" aria-hidden="true">3</span>
+              <span class="step-num" aria-hidden="true">4</span>
               <div>
                 <h3>게임에서 큰 지도 열기</h3>
                 <p>지도 위치와 층이 확인되면 오른쪽 반투명 패널과 마커가 나타납니다. 위치나 층을 확실히 알 수 없으면 마커는 숨겨집니다.</p>
               </div>
             </li>
             <li>
-              <span class="step-num" aria-hidden="true">4</span>
+              <span class="step-num" aria-hidden="true">5</span>
               <div>
                 <h3>미니맵 마커 연결하기</h3>
                 <p>미니맵 마커를 쓰려면 지역·층마다 큰 지도를 <strong>한 번 열었다가 닫아</strong> 주세요. 그다음 설정의 <strong>미니맵·지도 창</strong>에서 표시 방식을 고릅니다.</p>
@@ -135,7 +141,6 @@
         <section class="section" id="screen" aria-labelledby="screen-title">
           <div class="section-head">
             <h2 id="screen-title">실제 플레이 화면</h2>
-            <p>화면 기록에서 확인한 미니맵·큰 지도 장면과 오버레이의 필터 패널·설명 풍선을 정리했습니다.</p>
           </div>
 
           <article class="showcase">
@@ -244,7 +249,6 @@
         <section class="section" id="menus" aria-labelledby="menus-title">
           <div class="section-head">
             <h2 id="menus-title">설정 메뉴</h2>
-            <p>설정 창 왼쪽의 메뉴를 따라가며 각 화면에서 할 수 있는 일을 정리했습니다. 이미지를 누르면 크게 볼 수 있습니다.</p>
           </div>
 
           <article class="menu-row" id="menu-start">
@@ -438,7 +442,6 @@
         <section class="section" id="faq" aria-labelledby="faq-title">
           <div class="section-head">
             <h2 id="faq-title">자주 막히는 곳</h2>
-            <p>증상별로 먼저 확인할 항목을 모았습니다.</p>
           </div>
           <div class="faq-list">
             <details open>
@@ -522,6 +525,6 @@
     </figure>
   </dialog>
 
-  <script src="script.js?v=3"></script>
+  <script src="script.js?v=5"></script>
 </body>
 </html>
