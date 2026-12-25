@@ -423,19 +423,6 @@ a.btn-primary:visited {
   height: auto;
 }
 
-.hero-shot figcaption,
-.showcase-shot figcaption,
-.inset-shot figcaption {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin-top: 10px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
 /* Cards & sections */
 .card {
   background: var(--surface);
@@ -539,12 +526,6 @@ a.btn-primary:visited {
   color: var(--brand-dark);
 }
 
-.callout-plain {
-  margin-top: 14px;
-  background: transparent;
-  border: 1px solid var(--border);
-}
-
 .section {
   margin-top: 54px;
 }
@@ -572,6 +553,19 @@ h3 {
   margin: 14px 0 0;
   padding: 0;
   list-style: none;
+}
+
+.menu-subhead {
+  margin: 18px 0 0;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 720;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+}
+
+.menu-subhead + .bullets {
+  margin-top: 8px;
 }
 
 .bullets li {
@@ -666,16 +660,6 @@ p code {
   border-radius: 8px;
 }
 
-.loupe span {
-  display: block;
-  margin-top: 6px;
-  color: var(--text-2);
-  font-size: 11.5px;
-  font-weight: 650;
-  line-height: 1.35;
-  text-align: center;
-}
-
 .showcase-copy {
   padding-top: 2px;
 }
@@ -701,11 +685,6 @@ p code {
 
 .inset-square .shot-button img {
   max-height: 286px;
-}
-
-.inset-shot figcaption {
-  margin-top: 7px;
-  font-size: 11.5px;
 }
 
 .duo-grid {
@@ -1418,21 +1397,12 @@ summary:hover {
     border-radius: 12px;
   }
 
-  .showcase-shot figcaption {
-    font-size: 11.5px;
-  }
-
   .loupe {
     left: 8px;
     bottom: 46px;
     width: 132px;
     padding: 5px;
     border-radius: 10px;
-  }
-
-  .loupe span {
-    margin-top: 4px;
-    font-size: 10px;
   }
 
   .menu-row {
