@@ -784,18 +784,30 @@ p code {
 .hover-card {
   grid-template-columns: 1fr;
   align-items: start;
-  gap: 22px;
+  gap: 20px;
+}
+
+.hover-card .stage {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
 }
 
 .hover-card .stage-tip {
-  padding: 14px;
+  padding: 12px;
 }
 
 .hover-card .stage-tip .shot-button {
-  width: 100%;
-  max-width: 1040px;
+  width: 680px;
+  max-width: 100%;
   border-radius: 10px;
   box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34);
+}
+
+.hover-card .stage-tip .shot-button img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 .hover-card .stage-tip .shot-button:hover {
@@ -804,7 +816,9 @@ p code {
 }
 
 .hover-card .visual-copy {
-  max-width: 840px;
+  width: 100%;
+  max-width: 704px;
+  margin: 0 auto;
 }
 
 /* 설정 메뉴 */
