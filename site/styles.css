@@ -272,9 +272,10 @@ img {
 
 .hero h1 {
   margin: 0;
-  font-size: clamp(2rem, 3.2vw, 2.55rem);
-  font-weight: 780;
-  line-height: 1.22;
+  color: var(--brand-dark);
+  font-size: clamp(2.1rem, 3.4vw, 2.75rem);
+  font-weight: 790;
+  line-height: 1.18;
   letter-spacing: -0.035em;
   text-wrap: balance;
 }
